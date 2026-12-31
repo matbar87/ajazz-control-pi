@@ -1,0 +1,30 @@
+# Publikuje moduły z katalogu modules/ w wydaniu „sklep”, skąd pobiera je konfigurator.
+name: Sklep
+on:
+  push:
+    branches: [main]
+    paths: ['modules/**']
+  workflow_dispatch:
+concurrency: sklep
+permissions:
+  contents: write
+jobs:
+  sklep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with: { go-version-file: go.mod }
+      - name: Podpis
+        env: { AJAZZ_KLUCZ: '${{ secrets.AJAZZ_KLUCZ }}' }
+        run: go run ./cmd/wydanie sklep modules dist/sklep
+      - name: Publikacja
+        run: |
+          gh release view sklep >/dev/null 2>&1 ||
+            gh release create sklep --prerelease --latest=false --title "Sklep z modułami" --notes "Pliki dla konfiguratora. Nie pobieraj ich ręcznie."
+          # Katalog na końcu: wskazuje moduły, które już są na miejscu.
+          gh release upload sklep --clobber $(ls dist/sklep/* | grep -v katalog.json)
+          gh release upload sklep --clobber dist/sklep/katalog.json dist/sklep/katalog.json.sig

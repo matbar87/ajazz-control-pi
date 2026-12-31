@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
+	"crypto/x509"
 	_ "embed"
 	"encoding/base64"
 	"encoding/hex"
@@ -14,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -62,6 +64,11 @@ func (c *Client) open(ctx context.Context, url string) (io.ReadCloser, int64, er
 	}
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
+		log.Printf("GitHub: %v", err)
+		var c x509.CertificateInvalidError
+		if errors.As(err, &c) && c.Reason == x509.Expired {
+			return nil, 0, errors.New("zegar nie jest jeszcze ustawiony, spróbuj za chwilę")
+		}
 		return nil, 0, errors.New("nie udało się połączyć z GitHubem")
 	}
 	if resp.StatusCode != 200 {
@@ -305,15 +312,23 @@ func (b *Boot) Commit() error {
 	})
 }
 
-// Try uruchamia drugą kopię próbnie. Bez zatwierdzenia kolejny start wróci do obecnej.
-func (b *Boot) Try() error {
-	r := b.Running()
-	if r == "" || b.Previous() == "" {
+// CanTry mówi, czy da się uruchomić drugą kopię.
+func (b *Boot) CanTry() error {
+	if b.Running() == "" || b.Previous() == "" {
 		return errors.New("nie ma drugiej wersji systemu")
 	}
 	if b.Trial() {
 		return errors.New("poprzednia aktualizacja czeka jeszcze na zatwierdzenie")
 	}
+	return nil
+}
+
+// Try uruchamia drugą kopię próbnie. Bez zatwierdzenia kolejny start wróci do obecnej.
+func (b *Boot) Try() error {
+	if err := b.CanTry(); err != nil {
+		return err
+	}
+	r := b.Running()
 	if err := b.writable(func() error { return b.point("tryboot.txt", other(r)) }); err != nil {
 		return err
 	}

@@ -16,6 +16,9 @@ func SyncTime(ctx context.Context, done func()) {
 	first := true
 	for ctx.Err() == nil {
 		next := 15 * time.Second
+		if first {
+			next = 2 * time.Second // sieć może dopiero wstawać
+		}
 		for _, h := range []string{"pool.ntp.org", "time.cloudflare.com", "time.google.com"} {
 			t, err := sntp(ctx, h)
 			if err != nil {

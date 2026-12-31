@@ -111,11 +111,16 @@ func scan(ctx context.Context, iface string) ([]Network, error) {
 		return nil, err
 	}
 	defer w.Close()
-	if _, err := w.cmd("SCAN"); err != nil {
-		return nil, err
-	}
 	var last []Network
-	for range 4 {
+	busy := true // wpa_supplicant może akurat szukać sam
+	for range 5 {
+		if busy {
+			a, err := w.cmd("SCAN")
+			if err != nil {
+				return nil, err
+			}
+			busy = strings.HasPrefix(a, "FAIL")
+		}
 		select {
 		case <-ctx.Done():
 			return last, ctx.Err()

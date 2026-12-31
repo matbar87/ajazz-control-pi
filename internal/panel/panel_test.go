@@ -1,0 +1,141 @@
+package panel
+
+import (
+	"bytes"
+	"image"
+	"image/color"
+	"image/jpeg"
+	"io"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+type pipe struct {
+	in  *bytes.Buffer
+	out bytes.Buffer
+}
+
+func (p *pipe) Read(b []byte) (int, error) {
+	if p.in.Len() == 0 {
+		return 0, io.EOF
+	}
+	return p.in.Read(b[:min(len(b), inputSize)])
+}
+func (p *pipe) Write(b []byte) (int, error) { return p.out.Write(b) }
+func (p *pipe) Close() error                { return nil }
+
+func report(code, state byte) []byte {
+	b := make([]byte, inputSize)
+	copy(b, "ACK\x00\x00OK\x00\x00")
+	b[9], b[10] = code, state
+	return b
+}
+
+func TestEvents(t *testing.T) {
+	codes := map[byte]Event{
+		1: {Kind: Key, Index: 0}, 6: {Kind: Key, Index: 5}, 0x25: {Kind: Round, Index: 0}, 0x30: {Kind: Round, Index: 1}, 0x31: {Kind: Round, Index: 2},
+		0x33: {Kind: Knob, Index: 0}, 0x35: {Kind: Knob, Index: 1}, 0x34: {Kind: Knob, Index: 2},
+		0x90: {Kind: Turn, Index: 0, Delta: -1}, 0x91: {Kind: Turn, Index: 0, Delta: 1}, 0x50: {Kind: Turn, Index: 1, Delta: -1}, 0x51: {Kind: Turn, Index: 1, Delta: 1},
+		0x60: {Kind: Turn, Index: 2, Delta: -1}, 0x61: {Kind: Turn, Index: 2, Delta: 1}, 0x77: {Kind: Unknown},
+	}
+	for c, want := range codes {
+		e, ok := parseInput(report(c, 1), true)
+		if !ok || e.Kind != want.Kind || e.Index != want.Index || e.Delta != want.Delta || !e.Down {
+			t.Errorf("0x%02x: %+v", c, e)
+		}
+	}
+	if e, _ := parseInput(report(1, 0), true); e.Down {
+		t.Error("rewizja 2: puszczenie odczytane jako naciśnięcie")
+	}
+	if e, _ := parseInput(report(1, 0), false); !e.Down {
+		t.Error("rewizja 1: każde zdarzenie to naciśnięcie")
+	}
+	for _, b := range [][]byte{nil, make([]byte, 5), make([]byte, inputSize), report(0, 0)} {
+		if _, ok := parseInput(b, true); ok {
+			t.Errorf("śmieci uznane za zdarzenie: % x", b[:min(len(b), 12)])
+		}
+	}
+
+	p := New(&pipe{in: bytes.NewBuffer(append(report(2, 1), report(2, 0)...))}, Revision{SendsRelease: true})
+	defer p.Close()
+	var got []bool
+	for e := range p.Events() {
+		got = append(got, e.Down)
+	}
+	if len(got) != 2 || !got[0] || got[1] {
+		t.Errorf("zdarzenia: %v", got)
+	}
+}
+
+func TestShow(t *testing.T) {
+	io := &pipe{in: &bytes.Buffer{}}
+	p := New(io, Revision{})
+	defer p.Close()
+	jpg := bytes.Repeat([]byte{7}, 1500)
+	if err := p.Show(map[int][]byte{2: jpg}); err != nil {
+		t.Fatal(err)
+	}
+	b := io.out.Bytes()
+	if len(b) != 4*(1+packetSize) { // nagłówek, dwa pakiety obrazka, wyświetlenie
+		t.Fatalf("wysłano %d B", len(b))
+	}
+	pk := func(i int) []byte { return b[i*(1+packetSize)+1 : (i+1)*(1+packetSize)] }
+	if want := []byte{'C', 'R', 'T', 0, 0, 'B', 'A', 'T', 0, 0, 1500 >> 8, 1500 & 0xFF, 3}; !bytes.Equal(pk(0)[:13], want) {
+		t.Errorf("nagłówek % x", pk(0)[:13])
+	}
+	if pk(2)[475] != 7 || pk(2)[476] != 0 || string(pk(3)[5:8]) != "STP" {
+		t.Error("zła treść pakietów")
+	}
+	for k, j := range map[int][]byte{6: {1}, -1: {1}, 0: {}, 1: make([]byte, 70000)} {
+		if p.Show(map[int][]byte{k: j}) == nil {
+			t.Errorf("przyjęto klawisz %d z obrazkiem %d B", k, len(j))
+		}
+	}
+}
+
+// Obrót o 90° w prawo przenosi lewy górny róg do prawego górnego.
+func TestRotate(t *testing.T) {
+	src := image.NewRGBA(image.Rect(0, 0, 64, 64))
+	for y := range 32 {
+		for x := range 32 {
+			src.Set(x, y, color.White)
+		}
+	}
+	for rot, corner := range map[int]image.Point{0: {8, 8}, 90: {56, 8}, 180: {56, 56}, 270: {8, 56}} {
+		b, err := ImageFormat{Size: 64, Rotate: rot}.Encode(src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		im, err := jpeg.Decode(bytes.NewReader(b))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range []image.Point{{8, 8}, {56, 8}, {56, 56}, {8, 56}} {
+			if r, _, _, _ := im.At(p.X, p.Y).RGBA(); (r > 0x8000) != (p == corner) {
+				t.Errorf("obrót %d: jasny róg nie jest w %v", rot, corner)
+			}
+		}
+	}
+}
+
+func TestFind(t *testing.T) {
+	sys := t.TempDir()
+	add := func(name, id string, desc []byte) {
+		d := filepath.Join(sys, name, "device")
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		_ = os.WriteFile(filepath.Join(d, "uevent"), []byte("DRIVER=hid-generic\nHID_ID=0003:"+id+"\n"), 0o644)
+		_ = os.WriteFile(filepath.Join(d, "report_descriptor"), desc, 0o644)
+	}
+	vendor := []byte{0x06, 0xA0, 0xFF, 0x09, 0x01}
+	add("hidraw0", "00000300:00003002", []byte{0x05, 0x01, 0x09, 0x06}) // klawiatura tego samego panelu
+	add("hidraw1", "00000300:00003002", vendor)
+	add("hidraw2", "0000046D:0000C52B", vendor)
+	add("hidraw3", "00000300:00009999", vendor)
+	got, err := findIn(sys, "/dev")
+	if err != nil || len(got) != 2 || got[0].Dev != "/dev/hidraw1" || !got[0].Known || !got[0].Rev.SendsRelease || got[1].Known {
+		t.Errorf("%+v %v", got, err)
+	}
+}

@@ -102,7 +102,7 @@ func run(data, bootDir string, port int, pi bool, logs *ring) error {
 	}
 	h := &health{data: data, boot: boot, engine: engine, port: port}
 	srv := &web.Server{Version: version, Hostname: hostname, Cfg: cfg, Engine: engine, Modules: mgr, Boards: boards, Client: upd, Boot: boot,
-		Backup: &web.Backup{Cfg: cfg, Modules: mgr}, Log: logs.String, Takeover: take.set, Console: console, Prepare: h.remember,
+		Backup: &web.Backup{Cfg: cfg, Modules: mgr}, Log: logs.String, Takeover: take.set, Console: console, Prepare: h.remember, Failed: h.failed(),
 		Restart: func() {
 			mgr.StopAll()
 			if !pi {

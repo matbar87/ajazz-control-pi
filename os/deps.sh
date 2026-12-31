@@ -42,10 +42,12 @@ build_busybox() (
     sed -i "/^# CONFIG_$k is not set/d;/^CONFIG_$k=/d" .config; echo "CONFIG_$k=y" >>.config
   done <"$R/os/busybox.config"
   (yes '' || true) | make -s oldconfig >/dev/null
+  # Bez BB_GLOBAL_CONST clang (zig) gubi zapis wskaźnika i część poleceń, np. awk, się wywraca.
   make -s -j"$J" CC="$CC" AR="$AR" HOSTCC=gcc STRIP=true SKIP_STRIP=y \
-    CONFIG_EXTRA_CFLAGS="-Oz -w" busybox_unstripped >"$B/busybox.log" 2>&1 || {
+    CONFIG_EXTRA_CFLAGS="-Oz -w -DBB_GLOBAL_CONST=''" busybox_unstripped >"$B/busybox.log" 2>&1 || {
     tail -30 "$B/busybox.log"; exit 1; }
   cp busybox_unstripped "$B/deps/busybox"
+  grep -q "^CONFIG_FLOAT_DURATION=y" .config
 )
 
 build_wpa() (

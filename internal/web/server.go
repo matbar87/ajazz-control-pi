@@ -44,6 +44,7 @@ type Server struct {
 	Log      func() string
 	Takeover func(who string, l *core.Looks)
 	Console  func(string) // wypis na podłączony monitor
+	Failed   string       // wersja, która się nie sprawdziła i została wycofana
 	Prepare  func()       // zapamiętuje stan przed próbnym uruchomieniem
 	Restart  func()       // ponowne uruchomienie Raspberry Pi
 
@@ -60,6 +61,7 @@ type UpdateState struct {
 	Running  string `json:"running"`
 	Previous string `json:"previous"`
 	Trial    bool   `json:"trial"`
+	Failed   string `json:"failed,omitempty"`
 	Latest   string `json:"latest"`
 	Notes    string `json:"notes"`
 	Error    string `json:"error"`
@@ -414,8 +416,19 @@ func (s *Server) private(m *http.ServeMux) {
 	post("/api/update/check", func(r *http.Request) (any, error) { s.check(r.Context()); return s.updateState(), nil })
 	post("/api/update/install", func(*http.Request) (any, error) { return nil, s.startUpdate() })
 	post("/api/update/previous", func(*http.Request) (any, error) {
-		s.Prepare()
-		return nil, s.Boot.Try()
+		if err := s.Boot.CanTry(); err != nil {
+			return nil, err
+		}
+		time.AfterFunc(time.Second, func() { // przeglądarka musi zdążyć dostać odpowiedź
+			s.Prepare()
+			if err := s.Boot.Try(); err != nil {
+				log.Printf("poprzednia wersja: %v", err)
+				s.mu.Lock()
+				s.upd.Error = err.Error()
+				s.mu.Unlock()
+			}
+		})
+		return nil, nil
 	})
 	post("/api/restart", func(*http.Request) (any, error) {
 		time.AfterFunc(time.Second, s.Restart)
@@ -493,7 +506,7 @@ func (s *Server) updateState() UpdateState {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	u := s.upd
-	u.Running, u.Previous, u.Trial = s.Version, s.Boot.Previous(), s.Boot.Trial()
+	u.Running, u.Previous, u.Trial, u.Failed = s.Version, s.Boot.Previous(), s.Boot.Trial(), s.Failed
 	return u
 }
 

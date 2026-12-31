@@ -8,3 +8,5 @@ greeclimate
 icalendar
 recurring-ical-events
 python-miio
+fdt
+pillow

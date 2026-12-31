@@ -536,7 +536,7 @@ function drawSystem() {
     else if (u.stage === 'download') { head = `Pobieranie wersji ${u.latest}`; text = 'Panel działa normalnie. Podpis pliku jest sprawdzany przed instalacją.'; extra = h('progress', { max: 100, value: u.percent }); extra.value = u.percent; }
     else if (u.stage === 'reboot') { head = 'Uruchamianie nowej wersji'; text = 'To potrwa około minuty.'; }
     else if (u.latest) { head = `Dostępna wersja ${u.latest}`; text = `Masz wersję ${u.running}. Panel wyłączy się na czas ponownego uruchomienia.`; }
-    put(top, h('div.grow', { style: 'flex-basis:340px' }, h('h2', { style: 'font-size:28px' }, head), h('p.dim', null, text), u.error && h('p.err', null, cap(u.error)), u.latest && !u.stage && u.notes ? h('p', { style: 'white-space:pre-wrap;margin-top:8px' }, u.notes) : null, extra),
+    put(top, h('div.grow', { style: 'flex-basis:340px' }, h('h2', { style: 'font-size:28px' }, head), h('p.dim', null, text), !u.stage && u.failed && h('p.err', null, `Wersja ${u.failed} nie działała prawidłowo, więc wróciła poprzednia.`), u.error && h('p.err', null, cap(u.error)), u.latest && !u.stage && u.notes ? h('p', { style: 'white-space:pre-wrap;margin-top:8px' }, u.notes) : null, extra),
       h('div.row', null, u.latest && !u.stage && act('Aktualizuj teraz', 'amber', async () => { await api('POST', 'update/install', {}); await load(); }),
         !u.stage && !u.trial && act('Sprawdź teraz', '', async () => { const x = await api('POST', 'update/check', {}); sys.update = x; band(); }),
         !u.stage && !u.trial && u.previous && act('Przywróć ' + u.previous, '', async () => { if (confirm(`Uruchomić ponownie z wersją ${u.previous}?`)) { await api('POST', 'update/previous', {}); waitForReboot(); } })));

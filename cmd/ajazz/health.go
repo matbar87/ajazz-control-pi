@@ -27,14 +27,15 @@ type health struct {
 
 // before to stan sprzed aktualizacji. Nowa wersja musi umieć co najmniej tyle samo.
 type before struct {
-	Panel  bool `json:"panel"`
-	Online bool `json:"online"`
+	Panel   bool   `json:"panel"`
+	Online  bool   `json:"online"`
+	Version string `json:"version"` // wersja, która miała się uruchomić
 }
 
 func (h *health) file() string { return filepath.Join(h.data, "przed-aktualizacja.json") }
 
 func (h *health) now() before {
-	return before{Panel: h.engine.View().Panel != "", Online: h.net != nil && h.net.Status().Mode == "online"}
+	return before{Version: h.boot.Previous(), Panel: h.engine.View().Panel != "", Online: h.net != nil && h.net.Status().Mode == "online"}
 }
 
 func (h *health) remember() {
@@ -42,6 +43,15 @@ func (h *health) remember() {
 	if err := config.WriteFile(h.file(), b); err != nil {
 		log.Printf("zapis stanu przed aktualizacją: %v", err)
 	}
+}
+
+// failed zwraca wersję, która po próbnym uruchomieniu się nie zatwierdziła.
+func (h *health) failed() string {
+	var b before
+	if j, err := os.ReadFile(h.file()); err != nil || h.boot.Trial() || json.Unmarshal(j, &b) != nil || b.Version == version {
+		return ""
+	}
+	return b.Version
 }
 
 // confirm zatwierdza wersję próbną po udanym sprawdzeniu albo wraca do poprzedniej.
@@ -80,6 +90,7 @@ func (h *health) confirm(ctx context.Context) {
 			continue
 		}
 		alive()
+		os.Remove(h.file())
 		log.Printf("wersja %s zatwierdzona", version)
 		return
 	}

@@ -65,4 +65,3 @@ udhcpd
 umount
 uname
 wc
-wget

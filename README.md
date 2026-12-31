@@ -1,6 +1,96 @@
-# ajazz-control-pi
+# Ajazz Control Pi
 
-Minimalny system na Raspberry Pi Zero W, który steruje domem z panelu Ajazz AKP03E
-i jest konfigurowany przez przeglądarkę w sieci lokalnej.
+Mały system na Raspberry Pi Zero W, który steruje domem z panelu Ajazz AKP03E. Startuje do pamięci RAM,
+pokazuje na klawiszach stan urządzeń i daje się ustawić w przeglądarce, w sieci domowej.
+Oprogramowania panelu Ajazz nie trzeba zmieniać.
 
-Projekt jest na etapie planowania: [plan i ustalenia](docs/PLAN.md).
+## Czego potrzebujesz
+
+- Raspberry Pi Zero W albo Zero 2 W i karty micro SD (co najmniej 1 GB).
+- Panelu Ajazz AKP03E.
+- Adaptera micro-USB OTG i zasilacza 5 V, najlepiej 2,5 A.
+- Sieci Wi-Fi 2,4 GHz. Zero W nie widzi sieci 5 GHz.
+
+```
+zasilacz 5 V ──► port PWR  [ Raspberry Pi ]  port USB ──► adapter OTG ──► Ajazz AKP03E
+```
+
+Panel musi trafić do portu `USB`. Port `PWR` tylko zasila.
+
+## Pierwsze uruchomienie
+
+1. Pobierz `ajazz-control-pi-….img.zip` z [najnowszego wydania](https://github.com/matbar87/ajazz-control-pi/releases/latest)
+   i zapisz na karcie programem Raspberry Pi Imager (wybierz „Use custom”, dodatkowe ustawienia pomiń).
+2. Podaj Wi-Fi na jeden z dwóch sposobów:
+   - **telefonem:** włącz panel i połącz się z siecią `Ajazz-Setup`. Hasło jest na klawiszach. Strona z wyborem sieci otworzy się
+     sama, a jeśli nie, wejdź na `http://192.168.4.1`.
+   - **na komputerze:** zanim włożysz kartę do Raspberry Pi, utwórz na niej plik `wifi.txt`:
+     ```
+     siec=NazwaTwojejSieci
+     haslo=HasloDoWifi
+     ```
+     Po pierwszym starcie plik zniknie z karty.
+3. Otwórz `http://ajazz.local`. Jeśli adres nie działa, sprawdź adres IP urządzenia „ajazz” w routerze.
+4. Przepisz sześć cyfr z klawiszy i ustaw własne hasło.
+
+Zamiast Wi-Fi można podłączyć kartę sieciową USB.
+
+## Co potrafi
+
+- **Klawisze** pokazują stan urządzeń. Dla każdego stanu możesz zmienić ikonę, napis i kolory, wgrać własną ikonę
+  (PNG, JPG lub SVG) i wybrać jeden z motywów ikon.
+- **Okrągłe przyciski i pokrętła** domyślnie zmieniają strony i jasność. Każdemu możesz przypisać coś innego,
+  dla jednej strony albo dla wszystkich. Pokrętło zmienia głośność, jasność albo temperaturę.
+- **Sceny** wykonują kilka poleceń naraz.
+- **Kopia ustawień** zapisuje się do pliku. Są w niej też klucze urządzeń, więc przechowuj ją jak hasło.
+
+| Moduł | Co obsługuje | Czego wymaga |
+|---|---|---|
+| Tuya | gniazdka, listwy, lampy przez Wi-Fi | kluczy pobranych raz z iot.tuya.com albo wpisanych ręcznie |
+| Sonoff | gniazdka i przekaźniki w sieci domowej | trybu DIY albo klucza urządzenia |
+| Sonos | Sonos i IKEA Symfonisk | niczego |
+| Chromecast | telewizory i ekrany Google Cast | niczego |
+| Spotify | sterowanie odtwarzaniem | konta Premium i własnego Client ID |
+| Pogoda | Open-Meteo | nazwy miejscowości |
+| Czas i minutniki | stoper, minutniki, data, zegary świata | niczego |
+| Kalendarz | Google i Outlook przez adres iCal | adresu iCal |
+| Sinclair | klimatyzatory Sinclair i Gree | klimatyzatora w domowym Wi-Fi |
+| Xiaomi | odkurzacz, kamera, czujniki temperatury, gniazdka | konta Xiaomi |
+| Home Assistant (ze sklepu) | to, co masz w Home Assistant | adresu i tokenu |
+
+### Czego nie potrafi
+
+- Google nie udostępnia listy urządzeń z Google Home, dlatego panel łączy się z urządzeniami bezpośrednio.
+- Urządzeń Tuya podłączonych przez bramkę Zigbee lub Bluetooth moduł Tuya nie obsługuje.
+- Moduł Sonoff nie loguje się do chmury eWeLink.
+- Moduł Xiaomi nie pokazuje obrazu z kamery i nie wysyła odkurzacza do wybranych pokoi.
+- Starsza rewizja panelu (USB `0300:1001`–`1003`) nie zgłasza puszczenia klawisza, więc nie ma w niej akcji „po przytrzymaniu”.
+
+## Aktualizacje
+
+Po wejściu w konfigurację panel sprawdza, czy na GitHubie jest nowsza wersja. Aktualizację uruchamiasz przyciskiem.
+Nowa wersja startuje próbnie: jeśli nie widzi panelu, sieci albo w ogóle nie wstaje, wraca poprzednia. Ustawienia zostają.
+
+**Repozytorium musi być publiczne**, bo panel pobiera wydania i sklep bez logowania.
+
+## Dla właściciela repozytorium
+
+Raz, przed pierwszym wydaniem:
+
+1. *Settings → Secrets and variables → Actions → New repository secret*: nazwa `AJAZZ_KLUCZ`, wartość to klucz prywatny.
+   Klucz publiczny jest w `internal/update/klucz-publiczny.txt`. Bez pasującego klucza prywatnego zainstalowane panele
+   nie przyjmą aktualizacji, więc zachowaj jego kopię poza GitHubem.
+2. *Settings → General → Change visibility*: publiczne.
+
+Potem:
+
+- **Nowa wersja systemu:** *Actions → Wydanie → Run workflow*, podaj numer i opis zmian.
+- **Moduły w sklepie:** publikują się same po zmianie w katalogu `modules/` na gałęzi `main`. Zmieniony moduł musi mieć wyższy numer wersji.
+
+Budowanie u siebie (Linux): `os/build.sh 1.0.0`, wynik w `dist/`.
+
+## Więcej
+
+- [Jak działa system](docs/SYSTEM.md)
+- [Jak napisać moduł](docs/MODULY.md)
+- [Licencje użytych składników](docs/LICENCJE.md)

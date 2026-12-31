@@ -1,0 +1,127 @@
+# Jak napisać moduł
+
+Moduł to katalog z dwoma plikami: `module.json` (opis i uprawnienia) i `module.js` (kod). Nie trzeba niczego kompilować.
+Działa w osobnym środowisku JavaScript: bez Node.js, `require`, `fetch`, plików i dostępu do innych modułów.
+
+Najprościej zacząć od gotowego: [`weather`](../modules/weather) korzysta z internetu, [`sinclair`](../modules/sinclair)
+z sieci domowej, a [`homeassistant`](../modules/homeassistant) to krótki przykład z ustawieniami i odpytywaniem.
+
+## Przykład
+
+`modules/licznik/module.json`
+
+```json
+{
+  "id": "licznik",
+  "name": "Licznik",
+  "version": "1.0.0",
+  "api": 1,
+  "icon": "plug",
+  "description": "Odczyt licznika prądu.",
+  "needs": "Adresu IP licznika.",
+  "permissions": { "lan": true },
+  "settings": [{ "id": "ip", "type": "text", "label": "Adres IP" }]
+}
+```
+
+`modules/licznik/module.js`
+
+```js
+async function refresh() {
+  if (!settings.ip) return status('Wpisz adres licznika', false);
+  try {
+    const r = await http({ url: `http://${settings.ip}/stan` });
+    const { moc } = JSON.parse(r.body);
+    entities.set([{ id: 'moc', name: 'Pobór mocy', kind: 'value', icon: 'plug', state: 'info', big: moc + ' W', status: moc + ' W' }]);
+    status('Połączono');
+  } catch (e) { status(e.message, false); }
+}
+
+module.exports = {
+  async start() { for (;;) { await refresh(); await sleep(5000); } },
+  async action(id, what, value) {},
+  async level(id, level, value) {}
+};
+```
+
+## module.json
+
+| Pole | Znaczenie |
+|---|---|
+| `id` | małe litery, cyfry i myślniki, 2–31 znaków, zaczyna się literą |
+| `version` | `1.2.3`; sklep proponuje aktualizację, gdy numer wzrośnie |
+| `api` | `1` |
+| `description`, `about`, `needs` | krótki opis, dłuższy opis, czego potrzebuje użytkownik |
+| `permissions.http` | serwery w internecie, tylko HTTPS: `["api.example.com", "*.example.com"]` |
+| `permissions.lan` | `true`, gdy moduł łączy się z urządzeniami w domu |
+| `permissions.ble` | `true`, gdy odbiera ogłoszenia czujników Bluetooth |
+| `settings` | pola formularza: `id`, `type`, `label`, `help`, `default`, `options` (`[{value, label}]`) |
+| `setup` | czynności z przyciskiem: `id`, `label`, `help`, `fields` |
+
+Typy pól: `text`, `password`, `select`, `checkbox`, `list` (kilka wierszy; w kodzie to jeden tekst z podziałem na linie).
+Hasła nie wracają do przeglądarki. Zmiana ustawień uruchamia moduł od nowa.
+
+## Co moduł eksportuje
+
+| Funkcja | Kiedy działa |
+|---|---|
+| `start()` | po uruchomieniu; może pracować bez końca, byle z `await sleep(…)` |
+| `action(id, action, value)` | użytkownik wydał polecenie; wyjątek pokaże na klawiszu „Błąd” |
+| `level(id, level, value)` | pokrętło lub suwak ustawia poziom; wysyłana jest zawsze ostatnia wartość |
+| `setup(step, input)` | użytkownik nacisnął przycisk z `setup`; zwróć `{ message: '…' }` albo `{ message, open: 'https://…' }` |
+
+Polecenie musi skończyć się w 10 sekund. Moduł, który zajmie procesor na dłużej niż 10 sekund, zostanie zatrzymany
+i uruchomiony ponownie.
+
+## Urządzenia
+
+`entities.set([...])` zastępuje całą listę urządzeń modułu.
+
+| Pole | Znaczenie |
+|---|---|
+| `id`, `name` | stały identyfikator i nazwa |
+| `kind` | `light`, `switch`, `speaker`, `screen`, `player`, `value`, `button`; „Zgaś wszystkie lampy” wysyła `off` do `light` |
+| `state` | `on`, `off`, `info` (sama informacja), `offline` |
+| `status` | stan słowami, dla konfiguratora |
+| `icon`, `big`, `label` | ikona, duża liczba zamiast ikony, napis inny niż nazwa |
+| `detail`, `link` | drobny opis i sposób połączenia, np. `Lokalnie` |
+| `actions` | `[{ id: 'toggle', label: 'Przełącz' }]` |
+| `levels` | `[{ id: 'volume', label: 'Głośność', value: 32 }]`; inny zakres: `min`, `max`, `unit`, np. `16`, `30`, `'°'` |
+
+Ikony: `timer calendar thermometer ac vacuum camera lamp plug coffee strip play pause volume mute cast film tv image kettle fan
+heater gate power note playlist cloud rain storm fog sun moon snow wind drop next prev home speaker skip back download wifi stop
+heart scene clock key puzzle check alert`.
+
+## Funkcje
+
+| Funkcja | Opis |
+|---|---|
+| `settings` | wartości z formularza |
+| `status(text, ok = true)` | stan modułu w konfiguratorze |
+| `log(…)` | wpis w dzienniku; nie zapisuj tu kluczy ani haseł |
+| `store.get(k)`, `store.set(k, v)` | trwały zapis; trafia na kartę SD, więc nie rób tego co chwilę |
+| `sleep(ms)`, `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval` | czas |
+| `http({ url, method, headers, body, timeout })` | obietnica `{ status, headers, cookies, body }`; odpowiedź do 12 MB |
+| `net.tcp({ host, port, tls, timeout })` | obietnica połączenia: `write(dane)`, `close()`, `localIP`, `onData = b => …`, `onClose = () => …` |
+| `net.udp(port, (dane, ip, port) => …)` | gniazdo z `send(dane, ip, port)` i `close()`; port `0` wybiera system |
+| `net.mdns('_usluga._tcp', s => …)` | wykrywanie: `s.name`, `s.ip`, `s.port`, `s.txt`; zwraca funkcję, która kończy szukanie |
+| `ble.listen(0xFE95, (mac, dane, rssi) => …)` | dane usługi z ogłoszeń Bluetooth; zwraca funkcję, która kończy odbiór |
+| `alert({ icon, big, text })` | miga na całym panelu do naciśnięcia czegokolwiek, najwyżej minutę |
+| `time.parts(ms, strefa)`, `time.from(rok, miesiąc, dzień, godz, min, s, strefa)` | data w strefie, np. `Europe/Warsaw`; pusty tekst to strefa użytkownika; `weekday` 0 to niedziela |
+| `time.mono()` | milisekundy, na które nie wpływa przestawienie zegara |
+| `boards.set(id, nazwa, { title, note, items })`, `boards.list()`, `boards.url(id, ip)` | plansza na telewizor; `items`: `{ icon, big, label }` |
+| `bytes.*` | `from`, `text`, `hex`, `fromHex`, `b64`, `fromB64`, `concat`, `u32`, `readU32`, `equal` |
+| `xml.*` | `tag(s, nazwa)`, `attr(s, nazwa)`, `encode`, `decode` |
+| `crypto.*` | `random`, `md5`, `sha1`, `sha256`, `hmac`, `rc4`, `ecbEncrypt/Decrypt`, `cbcEncrypt/Decrypt`, `gcmEncrypt/Decrypt`, `ccmDecrypt` (AES) |
+
+Dane binarne to `Uint8Array`. Adresy w sieci domowej podaje się jako IP, nie nazwy.
+
+## Sprawdzenie i publikacja
+
+```
+go run ./cmd/ajazz -port 8080      # konfigurator na komputerze, bez panelu
+go test ./internal/modules
+```
+
+Moduł z katalogu `modules/` trafia do sklepu po scaleniu z gałęzią `main`. Żeby był też w samym systemie, dopisz go do
+`modules/embed.go`. Przed instalacją użytkownik widzi listę uprawnień, więc proś tylko o potrzebne.

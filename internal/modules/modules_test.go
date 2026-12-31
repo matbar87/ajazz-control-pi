@@ -516,7 +516,10 @@ func TestXiaomi(t *testing.T) {
 	// Klucz dostępu wygasa, a sieć domowa milknie: moduł odnawia klucz i przechodzi na chmurę.
 	fake(t, obj{"mi": obj{"token": "stary", "local": false}})
 	r.do(vac, "dock", "")
-	r.until("wraca przez chmurę", func() bool { x := r.ent(vac); return strings.HasPrefix(x.Status, "Wraca do stacji") && x.Link == "Przez internet" })
+	r.until("wraca przez chmurę", func() bool {
+		x := r.ent(vac)
+		return strings.HasPrefix(x.Status, "Wraca do stacji") && x.Link == "Przez internet"
+	})
 	if !called(t, "xiaomi renew PASS") || called(t, "xiaomi zły podpis") || called(t, "miio zły") {
 		t.Error("odnawianie klucza albo podpisy są złe")
 	}

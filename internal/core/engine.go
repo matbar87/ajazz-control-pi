@@ -149,7 +149,7 @@ func (e *Engine) refreshCore() {
 		Levels:  []Level{{ID: "@page", Label: "Przełączanie stron"}}})
 	add(Entity{ID: "panel", Name: "Panel", Kind: "panel", State: "info", Icon: "sun", Label: "Jasność",
 		Actions: []Choice{{"sleep", "Wygaś ekrany"}},
-		Levels:  []Level{{ID: "brightness", Label: "Jasność panelu", Value: float64(e.pcfg.Brightness)}}})
+		Levels:  []Level{brightness(e.pcfg.Brightness)}})
 	add(Entity{ID: "lights", Name: "Zgaś światła", Kind: "scene", State: "info", Icon: "power",
 		Actions: []Choice{{"run", "Zgaś wszystkie lampy"}}})
 	now := time.Now().In(e.loc)
@@ -844,13 +844,13 @@ func (e *Engine) setLevel(entity, level string, v float64) error {
 		e.mu.Lock()
 		e.pcfg.Brightness = int(v)
 		if x, ok := e.entities["core:panel"]; ok {
-			x.Levels = []Level{{ID: "brightness", Label: "Jasność panelu", Value: v}}
+			x.Levels = []Level{brightness(int(v))}
 			e.entities["core:panel"] = x
 		}
-		dev := e.dev
+		dev, asleep := e.dev, e.asleep
 		e.mu.Unlock()
 		e.saveBrightness(int(v))
-		if dev != nil {
+		if dev != nil && !asleep {
 			return dev.SetBrightness(int(v))
 		}
 		return nil
@@ -864,6 +864,11 @@ func (e *Engine) setLevel(entity, level string, v float64) error {
 	ctx, cancel := context.WithTimeout(context.Background(), callTimeout)
 	defer cancel()
 	return p.Level(ctx, id, level, v)
+}
+
+// brightness nie schodzi do zera, bo czarny panel wygląda na zepsuty. Do gaszenia służy „Wygaś ekrany”.
+func brightness(v int) Level {
+	return Level{ID: "brightness", Label: "Jasność panelu", Value: float64(v), Min: 5, Max: 100, Unit: "%"}
 }
 
 // saveBrightness zapisuje jasność dopiero po chwili spokoju, żeby kręcenie nie męczyło karty.

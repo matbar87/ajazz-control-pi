@@ -56,6 +56,7 @@ python3 -I os/wifi.py "$WF" "$WIFI_FIRMWARE_REV" "$R/lib/firmware/brcm"
 bt() { git -C "$BF" show "$BT_FIRMWARE_REV:debian/firmware/$1" >"$R/lib/firmware/brcm/$2.hcd"; }
 bt broadcom/BCM43430A1.hcd BCM43430A1; bt broadcom/BCM43430B0.hcd BCM43430B0
 bt synaptics/SYN43430A1.hcd BCM43430A1.raspberrypi,model-zero-2-w; bt synaptics/SYN43430B0.hcd BCM43430B0.raspberrypi,model-zero-2-w
+cp os/regdb/regulatory.db os/regdb/regulatory.db.p7s "$R/lib/firmware/" # bez niej jądro pomija kod kraju i kanały 12-13
 
 find "$R" -exec touch -hd "@$SOURCE_DATE_EPOCH" {} +
 (cd "$R" && find . | LC_ALL=C sort | cpio -o -H newc -R 0:0 --reproducible --quiet | gzip -9n) >"$B/initramfs"
@@ -71,6 +72,10 @@ tar -C "$P" --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$SOURCE_DA
 # --- obraz karty ---
 F=$B/boot; rm -rf "$F" "$B/dane"; mkdir -p "$F/a" "$F/b" "$B/dane"
 for f in bootcode.bin start.elf fixup.dat LICENCE.broadcom COPYING.linux; do fw "boot/$f" >"$F/$f"; done
+mkdir "$F/licencje"
+git -C "$WF" show "$WIFI_FIRMWARE_REV:debian/copyright" >"$F/licencje/wifi.txt"
+for l in broadcom/LICENSE.cypress synaptics/LICENSE.synaptics; do git -C "$BF" show "$BT_FIRMWARE_REV:debian/firmware/$l" >"$F/licencje/bluetooth-${l##*.}.txt"; done
+cp os/regdb/LICENSE "$F/licencje/wireless-regdb.txt"; cp docs/LICENCJE.md "$F/licencje/LICENCJE.md"
 cp os/boot/* "$F/"; cp "$P"/* "$F/a/"
 echo "$(cat "$P/cmdline.txt") ajazz.slot=a" >"$F/a/cmdline.txt"
 BOOT_MB=256 DATA_MB=64

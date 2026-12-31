@@ -57,10 +57,10 @@ func scan(stop <-chan struct{}, packet func([]byte)) error {
 		}
 		time.Sleep(time.Second)
 	}
-	// Filtr: tylko zdarzenia zakończenia polecenia (0x0E) i LE (0x3E).
+	// Filtr (struct hci_ufilter, 16 bajtów z dopełnieniem; krótszy nowe jądra odrzucają): tylko zdarzenia zakończenia polecenia (0x0E) i LE (0x3E).
 	filter := [4]uint32{1 << 4, 1 << 0x0E, 1 << (0x3E - 32), 0}
-	if err := unix.SetsockoptString(fd, 0, 2, string(unsafe.Slice((*byte)(unsafe.Pointer(&filter)), 14))); err != nil {
-		return err
+	if err := unix.SetsockoptString(fd, 0, 2, string(unsafe.Slice((*byte)(unsafe.Pointer(&filter)), 16))); err != nil {
+		return fmt.Errorf("filtr zdarzeń: %w", err)
 	}
 	if err := unix.Bind(fd, &unix.SockaddrHCI{Dev: 0, Channel: unix.HCI_CHANNEL_RAW}); err != nil {
 		return err

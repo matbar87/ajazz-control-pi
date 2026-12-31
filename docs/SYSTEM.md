@@ -1,0 +1,91 @@
+# Jak działa system
+
+Makiety z początku prac: https://claude.ai/artifact/LFhvieLekQvCFyAFo23MuG
+
+## Karta SD
+
+| Partycja | Zawartość | Zapis |
+|---|---|---|
+| 1, FAT, 256 MB | pliki startowe Raspberry Pi, `config.txt`, dwie kopie systemu: `a/` i `b/` | tylko przy aktualizacji |
+| 2, ext4, 64 MB | ustawienia, moduły ze sklepu, własne ikony, hasło Wi-Fi | przy zmianie ustawień |
+
+Każda kopia to dwa jądra (Zero W i Zero 2 W) i jeden plik `initramfs`, który rozpakowuje się do RAM-u. Są w nim BusyBox,
+`wpa_supplicant`, sterowniki, oprogramowanie kart Wi-Fi i Bluetooth oraz program `ajazz`. Po starcie karta służy tylko do
+zapisu ustawień. Dziennik zostaje w pamięci i znika po wyłączeniu.
+
+Ustawienia zapisują się do nowego pliku, który dopiero potem zastępuje stary. Obok zostaje poprzednia wersja.
+
+## Aktualizacja
+
+1. Konfigurator pyta GitHuba o najnowsze wydanie i sprawdza podpis pliku `system.json` (Ed25519).
+2. Paczka trafia do nieużywanej kopii. Program porównuje jej sumę SHA-256, a potem jeszcze raz czyta zapisane pliki z karty.
+3. Restart z poleceniem `0 tryboot` jednorazowo czyta `tryboot.txt`, który wskazuje nową kopię.
+4. Nowa wersja zatwierdza się, gdy przez 15 sekund działają konfigurator oraz panel i sieć, o ile działały przed aktualizacją.
+5. Gdy to się nie uda w 4 minuty, następuje zwykły restart i wraca poprzednia kopia. Tak samo kończy się panika jądra,
+   zawieszenie (pilnuje go sprzętowy watchdog) i ciągłe wywracanie się programu (po 6 minutach restartuje `/etc/rcS`).
+
+## Program
+
+```
+AKP03E ◄─USB─► internal/panel ◄─► internal/core ◄─► internal/modules ◄─► moduły JavaScript ◄─► urządzenia
+                                       ▲
+                       internal/web: konfigurator i podgląd na żywo
+```
+
+| Katalog | Zadanie |
+|---|---|
+| `internal/panel` | protokół USB panelu |
+| `internal/core` | strony, stany, przyciski, pokrętła, sceny, wygaszanie |
+| `internal/render` | rysowanie klawiszy, motywy, własne ikony, plansze na telewizor |
+| `internal/modules` | uruchamianie modułów w odizolowanym środowisku JavaScript |
+| `internal/web` | konfigurator, logowanie, kopie ustawień |
+| `internal/netcfg` | Wi-Fi, własna sieć `Ajazz-Setup`, karta sieciowa USB, zegar |
+| `internal/update` | podpisane wydania, sklep i dwie kopie systemu |
+| `internal/ble`, `internal/mdns` | odbiór czujników Bluetooth, wykrywanie urządzeń i adres `ajazz.local` |
+| `modules` | kod modułów |
+| `os` | budowanie obrazu karty |
+| `test` | atrapy urządzeń i próby gotowego obrazu w emulatorze |
+
+## Panel
+
+| | Rewizja 1 (`0300:1001`–`1003`) | Rewizja 2 (`0300:3002`, `3003`) |
+|---|---|---|
+| Obrazek | 60 × 60, bez obrotu | 64 × 64, obrót 90° |
+| Zgłasza puszczenie klawisza | nie | tak |
+
+Producent nie opisuje protokołu. Dane pochodzą z projektów
+[opendeck-akp03](https://github.com/4ndv/opendeck-akp03), [mirajazz](https://github.com/4ndv/mirajazz)
+i [ajazz-akp03e](https://github.com/tomekceszke/ajazz-akp03e). Ten ostatni podaje dla rewizji 2 obrazek 60 × 60 i obrót 270°.
+Jeśli obrazki są obrócone albo przesunięte, zmień rozmiar i obrót w konfiguratorze: *Ustawienia → Panel*.
+
+## Bezpieczeństwo
+
+- Pierwsze wejście wymaga kodu z klawiszy panelu, potem własnego hasła. Zapisany jest tylko jego skrót.
+- Konfigurator używa HTTP, bo przeglądarki ostrzegałyby przed własnym certyfikatem. Nie udostępniaj go w internecie.
+- W systemie nie ma SSH ani innego zdalnego dostępu.
+- Klucze urządzeń nie wracają do przeglądarki, ale są w pliku kopii ustawień.
+- Karta SD nie jest szyfrowana: kto ją wyjmie, odczyta klucze urządzeń i hasło Wi-Fi.
+- Moduł widzi tylko serwery wymienione w jego uprawnieniach oraz, jeśli ma zgodę, adresy sieci domowej.
+
+## Testy
+
+```
+python3 -m venv ~/v && ~/v/bin/pip install -r test/requirements.txt
+FAKES_PYTHON=~/v/bin/python go test ./...
+```
+
+Moduły rozmawiają w testach z atrapami urządzeń z `test/fakes.py`. Bez `FAKES_PYTHON` te testy są pomijane.
+
+`test/qemu.py` uruchamia prawdziwy obraz karty w emulatorze Raspberry Pi z atrapą panelu, routera i GitHuba. Potrzebuje
+uprawnień administratora (porty 443 i 123), QEMU oraz wydań 1.0.0 i 1.0.1 zbudowanych przez `os/build.sh`:
+
+| Scenariusz | Co sprawdza |
+|---|---|
+| `podstawy`, `zero2` | start, panel, kod, logowanie, zmiana strony na obu płytkach |
+| `wifi`, `wifitxt` | własna sieć, złe i dobre hasło, ponowny start, plik `wifi.txt` |
+| `aktualizacja` | pobranie, próbny start, zatwierdzenie, powrót do poprzedniej wersji |
+| `panika`, `petla`, `slepa` | wycofanie wersji, która nie startuje, ciągle pada albo nie widzi panelu |
+| `bluetooth` | sterowniki ładowane na żądanie i odbiór ogłoszenia czujnika |
+| `zasilanie` | odcięcie prądu podczas zapisu ustawień i pobierania aktualizacji |
+
+Emulator nie ma układu Wi-Fi i Bluetooth z Raspberry Pi ani jego programu startowego. Nie mierzy też prawdziwej szybkości.

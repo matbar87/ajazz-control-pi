@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"golang.org/x/sys/unix"
 	"log"
 	"net/http"
 	"os"
@@ -23,6 +24,23 @@ type state struct {
 }
 
 func main() {
+	switch {
+	case len(os.Args) == 5 && os.Args[1] == "api":
+		api(os.Args[2], os.Args[3], os.Args[4])
+		return
+	case len(os.Args) == 4 && os.Args[1] == "modul": // insmod w obrazie nie przyjmuje parametrów
+		f, err := os.Open(os.Args[2])
+		if err == nil {
+			err = unix.FinitModule(int(f.Fd()), os.Args[3], 0)
+		}
+		if err != nil {
+			log.Fatal(err)
+		}
+		return
+	case len(os.Args) == 3 && os.Args[1] == "bt":
+		bluetooth(os.Args[2])
+		return
+	}
 	f, err := os.OpenFile("/dev/uhid", os.O_RDWR, 0)
 	if err != nil {
 		log.Fatal(err)
@@ -121,8 +139,10 @@ func main() {
 			return
 		}
 		send(byte(c), 1)
-		time.Sleep(time.Duration(ms) * time.Millisecond)
-		send(byte(c), 0)
+		if pid>>12 == 3 { // rewizja 1 nie zgłasza puszczenia
+			time.Sleep(time.Duration(ms) * time.Millisecond)
+			send(byte(c), 0)
+		}
 	})
 	http.HandleFunc("/sh", func(w http.ResponseWriter, r *http.Request) { shell(w, r) })
 	log.Print("PANEL-ATRAPA gotowa")

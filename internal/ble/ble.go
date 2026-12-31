@@ -55,14 +55,14 @@ func (s *Scanner) run(stop chan struct{}) {
 	var last string
 	for {
 		err := scan(stop, s.Packet)
+		if err != nil && err.Error() != last {
+			last = err.Error()
+			log.Printf("Bluetooth: %v", err)
+		}
 		select {
 		case <-stop:
 			return
 		case <-time.After(30 * time.Second):
-		}
-		if err != nil && err.Error() != last {
-			last = err.Error()
-			log.Printf("Bluetooth: %v", err)
 		}
 	}
 }
