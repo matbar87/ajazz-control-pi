@@ -40,6 +40,7 @@ type Level struct {
 	Min   float64 `json:"min,omitempty"`
 	Max   float64 `json:"max,omitempty"`  // 0 oznacza zakres 0–100%
 	Unit  string  `json:"unit,omitempty"` // „time” oznacza sekundy, np. miejsce w utworze
+	Step  float64 `json:"step,omitempty"` // zmiana na jeden ząbek pokrętła, gdy ma być stała, np. co minutę
 	At    int64   `json:"at,omitempty"`   // czas odczytu w ms; ustawiony, gdy wartość sama rośnie co sekundę
 }
 

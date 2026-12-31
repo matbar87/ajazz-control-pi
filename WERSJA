@@ -1,4 +1,5 @@
-1.2.1
+1.2.2
+- Własny minutnik na pokrętle: obrót to minuty, naciśnięcie przechodzi do sekund, a kolejne uruchamia odliczanie.
 - Konto Smart Life łączysz kodem QR, a Sonoff logowaniem do eWeLink. Nie trzeba już przepisywać identyfikatorów i kluczy.
 - Kolor ikony, napisu i tła ustawisz dla każdego klawisza.
 - Nowy moduł: klimatyzacja z aplikacji NetHome Plus.

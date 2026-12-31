@@ -91,7 +91,7 @@ i uruchomiony ponownie.
 | `plays`, `media` | *api 2*: `true`, gdy głośnik odtworzy adres z innego modułu; `media` to adres, który teraz gra na takie zlecenie |
 | `detail`, `link` | drobny opis i sposób połączenia, np. `Lokalnie` |
 | `actions` | `[{ id: 'toggle', label: 'Przełącz' }]` |
-| `levels` | `[{ id: 'volume', label: 'Głośność', value: 32 }]`; inny zakres: `min`, `max`, `unit`, np. `16`, `30`, `'°'`. Miejsce w utworze ma `id: 'position'`, `unit: 'time'`, `value` i `max` w sekundach (`max: 0`, gdy nie da się przewijać) oraz `at`: chwilę odczytu w ms, jeśli utwór gra |
+| `levels` | `[{ id: 'volume', label: 'Głośność', value: 32 }]`; inny zakres: `min`, `max`, `unit`, np. `16`, `30`, `'°'`. Miejsce w utworze ma `id: 'position'`, `unit: 'time'`, `value` i `max` w sekundach (`max: 0`, gdy nie da się przewijać) oraz `at`: chwilę odczytu w ms, jeśli utwór gra. *Api 3*: `step` to stała zmiana na jeden ząbek pokrętła |
 
 Pierwsze polecenie z `actions` trafia na klawisz jako domyślne. Co gra, niech ma polecenia `toggle`, `next`, `prev` i `mute` oraz poziomy `volume` i `position`. Z nich konfigurator układa gotowe zestawy dla pokręteł.
 

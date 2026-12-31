@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -406,4 +407,51 @@ func TestHoldInterrupted(t *testing.T) {
 	if l := e.View().Looks[0]; l.Label == "Błąd" {
 		t.Error("błąd na klawiszu z innej strony")
 	}
+}
+
+// slow to moduł, który potrzebuje chwili na przyjęcie poziomu.
+type slow struct {
+	module
+	mu  sync.Mutex
+	log []string
+}
+
+func (s *slow) add(x string) { s.mu.Lock(); s.log = append(s.log, x); s.mu.Unlock() }
+func (s *slow) Action(_ context.Context, id, a, _ string) error {
+	s.add(id + " " + a)
+	return nil
+}
+func (s *slow) Level(_ context.Context, id, l string, v float64) error {
+	time.Sleep(60 * time.Millisecond)
+	s.add(fmt.Sprintf("%s %s=%v", id, l, v))
+	return nil
+}
+
+// Naciśnięcie pokrętła zaraz po obrocie czeka na ustawiony czas, a minutnik pokazuje się na klawiszach.
+func TestKnobTimer(t *testing.T) {
+	e, _, _ := setup(t, true)
+	s := &slow{}
+	e.SetProvider("t", s)
+	e.SetEntities("t", []Entity{{ID: "own", Name: "Minutnik", Kind: "timer", Icon: "timer", State: "info", Big: "5:00", Label: "Sekundy", Levels: []Level{{ID: "set", Label: "Minuty", Value: 5, Max: 180, Unit: " min", Step: 1}}}})
+	if err := e.Cfg.Update(func(c *config.Config) error {
+		c.Layout.Pages[0].Knobs[2] = &config.Control{Turn: &config.Turn{Entity: "t:own", Level: "set", Step: 10}, Press: &config.Action{Entity: "t:own", Do: "step"}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	e.Reload()
+	for range 3 {
+		e.Input(panel.Event{Kind: panel.Turn, Index: 2, Delta: 1})
+	}
+	if l := e.View().Looks[1]; l.Big != "8 min" {
+		t.Errorf("obrót: %+v", l)
+	}
+	e.press(panel.Knob, 2, 0)
+	until(t, "naciśnięcie", func() bool { s.mu.Lock(); defer s.mu.Unlock(); return slices.Contains(s.log, "own step") })
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if n := len(s.log); s.log[n-1] != "own step" || s.log[n-2] != "own set=8" {
+		t.Errorf("kolejność: %q", s.log)
+	}
+	until(t, "minutnik na klawiszach", func() bool { l := e.View().Looks; return l[0].Label == "Minutnik" && l[1].Label == "Sekundy" })
 }

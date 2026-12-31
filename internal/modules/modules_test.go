@@ -533,6 +533,49 @@ func TestTimer(t *testing.T) {
 	}
 }
 
+// Własny minutnik ustawia się pokrętłem: minuty, naciśnięcie, sekundy, naciśnięcie.
+func TestKnobTimer(t *testing.T) {
+	r := newRig(t)
+	const id = "timer:own"
+	r.until("start", func() bool { return r.ent(id).Big == "5:00" })
+	if l := r.ent(id).Levels[0]; l.Label != "Minuty" || l.Step != 1 {
+		t.Errorf("%+v", l)
+	}
+	r.do(id, "level:set", "0")
+	r.do(id, "step", "")
+	if x := r.ent(id); x.Label != "Sekundy" || x.Levels[0].Max != 59 {
+		t.Errorf("sekundy: %+v", x)
+	}
+	r.do(id, "level:set", "0")
+	r.do(id, "step", "") // zero nie uruchamia odliczania
+	if x := r.ent(id); x.State != "info" || x.Levels[0].Label != "Minuty" {
+		t.Errorf("zero: %+v", x)
+	}
+	r.do(id, "level:set", "2")
+	r.do(id, "step", "")
+	r.do(id, "level:set", "30")
+	r.do(id, "step", "")
+	if x := r.ent(id); x.State != "on" || x.Big != "2:30" {
+		t.Errorf("odliczanie: %+v", x)
+	}
+	r.do(id, "level:set", "4") // obrót w trakcie dodaje minuty
+	if x := r.ent(id); !strings.HasPrefix(x.Big, "4:") {
+		t.Errorf("dodane minuty: %+v", x)
+	}
+	r.do(id, "step", "")
+	if x := r.ent(id); x.State != "info" || x.Big != "2:30" {
+		t.Errorf("zatrzymany: %+v", x)
+	}
+	r.do(id, "level:set", "0")
+	r.do(id, "step", "")
+	r.do(id, "level:set", "1")
+	r.do(id, "step", "")
+	r.until("koniec", func() bool { return r.ent(id).State == "info" })
+	if !r.alerted("Własny minutnik") {
+		t.Error("brak powiadomienia")
+	}
+}
+
 func TestCalendar(t *testing.T) {
 	r := newRig(t)
 	at := time.Now().Add(5 * time.Minute).UTC()

@@ -1,11 +1,11 @@
 {
   "id": "timer",
   "name": "Czas",
-  "version": "1.0.0",
-  "api": 1,
+  "version": "1.1.0",
+  "api": 3,
   "icon": "timer",
   "description": "Stoper, minutniki, data i zegary świata.",
-  "about": "Pokazuje upływający czas na klawiszu. Gdy minutnik skończy odliczać, cały panel miga, dopóki czegoś nie naciśniesz.",
+  "about": "Pokazuje upływający czas na klawiszu. Własny minutnik ustawisz pokrętłem: obrót to minuty, naciśnięcie przechodzi do sekund, a kolejne uruchamia odliczanie. Gdy minutnik skończy odliczać, cały panel miga, dopóki czegoś nie naciśniesz.",
   "permissions": {},
   "settings": [
     { "id": "timers", "type": "list", "label": "Minutniki", "default": "Herbata = 3\nMakaron = 9\nPrzerwa = 15", "help": "Każdy w osobnym wierszu: nazwa = minuty. Zmiana listy zatrzymuje trwające odliczanie." },

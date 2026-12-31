@@ -698,6 +698,14 @@ func pick(page, global *config.Control) *config.Control {
 func (e *Engine) runFor(a config.Action, page string, key int) {
 	err := e.Do(a)
 	if err == nil {
+		if key < 0 { // przycisk i pokrętło nie mają ekranu, a po minutniku trzeba widzieć, co się teraz ustawia
+			e.mu.Lock()
+			defer e.mu.Unlock()
+			if x, ok := e.entity(a.Entity); ok && x.Kind == "timer" {
+				e.show(Looks{{State: "info", Icon: x.Icon, Label: x.Name}, {State: cmp.Or(x.State, "info"), Big: cmp.Or(x.Big, "0:00"), Label: x.Label}})
+				e.touch()
+			}
+		}
 		return
 	}
 	log.Printf("%s %s: %v", a.Entity, a.Do, err)
@@ -751,6 +759,13 @@ func (e *Engine) do(a config.Action, depth int) error {
 		return e.setLevel(a.Entity, lv, v)
 	}
 	e.mu.Lock()
+	if e.entities[a.Entity].Kind == "timer" { // kliknięcie zaraz po obrocie nie może wyprzedzić ustawionego czasu
+		for end := time.Now().Add(time.Second); e.sending(a.Entity) && time.Now().Before(end); {
+			e.mu.Unlock()
+			time.Sleep(5 * time.Millisecond)
+			e.mu.Lock()
+		}
+	}
 	p := e.providers[module]
 	if a.Do == "next" || a.Do == "prev" || strings.HasPrefix(a.Do, "play") {
 		for key, j := range e.jobs { // nowy utwór zaczyna się od początku, także w innych głośnikach grupy
@@ -910,6 +925,8 @@ func (e *Engine) turn(knob int, t config.Turn, delta int) {
 	}
 	step := t.Step
 	switch {
+	case l.Step > 0:
+		step = l.Step
 	case unit == Time && step <= 0:
 		step = 10
 	case unit != Time:
@@ -941,6 +958,16 @@ func (e *Engine) turn(knob int, t config.Turn, delta int) {
 	}
 	e.queueLevel(key, t.Entity, t.Level, v, hi, settle)
 	e.touch()
+}
+
+// sending mówi, czy poziom z pokrętła jest jeszcze w drodze do modułu; wymaga trzymania mu.
+func (e *Engine) sending(entity string) bool {
+	for key, j := range e.jobs {
+		if j.pending && strings.HasPrefix(key, entity+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 // queueLevel zapamiętuje cel; wysyła go od razu albo po zakończeniu poprzedniego polecenia.

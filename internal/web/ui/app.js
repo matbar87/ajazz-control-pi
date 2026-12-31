@@ -426,6 +426,7 @@ function knobPresets() {
   const out = [], act = (e, d) => (e.actions || []).some(a => a.id === d) ? { entity: e.id, do: d } : undefined;
   for (const e of ents.filter(x => MODULE(x.id) !== 'core')) {
     const level = id => (e.levels || []).some(l => l.id === id), play = act(e, 'toggle');
+    if (e.kind === 'timer' && level('set')) out.push([`${e.name}: obrót ustawia minuty, naciśnięcie sekundy, kolejne start`, { entity: e.id, level: 'set', step: 1 }, act(e, 'step')]);
     if (level('volume')) out.push([`${e.name}: głośność` + (act(e, 'mute') ? ', naciśnięcie wycisza' : ''), { entity: e.id, level: 'volume', step: 2 }, act(e, 'mute') || play]);
     if (act(e, 'next') && act(e, 'prev')) out.push([`${e.name}: poprzedni i następny utwór, naciśnięcie wstrzymuje`, { entity: '', level: '@do', step: 0, left: act(e, 'prev'), right: act(e, 'next') }, play]);
     if (level('position')) out.push([`${e.name}: przewijanie, naciśnięcie wstrzymuje`, { entity: e.id, level: 'position', step: 10 }, play]);
