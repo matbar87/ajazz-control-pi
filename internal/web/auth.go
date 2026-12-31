@@ -19,6 +19,7 @@ import (
 
 	"github.com/matbar87/ajazz-control-pi/internal/config"
 	"github.com/matbar87/ajazz-control-pi/internal/core"
+	"github.com/matbar87/ajazz-control-pi/internal/netcfg"
 	"github.com/matbar87/ajazz-control-pi/internal/render"
 )
 
@@ -159,7 +160,11 @@ func (s *Server) Dismiss() {
 }
 
 func (s *Server) checkCode(v string) bool {
-	if s.CardPass != "" && (s.password() == "" || s.Engine.View().Panel == "") && subtle.ConstantTimeCompare([]byte(v), []byte(s.CardPass)) == 1 {
+	first, blind := s.password() == "", s.Engine.View().Panel == ""
+	if first && blind && s.CardPass != "" && v == netcfg.DefaultPass {
+		return true
+	}
+	if s.CardPass != "" && (first || blind) && subtle.ConstantTimeCompare([]byte(v), []byte(s.CardPass)) == 1 {
 		return true
 	}
 	s.code.mu.Lock()

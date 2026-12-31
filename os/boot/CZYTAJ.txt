@@ -10,5 +10,5 @@ Po pierwszym uruchomieniu plik zniknie z karty.
 Bez niego panel sam utworzy sieć Ajazz-Setup, a hasło do niej pokaże na klawiszach.
 
 Panel pokazuje tylko logo albo nic?
-Zostaw włączone zasilanie na 2 minuty, wyłącz je i włóż kartę do komputera.
-W pliku HASLO.txt będzie hasło i opis, co sprawdzić.
+Połącz telefon z siecią Ajazz-Setup hasłem 12345678 i otwórz http://192.168.4.1
+Strona napisze, co sprawdzić. To samo zapisze się na tej karcie w pliku HASLO.txt.

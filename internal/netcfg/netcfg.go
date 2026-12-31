@@ -54,7 +54,8 @@ type Manager struct {
 	Dir      string // katalog ustawień
 	Boot     string // partycja startowa z opcjonalnym wifi.txt
 	Hostname string
-	Pass     string // hasło własnej sieci
+	Pass     string                     // hasło własnej sieci
+	Blind    func(context.Context) bool // czy hasła nie ma gdzie pokazać; wtedy sieć dostaje DefaultPass
 	OnChange func(Status)
 
 	mu     sync.Mutex
@@ -162,6 +163,9 @@ func (m *Manager) Rescan(ctx context.Context) {
 		}
 	}
 }
+
+// DefaultPass to jawne hasło na czas pierwszej konfiguracji, gdy nie ma panelu, który pokazałby losowe.
+const DefaultPass = "12345678"
 
 // loadPass zwraca stałe hasło własnej sieci. Losowane za każdym razem nie zgadzałoby się z tym zapisanym na karcie.
 func (m *Manager) loadPass() string {
@@ -561,6 +565,9 @@ func (m *Manager) setup(parent context.Context, iface string, limit time.Duratio
 	}
 	stop()
 	pass := m.Pass
+	if m.Blind != nil && m.Blind(ctx) {
+		pass = DefaultPass
+	}
 	sup, err := m.supplicant(ctx, iface, apConf(pass))
 	if err != nil {
 		log.Printf("własna sieć Wi-Fi: %v", err)

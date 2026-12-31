@@ -36,8 +36,9 @@ Panel musi trafić do portu `USB`. Port `PWR` tylko zasila.
 Zamiast Wi-Fi można podłączyć kartę sieciową USB.
 
 **Panel pokazuje tylko logo?** Najczęściej kable są zamienione: panel ma być w porcie `USB`, a zasilacz w `PWR`. Jeśli są
-dobrze, zostaw włączone zasilanie na 2 minuty, wyłącz je i włóż kartę do komputera. W pliku `HASLO.txt` będzie hasło do sieci
-`Ajazz-Setup` i opis tego, co system widzi na USB. To samo hasło wpiszesz w konfiguratorze zamiast kodu z klawiszy.
+dobrze, połącz telefon z siecią `Ajazz-Setup` hasłem `12345678` i otwórz `http://192.168.4.1`. Strona napisze, co system widzi na
+USB. Zamiast kodu z klawiszy też wpisz `12345678`. To hasło działa tylko bez panelu i do czasu ustawienia własnego. Później
+hasło awaryjne jest w pliku `HASLO.txt` na karcie.
 
 ## Co potrafi
 

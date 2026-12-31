@@ -81,7 +81,7 @@ echo "$(cat "$P/cmdline.txt") ajazz.slot=a" >"$F/a/cmdline.txt"
 BOOT_MB=256 DATA_MB=64
 rm -f "$B/fat.img" "$B/ext4.img"
 truncate -s ${BOOT_MB}M "$B/fat.img"; truncate -s ${DATA_MB}M "$B/ext4.img"
-mkfs.vfat -F 32 -n AJAZZ -i 414A415A "$B/fat.img" >/dev/null
+mkfs.vfat -F 32 -h 8192 -n AJAZZ -i 414A415A "$B/fat.img" >/dev/null
 MTOOLS_SKIP_CHECK=1 mcopy -s -m -i "$B/fat.img" "$F"/* ::/
 mke2fs -q -t ext4 -L ajazz-dane -m 0 -E root_owner=0:0 -d "$B/dane" "$B/ext4.img"
 I=$D/ajazz-control-pi-$VERSION.img

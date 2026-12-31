@@ -67,10 +67,22 @@ func (c *card) update() {
 	c.last = state
 }
 
-func (c *card) text(devs []string, attached string) string {
+// blind mówi, czy panel nie może pokazać hasła przy pierwszej konfiguracji. Daje mu chwilę na zgłoszenie się.
+func (c *card) blind(ctx context.Context) bool {
+	for range 12 {
+		if c.cfg.Get().Password != "" || c.engine.View().Panel != "" || ctx.Err() != nil {
+			return false
+		}
+		time.Sleep(time.Second)
+	}
+	return true
+}
+
+// why opisuje, co jest nie tak z panelem.
+func (c *card) why(devs []string, attached string) string {
 	why := "Panel jest podłączony: " + attached + "."
 	if attached == "" {
-		why = "System widzi urządzenia USB, ale żadne nie działa jako panel. Prześlij ten plik autorowi systemu, bez wiersza z hasłem."
+		why = "System widzi urządzenia USB, ale żadne nie działa jako panel. Prześlij ten opis autorowi systemu."
 		if len(devs) == 0 {
 			why = "Raspberry Pi nie widzi żadnego urządzenia USB. Sprawdź po kolei:\n" +
 				"1. Panel musi być w porcie USB, a zasilacz w porcie PWR IN (bliżej rogu płytki).\n" +
@@ -79,14 +91,31 @@ func (c *card) text(devs []string, attached string) string {
 				"3. Kabel panelu musi przesyłać dane. Kable do ładowania często tego nie robią."
 		}
 	}
-	st := c.net.Status()
+	return why
+}
+
+func (c *card) text(devs []string, attached string) string {
+	pass := c.pass
+	if attached == "" && c.cfg.Get().Password == "" {
+		pass = netcfg.DefaultPass
+	}
 	return "Ajazz Control Pi " + version + "\n\n" +
-		"Hasło: " + c.pass + "\n\n" +
+		"Hasło: " + pass + "\n\n" +
 		"Tym hasłem połączysz się z siecią " + netcfg.APName + ", a gdy panel nie działa, wpiszesz je też zamiast kodu z klawiszy.\n" +
-		"Plik zniknie sam, gdy panel będzie działał i ustawisz hasło do konfiguratora.\n\n" +
-		"== Panel ==\n" + why + "\n\n== Urządzenia USB ==\n" + strings.Join(devs, "\n") +
+		"Plik zniknie sam, gdy panel będzie działał i ustawisz hasło do konfiguratora.\n\n" + c.report(devs, attached)
+}
+
+// diagnosis podaje to samo na stronie konfiguratora: krótko i w całości.
+func (c *card) diagnosis() (why, report string) {
+	devs, attached := panel.Devices(), c.engine.View().Panel
+	return c.why(devs, attached), "Ajazz Control Pi " + version + "\n\n" + c.report(devs, attached)
+}
+
+func (c *card) report(devs []string, attached string) string {
+	st := c.net.Status()
+	return "== Panel ==\n" + c.why(devs, attached) + "\n\n== Urządzenia USB ==\n" + strings.Join(devs, "\n") +
 		"\n\n== Sieć ==\n" + strings.TrimSpace(strings.Join([]string{st.Mode, st.SSID, st.IP, st.Error}, " ")) +
-		"\n\n== Dziennik ==\n" + strings.ReplaceAll(c.log(), c.pass, "********") +
+		"\n\n== Dziennik ==\n" + strings.NewReplacer(c.pass, "********", netcfg.DefaultPass, "********").Replace(c.log()) +
 		"\n== System ==\n" + kernelLog()
 }
 

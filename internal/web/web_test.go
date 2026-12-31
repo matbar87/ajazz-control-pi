@@ -173,6 +173,7 @@ func TestAccess(t *testing.T) {
 	}
 	r.call(c, "POST", "/api/do", map[string]string{"entity": "core:panel", "do": "sleep"}, 401)
 	r.call(c, "POST", "/api/wifi", nil, 400)
+	r.call(c, "POST", "/api/password", map[string]string{"code": "12345678", "password": "krótkie"}, 400)
 	r.call(c, "POST", "/api/password", map[string]string{"code": "", "password": "długiehasło"}, 400)
 	r.call(c, "POST", "/api/login", map[string]string{"password": ""}, 400)
 	r.call(c, "POST", "/api/code", nil, 200)
@@ -187,8 +188,9 @@ func TestAccess(t *testing.T) {
 		t.Fatal("kod nie zniknął albo strefa się nie zapisała")
 	}
 	r.call(browser(), "POST", "/api/password", map[string]string{"code": code, "password": "innehasło1"}, 400)
-	r.s.CardPass = "12345678" // nie ma panelu, więc zamiast kodu działa hasło z karty
-	r.call(browser(), "POST", "/api/password", map[string]string{"code": "12345678", "password": "długiehasło"}, 200)
+	r.s.CardPass = "87654321"                                                                                        // nie ma panelu, więc zamiast kodu działa hasło z karty
+	r.call(browser(), "POST", "/api/password", map[string]string{"code": "12345678", "password": "innehasło1"}, 400) // jawne tylko na początku
+	r.call(browser(), "POST", "/api/password", map[string]string{"code": "87654321", "password": "długiehasło"}, 200)
 	r.call(c, "POST", "/api/login", map[string]string{"password": "długiehasło"}, 200)
 
 	other := browser()

@@ -319,6 +319,14 @@ def wifi():
     p.inner("POST", "/api/wifi", {"ssid": "Dom", "password": "tajne-haslo"}, host="192.168.4.1")
     p.wait("połączenie z siecią Dom", lambda: re.search(r"sieć: online Dom 192\.168\.50\.\d+", p.log), 60); time.sleep(1); p.off()
     p.boot(); p.wait("samodzielne połączenie", lambda: re.search(r"sieć: online Dom 192\.168\.50\.\d+", p.log), 60); p.off()
+def slepawifi():
+    """Własna sieć, gdy nie ma panelu: jawne hasło i opis problemu na stronie."""
+    p = Pi("slepawifi", eth=False, pid=""); p.boot(); m = p.wait("własna sieć", lambda: re.search(r"w sieci (\S+), hasło (\d+)", p.log), 90); assert m[2] == "12345678", m[2]
+    p.serial(wpa("wlan2", f'ssid="{m[1]}"\\nkey_mgmt=WPA-PSK\\npsk="{m[2]}"\\n').strip())
+    p.wait("telefon ma adres", lambda: "lease of 192.168.4." in (p.serial("udhcpc -i wlan2 -n -q -t 3 -s /bin/true") or ""), 40); p.serial("killall -q nic")
+    s = p.inner("GET", "/api/session", host="192.168.4.1"); say(s["why"]); assert s["wifiSetup"] and "nie widzi żadnego" in s["why"]; p.off()
+
+
 def wifitxt():
     """Sieć podana w pliku wifi.txt na karcie."""
     p = Pi("wifitxt", eth=False); p.write("wifi.txt", "\ufeffsiec=Dom\r\nhaslo=tajne-haslo\r\n".encode()); p.boot()
@@ -329,9 +337,10 @@ def bezpanelu():
     """Panel się nie odzywa: hasło i diagnoza w pliku na karcie, wejście do konfiguratora tym hasłem, zniknięcie pliku."""
     p = Pi("bezpanelu", pid=""); p.boot(); p.up(); time.sleep(50); p.off()
     t = p.read("HASLO.txt").decode("utf-8-sig"); code = re.search(r"Hasło: (\d{8})", t)[1]; print(t[:1800]); assert t.count(code) == 1 and "== System ==" in t
-    p.boot(); p.up(); assert not p.api("GET", "/api/session")["panel"]
+    p.boot(); p.up(); s = p.api("GET", "/api/session"); assert not s["panel"] and "USB" in s["why"] and code not in s["report"] and code == "12345678"
     p.api("POST", "/api/password", {"code": "00000000", "password": "haslo-testowe"}, want=400)
-    p.api("POST", "/api/password", {"code": code, "password": "haslo-testowe", "timeZone": "Europe/Warsaw"}); time.sleep(50); p.off()
+    p.api("POST", "/api/password", {"code": code, "password": "haslo-testowe", "timeZone": "Europe/Warsaw"}); assert "why" not in p.api("GET", "/api/session"); time.sleep(50); p.off()
+    code = re.search(r"Hasło: (\d{8})", p.read("HASLO.txt").decode("utf-8-sig"))[1]; assert code != "12345678"
     p.pid = "3002"; p.boot(); p.up(); p.wait("panel", lambda: p.api("GET", "/api/session")["panel"], 30); time.sleep(50); p.off(); assert "::/HASLO.txt" not in p.ls(), p.ls()
 
 
@@ -350,7 +359,7 @@ def bluetooth():
     p.api("POST", "/api/modules/proba/enable", {"on": False}); time.sleep(2); p.off()
 
 
-ALL = {f.__name__: f for f in (podstawy, zero2, aktualizacja, panika, petla, slepa, zasilanie, wifi, bezpanelu, wifitxt, bluetooth)}
+ALL = {f.__name__: f for f in (podstawy, zero2, aktualizacja, panika, petla, slepa, zasilanie, wifi, bezpanelu, slepawifi, wifitxt, bluetooth)}
 if __name__ == "__main__":
     if len(sys.argv) < 2: raise SystemExit("\n".join(f"{n:12} {(f.__doc__ or '').strip()}" for n, f in ALL.items()))
     hub()

@@ -79,7 +79,7 @@ async function boot(forgot) {
     return setTimeout(boot, 2000);
   }
   if (s.wifiSetup) return wifiGate(s);
-  if (s.first || forgot === true) return codeGate(s.first, s.panel);
+  if (s.first || forgot === true) return codeGate(s);
   if (!s.auth) return loginGate();
   [cfg, mods] = await Promise.all([api('GET', 'config'), api('GET', 'modules')]);
   layout = clone(cfg.layout); dirty = false;
@@ -96,6 +96,7 @@ function wifiGate(s) {
   const ssid = h('input', { value: nets.length ? nets[0].ssid : '', autocapitalize: 'none' }), pass = h('input', { type: 'password', autocomplete: 'off' });
   gate('Podłącz panel do Wi‑Fi',
     s.error && h('p.err', null, s.error),
+    trouble(s),
     h('p.dim', null, 'Telefon jest teraz połączony z siecią panelu. Wybierz swoją sieć domową w paśmie 2,4 GHz.'),
     nets.length ? field('Sieć', select(nets.map(n => [n.ssid, n.ssid]).concat([['', 'Inna sieć…']]), nets[0].ssid, v => { ssid.value = v; ssid.parentNode.hidden = !!v; })) : null,
     (() => { const f = field('Nazwa sieci', ssid); f.hidden = nets.length > 0; return f; })(),
@@ -107,12 +108,23 @@ function wifiGate(s) {
     }));
 }
 
-function codeGate(first, panel) {
+// Gdy panel milczy, tylko ta strona może powiedzieć dlaczego.
+function trouble(s) {
+  if (!s.why) return null;
+  const text = h('textarea', { rows: 8, readonly: true, 'aria-label': 'Diagnoza' }); text.value = s.report;
+  return h('div.sec', null, h('b', null, 'Panel nie odpowiada'), h('p', { style: 'white-space:pre-line' }, s.why),
+    h('details', null, h('summary', null, 'Pełna diagnoza'), h('div.f', null, text),
+      act('Zaznacz i skopiuj', 'small', () => { text.focus(); text.select(); if (document.execCommand('copy')) toast('Skopiowano'); })));
+}
+
+function codeGate(s) {
+  const first = s.first === true, panel = s.panel;
   const code = h('input.code', { inputmode: 'numeric', maxlength: 8, autocomplete: 'off' });
   const pass = h('input', { type: 'password', autocomplete: 'new-password' });
   gate(!panel ? 'Panel nie odpowiada' : first ? 'Przepisz kod z panelu' : 'Ustaw nowe hasło',
     h('p.dim', null, panel ? 'Kod świeci na sześciu klawiszach. Jeśli go nie widzisz, wpisz hasło z pliku HASLO.txt na karcie.'
-      : 'Wpisz osiem cyfr z pliku HASLO.txt na karcie. To samo hasło ma sieć Ajazz-Setup. W pliku jest też opis, co może być nie tak z panelem.'),
+      : first ? 'Kodu nie ma gdzie pokazać, więc wpisz 12345678 i ustaw własne hasło.' : 'Wpisz osiem cyfr z pliku HASLO.txt na karcie.'),
+    trouble(s),
     field('Kod', code), field('Nowe hasło do konfiguratora', pass, 'Co najmniej 8 znaków.'),
     act('Dalej', 'main', async () => {
       await api('POST', 'password', { code: code.value.trim(), password: pass.value, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });

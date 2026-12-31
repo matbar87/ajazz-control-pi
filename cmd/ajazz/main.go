@@ -133,7 +133,9 @@ func run(data, bootDir string, port int, pi bool, logs *ring) error {
 			}
 		}
 		srv.Net, h.net, srv.CardPass = n, n, n.Pass
-		go (&card{boot: boot, cfg: cfg, engine: engine, net: n, log: logs.String, pass: n.Pass}).run(ctx)
+		c := &card{boot: boot, cfg: cfg, engine: engine, net: n, log: logs.String, pass: n.Pass}
+		n.Blind, srv.Diagnosis = c.blind, c.diagnosis
+		go c.run(ctx)
 		go n.Run(ctx)
 		// Moduły internetowe potrzebują dobrej daty; po jej ustawieniu od razu próbują jeszcze raz.
 		go netcfg.SyncTime(ctx, func() { log.Print("zegar ustawiony"); engine.Reload() })

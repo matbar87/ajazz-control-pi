@@ -85,7 +85,7 @@ uprawnień administratora (porty 443 i 123), QEMU oraz wydań 1.0.0 i 1.0.1 zbud
 |---|---|
 | `podstawy`, `zero2` | start, panel, kod, logowanie, zmiana strony na obu płytkach |
 | `wifi`, `wifitxt` | własna sieć, złe i dobre hasło, ponowny start, plik `wifi.txt` |
-| `bezpanelu` | plik `HASLO.txt` na karcie, gdy panel nie działa |
+| `bezpanelu`, `slepawifi` | plik `HASLO.txt` na karcie, gdy panel nie działa |
 | `aktualizacja` | pobranie, próbny start, zatwierdzenie, powrót do poprzedniej wersji |
 | `panika`, `petla`, `slepa` | wycofanie wersji, która nie startuje, ciągle pada albo nie widzi panelu |
 | `bluetooth` | sterowniki ładowane na żądanie i odbiór ogłoszenia czujnika |
