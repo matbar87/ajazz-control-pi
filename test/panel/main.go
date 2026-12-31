@@ -186,7 +186,7 @@ func paint(screen *image.RGBA, key int, jpg []byte) error {
 // windows to widok przez sześć okienek obudowy.
 func windows(screen *image.RGBA) (out [6][]byte) {
 	for k := range out {
-		x, y := []int{145, 37}[k/3], []int{13, 120, 229}[k%3]
+		x, y := []int{143, 37}[k/3], []int{13, 120, 229}[k%3]
 		im := image.NewRGBA(image.Rect(0, 0, 76, 76))
 		draw.Draw(im, im.Rect, screen, image.Pt(x, y), draw.Src)
 		var b bytes.Buffer

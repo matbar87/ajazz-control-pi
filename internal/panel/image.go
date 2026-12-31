@@ -19,22 +19,23 @@ type ImageFormat struct {
 type Screen struct {
 	Size    image.Point
 	Windows []image.Rectangle // część ekranu widoczna przez każdy klawisz
-	Origins []image.Point     // lewy dolny róg obrazka klawisza
+	Origins []image.Point     // lewy dolny róg obrazka klawisza o wielkości z Tile
 }
 
 var screen2 = &Screen{
 	Size: image.Pt(320, 240),
-	// Zmierzone na zdjęciach działającego panelu; zależnie od kąta patrzenia krawędzie przesuwają się o 1–2 piksele.
-	Windows: []image.Rectangle{image.Rect(13, 19, 88, 95), image.Rect(120, 19, 196, 95), image.Rect(229, 19, 305, 95),
-		image.Rect(13, 127, 88, 203), image.Rect(120, 127, 196, 203), image.Rect(229, 127, 305, 203)},
-	Origins: []image.Point{{20, 92}, {124, 92}, {228, 92}, {20, 195}, {124, 195}, {228, 195}},
+	// Zmierzone na zdjęciach i podczas kalibracji; zależnie od kąta patrzenia krawędzie przesuwają się o 1–2 piksele.
+	Windows: []image.Rectangle{image.Rect(13, 21, 89, 97), image.Rect(120, 21, 196, 97), image.Rect(229, 21, 305, 97),
+		image.Rect(13, 127, 89, 203), image.Rect(120, 127, 196, 203), image.Rect(229, 127, 305, 203)},
+	Origins: []image.Point{{20, 92}, {124, 92}, {224, 92}, {20, 195}, {124, 195}, {224, 195}},
 }
 
-// Tile to część ekranu, którą można zmienić samym obrazkiem klawisza, bez rysowania całego ekranu. Bok musi być
-// wielokrotnością 16: panel liczy miejsce całymi blokami JPEG i przy brzegu ekranu przesunąłby obrazek.
+// Tile to część ekranu, którą można zmienić samym obrazkiem klawisza, bez rysowania całego ekranu. Wielkość jest
+// stała, bo dla niej zmierzono Origins: panel liczy miejsce całymi blokami JPEG po 16 pikseli i przy prawym brzegu ekranu
+// przesuwa obrazek w lewo, a przy 80 × 80 pikseli klawisze skrajnych kolumn trafiały o 3–4 piksele za daleko od środka.
 func (s *Screen) Tile(key int) image.Rectangle {
 	o := s.Origins[key]
-	return image.Rect(o.X, o.Y-80, o.X+80, o.Y)
+	return image.Rect(o.X, o.Y-80, o.X+88, o.Y)
 }
 
 // MaxImage to pojemność bufora panelu. Dalsze bajty obrazka przepadają, a na ekranie zostają po nich barwne pasy.

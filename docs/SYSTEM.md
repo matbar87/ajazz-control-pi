@@ -100,7 +100,7 @@ dolnym rogu, a za duży przesuwa tak, żeby zmieścił się na ekranie. Ten punk
 okienka, więc obrazek klawisza nigdy nie wypełni go całego. Dlatego `internal/panel` ma wymiary okienek (`Screen`), a program
 trzyma obraz całego ekranu. Wysyła obrazki klawiszy, gdy zmiana się w nich mieści, a w innym razie jeden obrazek 320 × 240.
 Panel przyjmuje najwyżej 8192 bajty na obrazek, a resztę gubi, dlatego jakość JPEG dobiera się do tego limitu. Miejsce liczy całymi
-blokami po 16 pikseli, więc boki obrazków klawiszy są wielokrotnością 16.
+blokami po 16 pikseli, więc obrazek 88 × 80 przy prawym brzegu przesuwa o 4 piksele. `Origins` uwzględnia to przesunięcie.
 
 Okienka w poszczególnych egzemplarzach mogą się trochę różnić. *System → Panel → Kalibruj klawisze* pokazuje na panelu ramki
-i pozwala przesunąć oraz powiększyć każde okienko osobno (`keyFit` w ustawieniach: przesunięcie w prawo i w dół, zmiana szerokości i wysokości).
+i pozwala przesunąć oraz powiększyć każde okienko osobno (`fit` w ustawieniach: przesunięcie w prawo i w dół, zmiana szerokości i wysokości).

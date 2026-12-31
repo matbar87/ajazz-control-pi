@@ -216,7 +216,7 @@ func TestScreenSize(t *testing.T) {
 		t.Errorf("%+v %v", c, err)
 	}
 	for k := range screen2.Windows {
-		if r := screen2.Tile(k); !r.In(im.Rect) || r.Dx()%16 != 0 || r.Dy()%16 != 0 || r.Max.X < screen2.Windows[k].Max.X {
+		if r := screen2.Tile(k); !r.In(im.Rect) || r.Min.X+(r.Dx()+15)&^15 > 320 || r.Dy()%16 != 0 || r.Max.X < screen2.Windows[k].Max.X {
 			t.Errorf("klawisz %d: %v", k, r)
 		}
 	}
