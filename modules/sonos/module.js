@@ -87,6 +87,8 @@ async function poll() {
         s.len = secs(xml.tag(p, 'TrackDuration'));
         if (!(s.seek > Date.now())) { s.pos = secs(xml.tag(p, 'RelTime')); s.at = Date.now(); }
         s.title = xml.tag(xml.tag(p, 'TrackMetaData'), 'title');
+        // Dopóki głośnik gra to, co wskazał inny moduł, podajemy mu ten adres.
+        if (s.sent && Date.now() > s.sent.until && xml.tag(await av(c.ip, 'GetMediaInfo'), 'CurrentURI') !== s.sent.uri) s.sent = null;
         s.ok = true;
       } catch (e) { s.ok = false; }
     }));
@@ -101,6 +103,7 @@ function publish() {
     return {
       id: z.uuid, name: z.name, kind: 'speaker', detail: 'głośnik', link: s.ok ? 'Lokalnie' : 'Brak połączenia',
       icon: s.muted ? 'mute' : 'speaker', big: s.muted ? '' : s.volume + '%', state: !s.ok ? 'offline' : s.playing ? 'on' : 'off',
+      plays: true, media: s.sent && s.playing ? s.sent.url : '',
       status: !s.ok ? 'Brak odpowiedzi' : `${what}, ${s.volume}%` + (s.playing && s.title ? `: ${s.title}` : ''),
       actions: [{ id: 'toggle', label: 'Odtwórz lub wstrzymaj' }, { id: 'mute', label: 'Wycisz lub przywróć' }, { id: 'next', label: 'Następny utwór' },
         { id: 'prev', label: 'Poprzedni utwór' }, { id: 'play', label: 'Odtwórz' }, { id: 'pause', label: 'Wstrzymaj' }],
@@ -151,8 +154,19 @@ module.exports = {
     if (what === 'toggle') what = s.playing ? 'pause' : 'play';
     if (what === 'mute') { await soap(z.ip, 'rc', 'SetMute', { InstanceID: 0, Channel: 'Master', DesiredMute: s.muted ? 0 : 1 }); s.muted = !s.muted; }
     else if (what === 'play') { await av(c.ip, 'Play', { Speed: 1 }); s.playing = true; }
+    else if (what === 'stop') { await av(c.ip, 'Stop'); s.playing = false; s.sent = null; }
     else if (what === 'pause') { await av(c.ip, 'Pause'); s.playing = false; }
     else { await av(c.ip, what === 'next' ? 'Next' : 'Previous'); s.pos = 0; s.at = Date.now(); }
+    publish(); setTimeout(poll, 700);
+  },
+  // Radio internetowe z innego modułu. Sonos przyjmuje je tylko pod własną nazwą protokołu.
+  async play(id, m) {
+    const z = room(id), c = coordOf(z), s = live[z.uuid] = live[z.uuid] || {}, uri = m.url.replace(/^https?:/i, 'x-rincon-mp3radio:');
+    const meta = '<DIDL-Lite xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/" xmlns:r="urn:schemas-rinconnetworks-com:metadata-1-0/" xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/">'
+      + `<item id="R:0/0/0" parentID="R:0/0" restricted="true"><dc:title>${xml.encode(m.title)}</dc:title><upnp:class>object.item.audioItem.audioBroadcast</upnp:class><desc id="cdudn" nameSpace="urn:schemas-rinconnetworks-com:metadata-1-0/">SA_RINCON65031_</desc></item></DIDL-Lite>`;
+    await av(c.ip, 'SetAVTransportURI', { CurrentURI: uri, CurrentURIMetaData: meta });
+    await av(c.ip, 'Play', { Speed: 1 });
+    s.sent = { url: m.url, uri, until: Date.now() + 5000 }; s.playing = true;
     publish(); setTimeout(poll, 700);
   },
   async level(id, what, v) {

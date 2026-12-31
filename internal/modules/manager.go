@@ -90,6 +90,7 @@ func (m *Manager) Init(builtin []Package) {
 	m.Host.Entities = m.Engine.SetEntities
 	m.Host.Status = m.setStatus
 	m.Host.Alert, m.Host.Zone = m.Engine.Alert, m.Engine.Zone
+	m.Host.Players = m
 	if m.Host.BLE == nil {
 		m.Host.BLE = &ble.Scanner{}
 	}

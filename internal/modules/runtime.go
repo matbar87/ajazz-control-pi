@@ -60,6 +60,7 @@ type Host struct {
 	Boards   *Boards
 	Alert    func(core.Alert)
 	Zone     func() *time.Location // strefa czasowa użytkownika
+	Players  Players
 }
 
 // Runtime to jeden działający moduł. Cały kod JavaScript wykonuje się w jednej goroutine.
@@ -75,6 +76,7 @@ type Runtime struct {
 	nconn  int // używane tylko w pętli modułu
 	timers int64
 	store  map[string]any
+	own    map[string]bool // serwery, które wpisał użytkownik
 }
 
 var errStopped = errors.New("moduł został zatrzymany")
@@ -293,6 +295,7 @@ func (r *Runtime) bind(settings map[string]any) {
 		}
 	}
 	set("settings", settings)
+	r.own = ownHosts(settings)
 	set("log", func(c goja.FunctionCall) goja.Value {
 		var s []string
 		for _, a := range c.Arguments {
@@ -317,6 +320,7 @@ func (r *Runtime) bind(settings map[string]any) {
 	r.bindTimers()
 	r.bindCrypto()
 	r.bindTime()
+	r.bindPlayers()
 	set("alert", func(a core.Alert) { r.host.Alert(a) })
 	set("store", map[string]any{
 		"get": func(k string) any { return r.store[k] },
@@ -389,6 +393,7 @@ func (r *Runtime) bind(settings map[string]any) {
 				q.Header.Set(k, v)
 			}
 			c := *r.host.Client
+			c.Transport = router{c.Transport}
 			c.CheckRedirect = func(n *http.Request, via []*http.Request) error {
 				if len(via) > 5 {
 					return errors.New("za dużo przekierowań")
@@ -432,7 +437,7 @@ func (r *Runtime) bind(settings map[string]any) {
 		context.AfterFunc(r.ctx, stop)
 		return stop
 	}})
-	set("net", map[string]any{"tcp": r.tcp, "udp": r.udp, "mdns": func(typ string, fn goja.Callable) func() {
+	set("net", map[string]any{"tcp": r.tcp, "udp": r.udp, "alive": r.alive, "scan": r.scan, "mdns": func(typ string, fn goja.Callable) func() {
 		r.throw(r.needLAN())
 		stop := r.host.MDNS.Browse(typ, func(s mdns.Service) { r.post(func() { r.emit(fn, s) }) })
 		context.AfterFunc(r.ctx, stop)
@@ -646,8 +651,7 @@ func (r *Runtime) allowLAN(host string) error {
 	if err != nil {
 		return fmt.Errorf("%q nie jest adresem IP", host)
 	}
-	ip = ip.Unmap()
-	if ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsMulticast() || ip == netip.AddrFrom4([4]byte{255, 255, 255, 255}) {
+	if atHome(ip) {
 		return nil
 	}
 	return fmt.Errorf("adres %s nie należy do sieci domowej", host)
@@ -655,6 +659,9 @@ func (r *Runtime) allowLAN(host string) error {
 
 func (r *Runtime) allowURL(u *url.URL) error {
 	h := strings.ToLower(u.Hostname())
+	if r.pkg.Manifest.Permissions.Own && r.own[h] && (u.Scheme == "http" || u.Scheme == "https") {
+		return nil
+	}
 	for _, p := range r.pkg.Manifest.Permissions.HTTP {
 		if suffix, ok := strings.CutPrefix(p, "*"); u.Scheme == "https" && (h == p || ok && strings.HasSuffix(h, suffix)) {
 			return nil
@@ -703,8 +710,7 @@ func (r *Runtime) tcp(o struct {
 		var c net.Conn
 		var err error
 		if o.TLS {
-			// Chromecast używa własnego certyfikatu, a połączenie i tak nie wychodzi z domu.
-			c, err = (&tls.Dialer{Config: &tls.Config{InsecureSkipVerify: true}}).DialContext(ctx, "tcp", addr)
+			c, err = (&tls.Dialer{Config: lanTLS}).DialContext(ctx, "tcp", addr)
 		} else {
 			c, err = (&net.Dialer{}).DialContext(ctx, "tcp", addr)
 		}

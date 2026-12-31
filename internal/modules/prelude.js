@@ -34,3 +34,48 @@ var __invoke = (name, args, ok, fail) => {
     return f.apply(module.exports, args);
   }).then(v => ok(v === undefined ? null : v), e => fail(String(e && e.message || e)));
 };
+// ws otwiera WebSocket w sieci domowej. Wiadomości to teksty.
+var ws = async o => {
+  const c = await net.tcp({ host: o.host, port: o.port, tls: o.tls, timeout: o.timeout });
+  let hear = null;
+  const early = []; // urządzenie może odezwać się, zanim moduł zacznie słuchać
+  const it = { onClose: null, localIP: c.localIP, close: () => c.close(), set onMessage(f) { hear = f; early.splice(0).forEach(f); } };
+  const frame = (op, data) => {
+    const b = bytes.from(data), n = b.length, mask = crypto.random(4), out = new Uint8Array(n);
+    for (let i = 0; i < n; i++) out[i] = b[i] ^ mask[i & 3];
+    c.write(bytes.concat([128 | op], n < 126 ? [128 | n] : n < 65536 ? [254, n >> 8, n & 255] : bytes.concat([255, 0, 0, 0, 0], bytes.u32(n)), mask, out));
+  };
+  it.send = s => frame(1, s);
+  let buf = new Uint8Array(0), open = null, parts = [], failed = null;
+  const ready = new Promise((ok, no) => { open = ok; failed = no; });
+  c.onClose = () => { failed(new Error('Urządzenie zerwało połączenie')); if (it.onClose) it.onClose(); };
+  c.onData = d => {
+    buf = buf.length ? bytes.concat(buf, d) : d;
+    if (open) {
+      const end = buf.findIndex((x, i) => x === 13 && buf[i + 1] === 10 && buf[i + 2] === 13 && buf[i + 3] === 10);
+      if (end < 0) { if (buf.length > 16384) c.close(); return; }
+      const status = / (\d+)/.exec(bytes.text(buf.slice(0, 40)));
+      buf = buf.slice(end + 4);
+      if (!status || status[1] !== '101') { failed(new Error('Urządzenie odmówiło połączenia' + (status ? ', kod ' + status[1] : ''))); return c.close(); }
+      open(); open = null;
+    }
+    while (buf.length >= 2) {
+      let n = buf[1] & 127, at = 2;
+      if (n === 126) { at = 4; if (buf.length < at) return; n = buf[2] << 8 | buf[3]; }
+      if (n === 127) { at = 10; if (buf.length < at) return; n = bytes.readU32(buf, 6); }
+      if (n > 4194304) return c.close();
+      if (buf.length < at + n) return;
+      const op = buf[0] & 15, fin = buf[0] & 128, data = buf.slice(at, at + n);
+      buf = buf.slice(at + n);
+      if (op === 8) return c.close();
+      if (op === 9) { frame(10, data); continue; }
+      if (op > 2) continue;
+      parts.push(data);
+      if (fin) { const all = parts.length > 1 ? bytes.concat(...parts) : data; parts = []; if (hear) hear(bytes.text(all)); else early.push(bytes.text(all)); }
+    }
+  };
+  c.write(bytes.from(`GET ${o.path || '/'} HTTP/1.1\r\nHost: ${o.host}:${o.port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ${bytes.b64(crypto.random(16))}\r\n\r\n`));
+  setTimeout(() => { if (open) { failed(new Error('Brak odpowiedzi')); c.close(); } }, o.timeout || 5000);
+  await ready;
+  return it;
+};

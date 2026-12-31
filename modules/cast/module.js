@@ -149,7 +149,7 @@ function publishNow() {
     const paused = d.media && d.media.playerState === 'PAUSED';
     return {
       id: d.id, name: d.name, kind: 'screen', detail: d.model || 'ekran', link: d.online ? 'Lokalnie' : 'Brak połączenia', icon: 'cast',
-      state: !d.online ? 'offline' : app ? 'on' : 'off',
+      state: !d.online ? 'offline' : app ? 'on' : 'off', plays: d.online, media: (m.media || {}).contentId || '',
       status: !d.online ? d.why || 'Łączę' : !app ? 'Nic nie wyświetla' : (paused ? 'Pauza: ' : '') + app + (title && title !== app ? `, ${title}` : ''),
       actions: [{ id: 'toggle', label: 'Odtwórz lub wstrzymaj' }, { id: 'stop', label: 'Zakończ wyświetlanie' }, { id: 'mute', label: 'Wycisz lub przywróć' },
         { id: 'next', label: 'Następny' }, { id: 'prev', label: 'Poprzedni' }]
@@ -189,6 +189,12 @@ module.exports = {
     const ext = (/\.(\w+)(\?|#|$)/.exec(l[1]) || [])[1];
     d.board = null;
     await d.load(l[1], TYPES[(ext || '').toLowerCase()] || 'image/jpeg', l[0], ext === 'm3u8');
+  },
+  async play(id, m) {
+    const d = devs[id];
+    if (!d || !d.online) throw new Error('Ekran jest niedostępny');
+    d.board = null;
+    await d.load(m.url, m.type, m.title, true);
   },
   async level(id, what, v) {
     const d = devs[id];

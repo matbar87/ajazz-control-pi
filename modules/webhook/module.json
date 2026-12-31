@@ -1,0 +1,15 @@
+{
+  "id": "webhook",
+  "name": "Własne adresy",
+  "version": "1.0.0",
+  "api": 2,
+  "icon": "send",
+  "description": "Klawisz wywołuje dowolny adres w sieci.",
+  "about": "Przydaje się do rzeczy, które nie mają własnego modułu: skryptów, bramek i automatyzacji z adresem do wywołania (webhook).",
+  "needs": "Adresu, który wykonuje polecenie.",
+  "permissions": { "own": true },
+  "settings": [
+    { "id": "requests", "type": "list", "label": "Polecenia", "help": "Jedno w wierszu: nazwa | adres. Do wysłania danych: nazwa | POST adres | treść. Na przykład: Brama | http://192.168.1.30/otworz" },
+    { "id": "headers", "type": "list", "label": "Nagłówki dla serwerów", "help": "Tylko gdy serwer ich wymaga: serwer | nagłówek: wartość. Na przykład: 192.168.1.30 | Authorization: Bearer abc" }
+  ]
+}

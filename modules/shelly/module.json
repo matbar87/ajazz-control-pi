@@ -1,0 +1,17 @@
+{
+  "id": "shelly",
+  "name": "Shelly i Tasmota",
+  "version": "1.0.0",
+  "api": 2,
+  "icon": "plug",
+  "description": "Gniazdka, przekaźniki, ściemniacze i rolety.",
+  "about": "Łączy się z urządzeniami bezpośrednio w domowej sieci, bez chmury. Shelly znajduje sam. Urządzenia z Tasmotą znajdziesz przyciskiem „Szukaj w sieci”. Pokazuje też pobór mocy i temperaturę.",
+  "needs": "Niczego. Jeśli urządzenia mają hasło, wpisz je w ustawieniach.",
+  "permissions": { "lan": true },
+  "settings": [
+    { "id": "ips", "type": "list", "label": "Adresy IP", "help": "Tylko gdy urządzenie nie znajdzie się samo. Jeden w wierszu." },
+    { "id": "user", "type": "text", "label": "Użytkownik", "default": "admin" },
+    { "id": "password", "type": "password", "label": "Hasło urządzeń" }
+  ],
+  "setup": [{ "id": "scan", "label": "Szukaj w sieci" }]
+}

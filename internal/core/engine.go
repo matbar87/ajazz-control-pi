@@ -224,7 +224,7 @@ func (e *Engine) replace(module string, list []Entity) {
 // same pomija miejsce w utworze, które zmienia się cały czas i nie jest nigdzie pokazane.
 func same(a, b Entity) bool {
 	return a.ID == b.ID && a.Name == b.Name && a.Kind == b.Kind && a.Detail == b.Detail && a.Link == b.Link &&
-		a.State == b.State && a.Status == b.Status && a.Icon == b.Icon && a.Big == b.Big && a.Label == b.Label &&
+		a.State == b.State && a.Status == b.Status && a.Icon == b.Icon && a.Big == b.Big && a.Label == b.Label && a.Color == b.Color && a.Plays == b.Plays && a.Media == b.Media &&
 		slices.Equal(a.Actions, b.Actions) && slices.EqualFunc(a.Levels, b.Levels, func(x, y Level) bool {
 		if x.Unit == Time && y.Unit == Time {
 			x.Value, x.At = y.Value, y.At
@@ -303,6 +303,12 @@ func (e *Engine) resolve(k *config.Key, state string) render.Look {
 		}
 		if o.Fg != "" {
 			l.Fg = o.Fg
+		}
+	}
+	if c, ok := render.Color(x.Color); ok && l.Bg == "" && (l.State == "on" || l.State == "info") {
+		l.Bg = x.Color
+		if l.Fg == "" {
+			l.Fg = render.Ink(c)
 		}
 	}
 	l.Theme = e.pcfg.Theme

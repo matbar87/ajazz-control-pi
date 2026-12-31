@@ -1,0 +1,13 @@
+{
+  "id": "hue",
+  "name": "Philips Hue",
+  "version": "1.0.0",
+  "api": 2,
+  "icon": "lamp",
+  "description": "Lampy, pokoje i sceny Philips Hue.",
+  "about": "Łączy się z mostkiem Hue w domowej sieci. Steruje pokojami, pojedynczymi lampami i scenami, pokazuje temperaturę z czujników ruchu.",
+  "needs": "Mostka Philips Hue i jednego naciśnięcia przycisku na nim.",
+  "permissions": { "lan": true },
+  "settings": [{ "id": "ip", "type": "text", "label": "Adres IP mostka", "help": "Tylko gdy mostek nie znajdzie się sam." }],
+  "setup": [{ "id": "pair", "label": "Połącz z mostkiem", "help": "Naciśnij okrągły przycisk na mostku, a potem w ciągu 30 sekund przycisk poniżej.", "fields": [] }]
+}

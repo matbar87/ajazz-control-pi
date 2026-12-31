@@ -17,6 +17,9 @@ type Entity struct {
 	Icon    string   `json:"icon,omitempty"`
 	Big     string   `json:"big,omitempty"`
 	Label   string   `json:"label,omitempty"` // domyślny napis, gdy ma być inny niż Name
+	Color   string   `json:"color,omitempty"` // tło klawisza, gdy kolor coś znaczy, np. jakość powietrza
+	Plays   bool     `json:"plays,omitempty"` // moduł umie tu włączyć nagranie wskazane przez inny moduł
+	Media   string   `json:"media,omitempty"` // adres takiego nagrania, dopóki gra
 	Actions []Choice `json:"actions,omitempty"`
 	Levels  []Level  `json:"levels,omitempty"`
 }

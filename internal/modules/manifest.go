@@ -11,7 +11,7 @@ import (
 )
 
 // APIVersion to wersja funkcji dostępnych dla modułów.
-const APIVersion = 1
+const APIVersion = 2
 
 // Field to pole formularza w ustawieniach modułu.
 type Field struct {
@@ -40,6 +40,9 @@ type Permissions struct {
 	HTTP []string `json:"http,omitempty"` // serwery w internecie
 	LAN  bool     `json:"lan,omitempty"`  // urządzenia w sieci domowej
 	BLE  bool     `json:"ble,omitempty"`  // odbiór komunikatów czujników Bluetooth
+
+	Own     bool `json:"own,omitempty"`     // adresy, które użytkownik sam wpisał w ustawieniach
+	Players bool `json:"players,omitempty"` // odtwarzanie na głośnikach i ekranach innych modułów
 }
 
 type Manifest struct {

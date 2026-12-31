@@ -1,0 +1,18 @@
+{
+  "id": "adblock",
+  "name": "Pi-hole i AdGuard",
+  "version": "1.0.0",
+  "api": 2,
+  "icon": "shield",
+  "description": "Blokowanie reklam w całym domu.",
+  "about": "Wyłącza blokowanie reklam na kilka minut, gdy jakaś strona nie działa, i sam je przywraca. Pokazuje też, ile zapytań zostało zablokowanych.",
+  "needs": "Pi-hole albo AdGuard Home w domowej sieci.",
+  "permissions": { "lan": true },
+  "settings": [
+    { "id": "kind", "type": "select", "label": "Program", "default": "pihole6", "options": [{ "value": "pihole6", "label": "Pi-hole 6" }, { "value": "pihole5", "label": "Pi-hole 5" }, { "value": "adguard", "label": "AdGuard Home" }] },
+    { "id": "url", "type": "text", "label": "Adres", "help": "Z numerem IP, na przykład http://192.168.1.5" },
+    { "id": "user", "type": "text", "label": "Użytkownik", "help": "Tylko AdGuard Home" },
+    { "id": "password", "type": "password", "label": "Hasło", "help": "W Pi-hole 5 wpisz token z Settings → API. W Pi-hole 6 najlepiej hasło aplikacji." },
+    { "id": "minutes", "type": "text", "label": "Na ile minut wyłączać", "default": "5" }
+  ]
+}

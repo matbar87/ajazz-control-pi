@@ -68,6 +68,15 @@ var hues = map[string]string{
 	"cloud": "#1C7ED6", "rain": "#1C7ED6", "drop": "#1C7ED6", "snow": "#1098AD", "wind": "#1098AD", "fan": "#1098AD", "fog": "#4C6E8A",
 	"cast": "#7048E8", "tv": "#7048E8", "film": "#9C36B5", "image": "#9C36B5", "moon": "#4C51BF", "speaker": "#AE3EC9", "volume": "#AE3EC9",
 	"mute": "#AE3EC9", "coffee": "#8A5A2B", "gate": "#5F6B75", "clock": "#0B7285", "timer": "#0B7285", "calendar": "#C92A2A", "thermometer": "#D9480F", "ac": "#1098AD", "vacuum": "#2B8A3E", "camera": "#4C6E8A", "wifi": "#1C7ED6",
+	"trash": "#5F6B75", "bus": "#1C7ED6", "computer": "#4C51BF", "shield": "#2B8A3E", "radio": "#AE3EC9", "leaf": "#2B8A3E", "send": "#C2410C",
+}
+
+// Ink dobiera do tła czytelny kolor napisu.
+func Ink(bg color.RGBA) string {
+	if 299*int(bg.R)+587*int(bg.G)+114*int(bg.B) > 140000 {
+		return "#14181B"
+	}
+	return "#FFFFFF"
 }
 
 // bright rozjaśnia kolor, żeby świecił na czarnym tle.
