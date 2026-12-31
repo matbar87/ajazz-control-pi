@@ -30,15 +30,17 @@ type Revision struct {
 	Format       ImageFormat
 }
 
-// RevisionFor dobiera ustawienia po identyfikatorze USB.
+// RevisionFor dobiera ustawienia po identyfikatorze USB. Nowsza, nieznana odmiana dostaje ustawienia
+// rewizji 2; rozmiar i obrót obrazków można poprawić w konfiguratorze.
 func RevisionFor(vid, pid uint16) (Revision, bool) {
-	r := Revision{VID: vid, PID: pid}
+	r := Revision{VID: vid, PID: pid, Name: fmt.Sprintf("nieznana rewizja %04x", pid), Format: ImageFormat{Size: 64, Rotate: 90}, SendsRelease: true}
 	if vid != 0x0300 {
 		return r, false
 	}
 	switch pid {
 	case 0x1001, 0x1002, 0x1003:
 		r.Name, r.Format = "rewizja 1", ImageFormat{Size: 60, Rotate: 0}
+		r.SendsRelease = false
 	case 0x3002, 0x3003:
 		r.Name, r.Format, r.SendsRelease = "rewizja 2", ImageFormat{Size: 64, Rotate: 90}, true
 	default:

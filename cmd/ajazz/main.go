@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -169,7 +170,7 @@ func panels(ctx context.Context, e *core.Engine) {
 			time.Sleep(time.Second)
 			continue
 		}
-		f := found[0]
+		f := found[max(slices.IndexFunc(found, func(f panel.Found) bool { return f.Known }), 0)]
 		p, err := panel.Open(f)
 		if err == nil {
 			err = p.Init(e.Cfg.Get().Panel.Brightness)

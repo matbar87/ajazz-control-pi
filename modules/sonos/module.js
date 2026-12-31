@@ -152,7 +152,7 @@ module.exports = {
     if (what === 'mute') { await soap(z.ip, 'rc', 'SetMute', { InstanceID: 0, Channel: 'Master', DesiredMute: s.muted ? 0 : 1 }); s.muted = !s.muted; }
     else if (what === 'play') { await av(c.ip, 'Play', { Speed: 1 }); s.playing = true; }
     else if (what === 'pause') { await av(c.ip, 'Pause'); s.playing = false; }
-    else await av(c.ip, what === 'next' ? 'Next' : 'Previous');
+    else { await av(c.ip, what === 'next' ? 'Next' : 'Previous'); s.pos = 0; s.at = Date.now(); }
     publish(); setTimeout(poll, 700);
   },
   async level(id, what, v) {

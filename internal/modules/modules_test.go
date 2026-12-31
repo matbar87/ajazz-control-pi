@@ -222,6 +222,14 @@ func TestTuya(t *testing.T) {
 	fake(t, obj{ids[3]: obj{"up": true}})
 	r.until("powrót", func() bool { return r.ent("tuya:"+ids[3]).State != "offline" })
 
+	// Listwa bez sieci dalej ma te same gniazda, więc klawisze nie tracą przypisania.
+	fake(t, obj{ids[2]: obj{"up": false}})
+	r.until("listwa bez sieci", func() bool { return r.ent("tuya:"+ids[2]).State == "offline" })
+	if x := r.ent("tuya:" + ids[2] + ".2"); x.Name != "Listwa TV 2" || x.State != "offline" {
+		t.Errorf("drugie gniazdo zniknęło: %+v", x)
+	}
+	fake(t, obj{ids[2]: obj{"up": true}})
+
 	// Zły klucz musi dać zrozumiały komunikat, a nie ciszę.
 	for i, id := range ids[:3] {
 		if _, err := r.m.Setup("tuya", "manual", obj{"id": id, "key": "zzzzzzzzzzzzzzz" + string(rune('0'+i)), "name": "X"}); err != nil {
@@ -330,7 +338,7 @@ func TestCastAndWeather(t *testing.T) {
 	if n, ok := c["fetched"].(float64); !ok || n < 5000 {
 		t.Errorf("telewizor nie pobrał planszy: %v", c)
 	}
-	r.do(tv, "link:0", "")
+	r.do(tv, "link:Film", "")
 	if !called(t, `"contentType": "video/mp4", "streamType": "BUFFERED"`) {
 		t.Error("film nie został wysłany")
 	}
@@ -385,6 +393,7 @@ func TestSpotify(t *testing.T) {
 		t.Errorf("wyciszenie: %v", v)
 	}
 	r.do("spotify:player", "mute", "")
+	r.fails("spotify:pl.brak", "play", "Nie ma już")
 	r.do("spotify:player", "level:position", "90.5")
 	if v := fake(t, nil)["spotify"]["pos"]; v != 90500.0 || r.ent("spotify:player").Levels[1].Max != 200 {
 		t.Errorf("przewijanie: %v", v)
@@ -450,14 +459,14 @@ func TestTimer(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.until("start", func() bool { return r.ent("timer:stopwatch").State == "off" })
-	if x := r.ent("timer:t1"); x.Name != "Makaron" || x.Status != "Gotowy" {
+	if x := r.ent("timer:t.Makaron"); x.Name != "Makaron" || x.Status != "Gotowy" {
 		t.Errorf("minutnik: %+v", x)
 	}
-	if want := time.Now().UTC().Add(9 * time.Hour).Format("15:04"); r.ent("timer:z0").Big != strings.TrimPrefix(want, "0") && r.ent("timer:z0").Big != want {
-		t.Errorf("Tokio: %q, powinno być %q", r.ent("timer:z0").Big, want)
+	if want := time.Now().UTC().Add(9 * time.Hour).Format("15:04"); r.ent("timer:z.Tokio").Big != strings.TrimPrefix(want, "0") && r.ent("timer:z.Tokio").Big != want {
+		t.Errorf("Tokio: %q, powinno być %q", r.ent("timer:z.Tokio").Big, want)
 	}
 	r.do("timer:stopwatch", "cycle", "")
-	r.do("timer:t0", "toggle", "")
+	r.do("timer:t.Herbata", "toggle", "")
 	r.until("sekunda", func() bool { return r.ent("timer:stopwatch").Big == "0:01" })
 	r.do("timer:stopwatch", "cycle", "")
 	if r.ent("timer:stopwatch").State != "info" {
@@ -467,14 +476,14 @@ func TestTimer(t *testing.T) {
 	if x := r.ent("timer:stopwatch"); x.State != "off" || x.Big != "" {
 		t.Errorf("po wyzerowaniu: %+v", x)
 	}
-	r.until("koniec minutnika", func() bool { return r.ent("timer:t0").State == "off" })
+	r.until("koniec minutnika", func() bool { return r.ent("timer:t.Herbata").State == "off" })
 	if !r.alerted("Herbata") {
 		t.Error("brak powiadomienia na panelu")
 	}
-	r.do("timer:t1", "pause", "")
-	r.do("timer:t1", "plus", "")
-	r.do("timer:t1", "pause", "")
-	if x := r.ent("timer:t1"); x.State != "info" || x.Big != "10:00" {
+	r.do("timer:t.Makaron", "pause", "")
+	r.do("timer:t.Makaron", "plus", "")
+	r.do("timer:t.Makaron", "pause", "")
+	if x := r.ent("timer:t.Makaron"); x.State != "info" || x.Big != "10:00" {
 		t.Errorf("pauza: %+v", x)
 	}
 }

@@ -52,12 +52,15 @@ type Engine struct {
 	lastInput time.Time
 	swallow   map[string]bool // naciśnięcia, które tylko obudziły panel
 	holds     map[string]*hold
-	stepped   [config.Knobs]time.Time
-	dev       *panel.Panel
-	shown     *Looks // co jest teraz na panelu; nil = trzeba wysłać wszystko
-	version   int
-	subs      map[chan struct{}]bool
-	bright    *time.Timer // jasność czeka na zapis
+	stepped   [config.Knobs]struct { // ostatni ząbek pokrętła, które wykonuje polecenia
+		at  time.Time
+		dir int
+	}
+	dev     *panel.Panel
+	shown   *Looks // co jest teraz na panelu; nil = trzeba wysłać wszystko
+	version int
+	subs    map[chan struct{}]bool
+	bright  *time.Timer // jasność czeka na zapis
 
 	dirty chan struct{}
 }
@@ -70,7 +73,9 @@ type hold struct {
 
 type levelJob struct {
 	target  float64
+	max     float64 // koniec zakresu; inny oznacza inny utwór
 	pending bool
+	dead    bool // utwór się zmienił, więc nie ma już czego przewijać
 	expires time.Time
 }
 
@@ -618,6 +623,10 @@ func (e *Engine) Input(ev panel.Event) {
 	pg := &e.layout.Pages[e.page]
 	var press, long *config.Action
 	key := -1
+	if ev.Kind == panel.Turn && ev.Delta == 0 {
+		e.mu.Unlock()
+		return
+	}
 	switch ev.Kind {
 	case panel.Key:
 		if k := pg.Keys[ev.Index]; k != nil {
@@ -687,11 +696,17 @@ func (e *Engine) runFor(a config.Action, page string, key int) {
 	defer e.mu.Unlock()
 	switch {
 	case key < 0:
-		x, _ := e.entity(a.Entity)
-		e.show(Looks{{State: "offline", Icon: "alert", Label: "Błąd"}, {State: "info", Icon: x.Icon, Label: x.Name}})
+		e.showError(a.Entity)
 	case e.layout.Pages[e.page].ID == page:
 		e.failed[key] = time.Now().Add(overlayTime)
 	}
+	e.touch()
+}
+
+// showError mówi, że urządzenie sterowane przyciskiem lub pokrętłem nie posłuchało; wymaga trzymania mu.
+func (e *Engine) showError(entity string) {
+	x, _ := e.entity(entity)
+	e.show(Looks{{State: "offline", Icon: "alert", Label: "Błąd"}, {State: "info", Icon: x.Icon, Label: x.Name}})
 	e.touch()
 }
 
@@ -728,6 +743,12 @@ func (e *Engine) do(a config.Action, depth int) error {
 	}
 	e.mu.Lock()
 	p := e.providers[module]
+	if a.Do == "next" || a.Do == "prev" {
+		if key := a.Entity + "/position"; e.jobs[key] != nil {
+			e.jobs[key].dead = true // nowy utwór zaczyna się od początku
+			delete(e.jobs, key)
+		}
+	}
 	e.mu.Unlock()
 	if p == nil {
 		return fmt.Errorf("moduł %q nie działa", module)
@@ -817,11 +838,13 @@ func (e *Engine) step(knob int, t config.Turn, delta int) {
 	if delta < 0 {
 		a = t.Left
 	}
-	now := time.Now()
-	if a == nil || now.Sub(e.stepped[knob]) < stepTime {
+	// Kolejne ząbki tego samego ruchu przedłużają przerwę, a zmiana kierunku działa od razu.
+	s := &e.stepped[knob]
+	same := s.dir == delta && time.Since(s.at) < stepTime
+	s.at, s.dir = time.Now(), delta
+	if a == nil || same {
 		return
 	}
-	e.stepped[knob] = now
 	x, _ := e.entity(a.Entity)
 	if !t.Quiet && !strings.HasPrefix(a.Entity, "core:") {
 		icon, label := x.Icon, ""
@@ -871,7 +894,7 @@ func (e *Engine) turn(knob int, t config.Turn, delta int) {
 	if l.At > 0 {
 		v += max(time.Since(time.UnixMilli(l.At)).Seconds(), 0)
 	}
-	if j := e.jobs[key]; j != nil && time.Now().Before(j.expires) {
+	if j := e.jobs[key]; j != nil && j.max == hi && time.Now().Before(j.expires) {
 		v = j.target
 	}
 	step := t.Step
@@ -905,18 +928,18 @@ func (e *Engine) turn(knob int, t config.Turn, delta int) {
 	if unit == Time {
 		settle = 300 * time.Millisecond // każde przewinięcie przerywa dźwięk, więc czekamy na koniec kręcenia
 	}
-	e.queueLevel(key, t.Entity, t.Level, v, settle)
+	e.queueLevel(key, t.Entity, t.Level, v, hi, settle)
 	e.touch()
 }
 
 // queueLevel zapamiętuje cel; wysyła go od razu albo po zakończeniu poprzedniego polecenia.
-func (e *Engine) queueLevel(key, entity, level string, v float64, settle time.Duration) {
+func (e *Engine) queueLevel(key, entity, level string, v, hi float64, settle time.Duration) {
 	j := e.jobs[key]
 	if j == nil {
 		j = &levelJob{}
 		e.jobs[key] = j
 	}
-	j.target, j.expires = v, time.Now().Add(3*time.Second)
+	j.target, j.max, j.expires = v, hi, time.Now().Add(3*time.Second)
 	if j.pending {
 		return
 	}
@@ -933,12 +956,18 @@ func (e *Engine) queueLevel(key, entity, level string, v float64, settle time.Du
 				last = now
 			}
 			e.mu.Lock()
-			sent := j.target
+			sent, dead := j.target, j.dead
 			e.mu.Unlock()
-			if err := e.setLevel(entity, level, sent); err != nil {
-				log.Printf("%s %s: %v", entity, level, err)
+			if dead {
+				return
 			}
+			err := e.setLevel(entity, level, sent)
 			e.mu.Lock()
+			if err != nil {
+				log.Printf("%s %s: %v", entity, level, err)
+				j.expires = time.Time{} // urządzenie zostało przy starej wartości
+				e.showError(entity)
+			}
 			if j.target == sent {
 				j.pending = false
 				e.mu.Unlock()

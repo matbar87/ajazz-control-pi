@@ -152,7 +152,7 @@ function publishNow() {
       status: !d.online ? d.why || 'Łączę' : !app ? 'Nic nie wyświetla' : (paused ? 'Pauza: ' : '') + app + (title && title !== app ? `, ${title}` : ''),
       actions: [{ id: 'toggle', label: 'Odtwórz lub wstrzymaj' }, { id: 'stop', label: 'Zakończ wyświetlanie' }, { id: 'mute', label: 'Wycisz lub przywróć' },
         { id: 'next', label: 'Następny' }, { id: 'prev', label: 'Poprzedni' }]
-        .concat(Object.keys(APPS).map(k => ({ id: 'app:' + k, label: 'Uruchom ' + APPS[k][0] })), extra, links.map((l, i) => ({ id: 'link:' + i, label: 'Pokaż: ' + l[0] }))),
+        .concat(Object.keys(APPS).map(k => ({ id: 'app:' + k, label: 'Uruchom ' + APPS[k][0] })), extra, links.map(l => ({ id: 'link:' + l[0], label: 'Pokaż: ' + l[0] }))),
       levels: [{ id: 'volume', label: 'Głośność', value: v }, { id: 'position', label: 'Przewijanie', unit: 'time', value: m.currentTime || 0, max: len, at: m.playerState === 'PLAYING' ? m.at : 0 }]
     };
   }));
@@ -183,7 +183,7 @@ module.exports = {
     if (k === 'mute') return void await d.ask('receiver-0', 'receiver', { type: 'SET_VOLUME', volume: { muted: !(d.volume || {}).muted } });
     if (k === 'app') { d.board = null; return void await d.launch(APPS[arg][1]); }
     if (k === 'board') return d.show(arg);
-    const l = links[+arg];
+    const l = links.find(x => x[0] === arg);
     if (!l) throw new Error('Nie ma już tego adresu w ustawieniach');
     const ext = (/\.(\w+)(\?|#|$)/.exec(l[1]) || [])[1];
     d.board = null;

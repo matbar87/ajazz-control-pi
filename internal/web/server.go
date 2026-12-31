@@ -371,7 +371,9 @@ func (s *Server) private(m *http.ServeMux) {
 			return nil, errors.New("nie ma takiego elementu")
 		}
 		s.Engine.Input(panel.Event{Kind: k, Index: q.Index, Down: true, Delta: min(max(q.Delta, -1), 1)})
-		s.Engine.Input(panel.Event{Kind: k, Index: q.Index}) // puszczenie
+		if k != panel.Turn {
+			s.Engine.Input(panel.Event{Kind: k, Index: q.Index}) // puszczenie
+		}
 		return nil, nil
 	})
 	// Podgląd rysuje ten sam kod co panel, więc wygląd zgadza się co do piksela.

@@ -249,8 +249,9 @@ function publishNow() {
     const d = known[id], l = links[id];
     if (!l) continue;
     if (l.online) on++;
-    const last = d.last || {};
-    const dps = l.online ? l.dps : last;
+    // Gdy urządzenie zniknie z sieci, lista gniazd zostaje taka, jaka była.
+    if (l.online && Object.keys(l.dps).join() !== Object.keys(d.last || {}).join()) { d.last = Object.assign({}, l.dps); save(); }
+    const dps = l.online ? l.dps : d.last || {};
     const list = parts(d, dps);
     for (const p of list.length ? list : [{ dp: '1' }]) {
       const v = l.online && dps[p.dp] === true;

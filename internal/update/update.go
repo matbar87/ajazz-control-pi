@@ -25,6 +25,8 @@ import (
 	"time"
 
 	"github.com/matbar87/ajazz-control-pi/internal/modules"
+
+	"golang.org/x/sys/unix"
 )
 
 // Repo to publiczne repozytorium z wydaniami i sklepem.
@@ -442,6 +444,11 @@ func verify(dir string, sums map[string][32]byte) error {
 	for n, want := range sums {
 		f, err := os.Open(filepath.Join(dir, n))
 		if err != nil {
+			return err
+		}
+		// Bez tego jądro oddałoby kopię z pamięci zamiast danych z karty.
+		if err := unix.Fadvise(int(f.Fd()), 0, 0, unix.FADV_DONTNEED); err != nil {
+			f.Close()
 			return err
 		}
 		h := sha256.New()

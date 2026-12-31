@@ -20,9 +20,11 @@ type module struct {
 	mu    sync.Mutex
 	calls []string
 	slow  time.Duration
+	fail  bool
 }
 
 func (m *module) add(s string) { m.mu.Lock(); m.calls = append(m.calls, s); m.mu.Unlock() }
+func (m *module) set(f bool)   { m.mu.Lock(); m.fail = f; m.mu.Unlock() }
 func (m *module) take() []string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -40,6 +42,11 @@ func (m *module) Action(_ context.Context, id, a, v string) error {
 func (m *module) Level(_ context.Context, id, l string, v float64) error {
 	time.Sleep(m.slow)
 	m.add(fmt.Sprint(id, " ", l, "=", v))
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.fail {
+		return errors.New("nie da się")
+	}
 	return nil
 }
 
@@ -297,9 +304,16 @@ func TestKnobMusic(t *testing.T) {
 	if l := e.View().Looks; l[0].Label != "Radio" || l[1].Icon != "skip" {
 		t.Errorf("podgląd: %+v", l)
 	}
-	time.Sleep(stepTime)
-	turn(0, -1)
+	turn(0, -1) // zmiana kierunku działa od razu
 	expect(t, m, "radio prev")
+	for range 6 { // powolny, ale jeden ruch
+		time.Sleep(stepTime / 3)
+		turn(0, -1)
+	}
+	turn(0, 0)
+	if c := m.take(); len(c) != 0 {
+		t.Errorf("jeden ruch, wiele utworów: %q", c)
+	}
 	e.press(panel.Knob, 0, 0)
 	expect(t, m, "radio toggle")
 	e.press(panel.Knob, 0, holdTime+50*time.Millisecond)
@@ -320,6 +334,28 @@ func TestKnobMusic(t *testing.T) {
 	if got = append(got, m.take()...); len(got) != 1 || !strings.HasPrefix(got[0], "radio position=90") {
 		t.Errorf("przewijanie: %q", got)
 	}
+
+	// Po zmianie utworu przewijanie zaczyna od miejsca w nowym utworze, a nie w poprzednim.
+	turn(1, 1)
+	next := func() {
+		if err := e.Do(*act("next")); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(700 * time.Millisecond)
+	}
+	next()
+	if c := m.take(); len(c) != 1 || c[0] != "radio next" {
+		t.Errorf("przewijanie trafiło w nowy utwór: %q", c)
+	}
+	track(200, time.Now())
+	turn(1, 1)
+	if l := e.View().Looks; l[1].Big != "1:00" {
+		t.Errorf("nowy utwór: %+v", l[1])
+	}
+	m.set(true)
+	until(t, "odmowa przewinięcia", func() bool { return e.View().Looks[0].Label == "Błąd" })
+	m.set(false)
+	m.take()
 
 	// Radio nie ma długości, więc obrót nic nie robi. Samo upływanie czasu nie budzi przeglądarki.
 	v := e.View().Version

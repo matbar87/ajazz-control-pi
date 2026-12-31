@@ -139,6 +139,7 @@ async function load() {
   await Promise.all(cals.map(async c => {
     try {
       const r = await http({ url: c.url, timeout: 40000 });
+      c.wrong = r.status === 404;
       if (r.status !== 200) throw new Error(r.status === 404 ? 'Adres kalendarza jest nieprawidłowy' : 'Serwer kalendarza odpowiedział błędem ' + r.status);
       c.events = parse(r.body, now - DAY, now + AHEAD); c.error = '';
     } catch (e) { c.error = String(e.message || e); }
@@ -176,6 +177,11 @@ function show() {
 }
 
 module.exports = {
-  async start() { await load(); setInterval(load, 15 * 60000); setInterval(show, 20000); },
+  async start() {
+    await load(); setInterval(load, 15 * 60000);
+    // Tuż po włączeniu panelu nie ma jeszcze sieci, więc po nieudanym pobraniu próbujemy częściej.
+    setInterval(() => { if (cals.some(c => c.error && !c.wrong)) load(); }, 30000);
+    setInterval(show, 20000);
+  },
   action: () => load()
 };

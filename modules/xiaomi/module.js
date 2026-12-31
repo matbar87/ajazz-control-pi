@@ -50,6 +50,7 @@ function readSpec(spec) { // MIoT-Spec → nasza mapa
   }
   return m;
 }
+let nomap = false; // nie udało się pobrać opisu któregoś modelu, więc warto spróbować jeszcze raz
 async function mapFor(d) {
   if (MAPS[d.model]) return MAPS[d.model];
   if (maps[d.model]) return maps[d.model];
@@ -58,13 +59,13 @@ async function mapFor(d) {
     let urn = d.urn;
     if (!urn) { // spis wszystkich modeli jest duży, więc szukamy w tekście
       const s = await get('instances?status=released'), at = s.indexOf(`"model":"${d.model}"`);
-      if (at < 0) throw new Error('nieznany model ' + d.model);
+      if (at < 0) throw Object.assign(new Error('nieznany model'), { final: true });
       urn = (/"type":"([^"]+)"/.exec(s.slice(s.lastIndexOf('{', at), s.indexOf('}', at))) || [])[1];
     }
     maps[d.model] = readSpec(JSON.parse(await get('instance?type=' + encodeURIComponent(urn))));
     store.set('maps', maps);
     return maps[d.model];
-  } catch (e) { log(d.model + ':', e.message); return /\.camera\./.test(d.model) ? { prop: { on: [2, 1] }, act: {}, list: {} } : null; }
+  } catch (e) { if (!e.final) nomap = true; log(d.model + ':', e.message); return /\.camera\./.test(d.model) ? { prop: { on: [2, 1] }, act: {}, list: {} } : null; }
 }
 
 // ---- chmura ----
@@ -123,6 +124,7 @@ async function loadDevices() {
   if (!answered) throw error || new Error('Chmura Xiaomi nie odpowiada');
   for (const d of devices) if (silent[d.region] && !found[d.did]) found[d.did] = d;
   const out = Object.values(found);
+  nomap = false;
   for (const d of out) {
     const old = devices.find(x => x.did === d.did) || {};
     d.key = old.key; d.map = await mapFor(d);
@@ -268,7 +270,8 @@ const FANS = [[/silent|quiet/i, 'cicha'], [/basic|standard/i, 'zwykła'], [/medi
 const word = (d, name) => ((d.map.list[name] || []).find(x => x[0] === st(d.did).v[name]) || [])[1] || '';
 const vacState = d => { const w = word(d, 'status'); return w ? VACUUM.find(x => x[0].test(w)) || [0, 'Czeka', 'off'] : [0, 'Czeka', 'off']; };
 const shown = v => String(Math.round(v * 10) / 10).replace('.', ',').replace('-', '−');
-const alive = (d, s) => s.seen > now() - (d.map.prop.temperature && !isVac(d) ? 5400000 : 300000);
+const sensor = d => !!d.map.prop.temperature && !d.map.prop.on && !isVac(d); // rzadko się odzywa, bo oszczędza baterię
+const alive = (d, s) => s.seen > now() - (sensor(d) ? 5400000 : 300000);
 
 const pct = (m, v) => { const [lo, hi] = m.list.brightnessRange || [1, 100]; return Math.round(Math.max(0, (v || 0) - lo) * 100 / (hi - lo)); };
 function publish() {
@@ -325,9 +328,9 @@ module.exports = {
     sock = net.udp(0, onUDP);
     listen(); publish(); refresh();
     let n = 0;
-    setInterval(() => { n++; poll(d => isVac(d) && vacState(d)[2] === 'on' || n % 3 === 0 && (!d.map.prop.temperature || isVac(d)) || n % 12 === 0); }, 10000);
+    setInterval(() => { n++; poll(d => isVac(d) && vacState(d)[2] === 'on' || n % 3 === 0 && !sensor(d) || n % 12 === 0); }, 10000);
     setInterval(refresh, 6 * 3600000);
-    setInterval(() => { if (again) refresh(); }, 60000);
+    setInterval(() => { if (again || nomap && n % 60 < 6) refresh(); }, 60000);
   },
   async action(eid, what) {
     const d = devices.find(x => x.did === eid);

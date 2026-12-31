@@ -210,7 +210,7 @@ func (m *Manager) Run(ctx context.Context) {
 			}
 			creds, known, fresh = c, true, true
 		}
-		err := m.client(ctx, iface, creds, fresh)
+		err := m.client(ctx, iface, creds, &fresh)
 		var n *newCreds
 		switch {
 		case ctx.Err() != nil:
@@ -339,7 +339,8 @@ func (m *Manager) supplicant(ctx context.Context, iface, conf string) (<-chan st
 }
 
 // client trzyma połączenie z siecią domową. Wraca z błędem, gdy sieci długo nie ma.
-func (m *Manager) client(parent context.Context, iface string, c Creds, fresh bool) error {
+// fresh oznacza dane jeszcze niesprawdzone; client zeruje go, gdy zadziałają.
+func (m *Manager) client(parent context.Context, iface string, c Creds, fresh *bool) error {
 	conf, err := clientConf(c)
 	if err != nil {
 		return err
@@ -370,12 +371,11 @@ func (m *Manager) client(parent context.Context, iface string, c Creds, fresh bo
 	defer ctl.Close()
 	_, _ = ctl.cmd("ATTACH")
 	limit := 3 * time.Minute
-	if fresh {
+	if *fresh {
 		limit = 45 * time.Second
 	}
 	down := time.Now()
 	reason := "Nie widzę sieci " + c.SSID
-	saved := !fresh
 	for {
 		select {
 		case <-ctx.Done():
@@ -404,23 +404,23 @@ func (m *Manager) client(parent context.Context, iface string, c Creds, fresh bo
 		}
 		if ip != "" {
 			down = time.Now()
-			if !saved {
+			if *fresh {
 				if err := m.save(c); err != nil {
 					log.Printf("zapis Wi-Fi: %v", err)
 				}
-				saved = true
+				*fresh = false
 				limit = 3 * time.Minute
 			}
 			m.set(func(s *Status) { s.Mode, s.SSID, s.IP, s.Error = "online", c.SSID, ip, "" })
 			continue
 		}
-		if m.wiredIP() != "" && saved {
+		if m.wiredIP() != "" && !*fresh {
 			down = time.Now() // z kablem własna sieć jest zbędna, a Wi-Fi może wrócić w każdej chwili
 			m.noWifi(c.SSID, reason)
 		} else {
 			m.noWifi(c.SSID, "")
 		}
-		if time.Since(down) > limit || fresh && !saved && strings.Contains(reason, "nieprawidłowe") {
+		if time.Since(down) > limit || *fresh && strings.Contains(reason, "nieprawidłowe") {
 			return errors.New(reason)
 		}
 	}
@@ -474,9 +474,7 @@ func (m *Manager) wired(ctx context.Context) {
 				j.stop()
 				<-j.done
 				delete(jobs, n)
-				if cards[n] { // bez kabla adres i trasa są nieaktualne
-					_ = run("ip", "addr", "flush", "dev", n)
-				}
+				_ = m.release(n) // bez kabla adres, trasa i serwery DNS są nieaktualne
 			}
 		}
 		ip := ""
@@ -500,6 +498,13 @@ func (m *Manager) wired(ctx context.Context) {
 		m.cable = ip
 		m.mu.Unlock()
 	}
+}
+
+// release usuwa adres, trasę i serwery DNS karty, która straciła połączenie.
+func (m *Manager) release(iface string) error {
+	c := exec.Command("/etc/udhcpc.sh", "deconfig")
+	c.Env = append(os.Environ(), "interface="+iface)
+	return c.Run()
 }
 
 func digits(n int) string {

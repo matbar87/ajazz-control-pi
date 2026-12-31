@@ -6,7 +6,7 @@ potrzebne tylko w teście. Sam obraz karty pozostaje taki, jaki dostaje użytkow
 
 Użycie: python test/qemu.py <scenariusz> [...]; bez argumentów wypisuje listę. Najpierw os/build.sh 1.0.0 i 1.0.1.
 """
-import base64, ctypes, hashlib, http.cookiejar, json, os, re, shutil, signal, socket, ssl, struct, subprocess, sys, tarfile, threading, time, io, zipfile
+import codecs, base64, ctypes, hashlib, http.cookiejar, json, os, re, shutil, signal, socket, ssl, struct, subprocess, sys, tarfile, threading, time, io, zipfile
 import urllib.error, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import fdt
@@ -109,7 +109,8 @@ class Pi:
         threading.Thread(target=self.pump, args=(self.q,), daemon=True).start()
     def pump(self, q):
         with open(self.dir + "/konsola.log", "ab") as f:
-            while b := q.stdout.read(4096): f.write(b); f.flush(); self.log += b.decode("utf-8", "replace")
+            text = codecs.getincrementaldecoder("utf-8")("replace")  # litera może się podzielić między odczyty
+            while b := q.stdout.read(4096): f.write(b); f.flush(); self.log += text.decode(b)
     def off(self):  # nagłe odcięcie zasilania
         if self.q: self.q.kill(); self.q.wait(); self.q = None
     def wait(self, what, ok, limit=90):
@@ -309,12 +310,13 @@ def wifi():
     """Bez kabla: własna sieć panelu, telefon, złe hasło, dobre hasło, ponowny start, wifi.txt."""
     p = Pi("wifi", eth=False); p.boot()
     m = p.wait("własna sieć", lambda: re.search(r"w sieci (\S+), hasło (\d+)", p.log), 90)
-    s = p.inner("GET", "/api/session"); say(s); assert s["wifiSetup"] and any(x["ssid"] == "Dom" for x in s["networks"])
+    assert not p.inner("GET", "/api/session")["wifiSetup"]; p.inner("POST", "/api/wifi", {"ssid": "Obca", "password": "12345678"}, want=401)  # spoza własnej sieci panelu
+    s = p.inner("GET", "/api/session", host="192.168.4.1"); say(s); assert s["wifiSetup"] and any(x["ssid"] == "Dom" for x in s["networks"])
     p.serial(wpa("wlan2", f'ssid="{m[1]}"\\nkey_mgmt=WPA-PSK\\npsk="{m[2]}"\\n').strip())
     out = p.wait("telefon ma adres", lambda: (o := p.serial("udhcpc -i wlan2 -n -q -t 3 -s /bin/true")) and "lease of 192.168.4." in o and o, 40); p.serial("killall -q nic")
-    p.inner("POST", "/api/wifi", {"ssid": "Dom", "password": "zle-haslo-1"})
-    p.wait("komunikat o złym haśle", lambda: "nieprawidłowe" in p.inner("GET", "/api/session").get("error", ""), 90)
-    p.inner("POST", "/api/wifi", {"ssid": "Dom", "password": "tajne-haslo"})
+    p.inner("POST", "/api/wifi", {"ssid": "Dom", "password": "zle-haslo-1"}, host="192.168.4.1")
+    p.wait("komunikat o złym haśle", lambda: "nieprawidłowe" in p.inner("GET", "/api/session", host="192.168.4.1").get("error", ""), 90)
+    p.inner("POST", "/api/wifi", {"ssid": "Dom", "password": "tajne-haslo"}, host="192.168.4.1")
     p.wait("połączenie z siecią Dom", lambda: re.search(r"sieć: online Dom 192\.168\.50\.\d+", p.log), 60); time.sleep(1); p.off()
     p.boot(); p.wait("samodzielne połączenie", lambda: re.search(r"sieć: online Dom 192\.168\.50\.\d+", p.log), 60); p.off()
 def wifitxt():

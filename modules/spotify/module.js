@@ -5,6 +5,7 @@ const b64url = b => bytes.b64(b).replace(/\+/g, '-').replace(/\//g, '_').replace
 
 let auth = store.get('auth');      // {refresh}
 let access = '', expires = 0, refreshing = null;
+let loaded = false; // playlisty pobrane; tuż po włączeniu panelu nie ma jeszcze sieci
 let at = 0, loud = 0, misses = 0; // chwila odczytu, głośność sprzed wyciszenia, nieudane odczyty pod rząd
 let now = null, liked = false, likedFor = '', lists = [], pause = 0, hold = 0, failed = '';
 
@@ -51,7 +52,7 @@ async function poll() {
 }
 async function playlists() {
   if (!auth) return;
-  try { lists = ((await api('GET', '/me/playlists?limit=50')).items || []).filter(p => p && p.uri); publish(); } catch (e) { log('playlisty:', e.message); }
+  try { lists = ((await api('GET', '/me/playlists?limit=50')).items || []).filter(p => p && p.uri); loaded = true; publish(); } catch (e) { log('playlisty:', e.message); }
 }
 
 function publish() {
@@ -87,12 +88,15 @@ module.exports = {
   start() {
     publish(); poll(); playlists();
     let n = 0;
-    setInterval(() => { if (++n % (now && now.is_playing ? 2 : 5) === 0) poll(); }, 2500);
+    setInterval(() => { if (++n % (now && now.is_playing ? 2 : 5) === 0) poll(); if (!loaded && n % 8 === 0) playlists(); }, 2500);
     setInterval(playlists, 1800000);
   },
   async action(id, what) {
-    if (id.startsWith('pl.')) await start({ context_uri: (lists.find(p => 'pl.' + p.id === id) || {}).uri });
-    else if (what === 'toggle') {
+    if (id.startsWith('pl.')) {
+      const p = lists.find(x => 'pl.' + x.id === id);
+      if (!p) throw new Error('Nie ma już tej playlisty');
+      await start({ context_uri: p.uri });
+    } else if (what === 'toggle') {
       if (now && now.is_playing) { await api('PUT', '/me/player/pause'); now.is_playing = false; }
       else { await start(); if (now) now.is_playing = true; }
     } else if (what === 'next') await api('POST', '/me/player/next');
@@ -107,6 +111,7 @@ module.exports = {
       await api(liked ? 'DELETE' : 'PUT', '/me/library?uris=' + encodeURIComponent(uri));
       liked = !liked;
     }
+    if ((what === 'next' || what === 'prev') && now) { now.progress_ms = 0; at = Date.now(); }
     publish(); setTimeout(poll, 800);
   },
   async level(id, what, v) {
