@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	packetSize = 1024 // dane pakietu, bez bajtu z numerem raportu
+	packetSize = 1024 // dane pakietu, bez bajtu z numerem raportu; najstarsze oprogramowanie ma 512
 	inputSize  = 512
 
 	KeyCount   = 6 // klawisze LCD
@@ -28,19 +28,17 @@ type Revision struct {
 	VID, PID     uint16
 	SendsRelease bool // panel zgłasza też puszczenie klawisza
 	Format       ImageFormat
+	Packet       int // wielkość pakietu; 0 to packetSize
 }
 
 // RevisionFor dobiera ustawienia po identyfikatorze USB. Nowsza, nieznana odmiana dostaje ustawienia
 // rewizji 2; rozmiar i obrót obrazków można poprawić w konfiguratorze.
 func RevisionFor(vid, pid uint16) (Revision, bool) {
-	r := Revision{VID: vid, PID: pid, Name: fmt.Sprintf("nieznana rewizja %04x", pid), Format: ImageFormat{Size: 64, Rotate: 90}}
-	if vid != 0x0300 {
-		return r, false
-	}
-	switch pid {
-	case 0x1001, 0x1002, 0x1003:
+	r := Revision{VID: vid, PID: pid, Name: fmt.Sprintf("nieznana rewizja %04x:%04x", vid, pid), Format: ImageFormat{Size: 64, Rotate: 90}}
+	switch uint32(vid)<<16 | uint32(pid) {
+	case 0x0300_1001, 0x0300_1002, 0x0300_1003, 0x6602_1000, 0x6602_1002, 0x0B00_1001:
 		r.Name, r.Format = "rewizja 1", ImageFormat{Size: 60, Rotate: 0}
-	case 0x3002, 0x3003:
+	case 0x0300_3002, 0x0300_3003, 0x6603_1002, 0x6603_1003, 0x1500_3001, 0x5548_1001, 0x0200_2000:
 		r.Name, r.Format, r.SendsRelease = "rewizja 2", ImageFormat{Size: 64, Rotate: 90}, true
 	default:
 		return r, false
@@ -114,6 +112,9 @@ type Panel struct {
 
 // New przejmuje połączenie i co 10 s wysyła sygnał podtrzymania.
 func New(rw io.ReadWriteCloser, rev Revision) *Panel {
+	if rev.Packet == 0 {
+		rev.Packet = packetSize
+	}
 	p := &Panel{Rev: rev, rw: rw, closed: make(chan struct{})}
 	go func() {
 		t := time.NewTicker(10 * time.Second)
@@ -138,10 +139,10 @@ func (p *Panel) Close() error {
 
 // writePacket wysyła jeden pakiet; pierwszy bajt to numer raportu HID (0).
 func (p *Panel) writePacket(data []byte) error {
-	if len(data) > packetSize {
-		return fmt.Errorf("pakiet ma %d bajtów, limit to %d", len(data), packetSize)
+	if len(data) > p.Rev.Packet {
+		return fmt.Errorf("pakiet ma %d bajtów, limit to %d", len(data), p.Rev.Packet)
 	}
-	buf := make([]byte, 1+packetSize)
+	buf := make([]byte, 1+p.Rev.Packet)
 	copy(buf[1:], data)
 	_, err := p.rw.Write(buf)
 	return err
@@ -196,7 +197,7 @@ func (p *Panel) Show(images map[int][]byte) error {
 			return err
 		}
 		for len(jpg) > 0 {
-			n := min(len(jpg), packetSize)
+			n := min(len(jpg), p.Rev.Packet)
 			if err := p.writePacket(jpg[:n]); err != nil {
 				return err
 			}

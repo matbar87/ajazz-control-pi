@@ -8,3 +8,7 @@ haslo=HasloDoWifi
 
 Po pierwszym uruchomieniu plik zniknie z karty.
 Bez niego panel sam utworzy sieć Ajazz-Setup, a hasło do niej pokaże na klawiszach.
+
+Panel pokazuje tylko logo albo nic?
+Zostaw włączone zasilanie na 2 minuty, wyłącz je i włóż kartę do komputera.
+W pliku HASLO.txt będzie hasło i opis, co sprawdzić.

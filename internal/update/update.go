@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -214,6 +215,8 @@ type Boot struct {
 	Cmdline string // domyślnie /proc/cmdline
 	Remount func(rw bool) error
 	Reboot  func(arg string) error
+
+	mu sync.Mutex // jeden zapis na partycję naraz
 }
 
 func NewBoot(dir string) *Boot {
@@ -266,7 +269,18 @@ func (b *Boot) Previous() string {
 	return strings.TrimSpace(string(v))
 }
 
+// Write zapisuje plik na partycji startowej, a Drop go usuwa.
+func (b *Boot) Write(name string, data []byte) error {
+	return b.writable(func() error { return writeSync(filepath.Join(b.Dir, name), data) })
+}
+
+func (b *Boot) Drop(name string) error {
+	return b.writable(func() error { return os.Remove(filepath.Join(b.Dir, name)) })
+}
+
 func (b *Boot) writable(f func() error) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
 	if err := b.Remount(true); err != nil {
 		return fmt.Errorf("karta SD jest tylko do odczytu: %w", err)
 	}

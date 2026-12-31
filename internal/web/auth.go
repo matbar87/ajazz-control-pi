@@ -159,6 +159,9 @@ func (s *Server) Dismiss() {
 }
 
 func (s *Server) checkCode(v string) bool {
+	if s.CardPass != "" && (s.password() == "" || s.Engine.View().Panel == "") && subtle.ConstantTimeCompare([]byte(v), []byte(s.CardPass)) == 1 {
+		return true
+	}
 	s.code.mu.Lock()
 	defer s.code.mu.Unlock()
 	return s.code.value != "" && time.Now().Before(s.code.end) && subtle.ConstantTimeCompare([]byte(v), []byte(s.code.value)) == 1

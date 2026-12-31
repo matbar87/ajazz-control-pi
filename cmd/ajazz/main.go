@@ -132,7 +132,8 @@ func run(data, bootDir string, port int, pi bool, logs *ring) error {
 				console("Konfiguracja: http://" + hostname + ".local albo http://" + s.IP)
 			}
 		}
-		srv.Net, h.net = n, n
+		srv.Net, h.net, srv.CardPass = n, n, n.Pass
+		go (&card{boot: boot, cfg: cfg, engine: engine, net: n, log: logs.String, pass: n.Pass}).run(ctx)
 		go n.Run(ctx)
 		// Moduły internetowe potrzebują dobrej daty; po jej ustawieniu od razu próbują jeszcze raz.
 		go netcfg.SyncTime(ctx, func() { log.Print("zegar ustawiony"); engine.Reload() })
@@ -166,7 +167,11 @@ func panels(ctx context.Context, e *core.Engine) {
 	for ctx.Err() == nil {
 		found, err := panel.Find()
 		if err != nil || len(found) == 0 {
-			say("panel: nie jest podłączony")
+			s := "panel: nie jest podłączony"
+			if d := panel.Devices(); len(d) > 0 {
+				s = "panel: nie rozpoznaję go wśród urządzeń USB: " + strings.Join(d, "; ")
+			}
+			say(s)
 			time.Sleep(time.Second)
 			continue
 		}
@@ -184,7 +189,7 @@ func panels(ctx context.Context, e *core.Engine) {
 			continue
 		}
 		said = ""
-		log.Printf("panel: podłączony, %04x:%04x, %s, wersja %q, pobór do %s", f.Rev.VID, f.Rev.PID, f.Rev.Name, p.Firmware(), f.MaxPower)
+		log.Printf("panel: podłączony, %04x:%04x, %s, wersja %q, pakiet %d B, pobór do %s", f.Rev.VID, f.Rev.PID, f.Rev.Name, p.Firmware(), f.Rev.Packet, f.MaxPower)
 		e.Attach(p)
 		log.Print("panel: odłączony")
 	}

@@ -133,11 +133,26 @@ func TestFind(t *testing.T) {
 	vendor := []byte{0x06, 0xA0, 0xFF, 0x09, 0x01}
 	add("hidraw0", "00000300:00003002", []byte{0x05, 0x01, 0x09, 0x06}) // klawiatura tego samego panelu
 	add("hidraw1", "00000300:00003002", vendor)
-	add("hidraw2", "0000046D:0000C52B", vendor)
+	add("hidraw2", "0000046D:0000C52B", []byte{0x06, 0x00, 0xFF, 0x09, 0x01}) // obcy odbiornik
 	add("hidraw3", "00000300:00009999", vendor)
+	add("hidraw4", "00005548:00001001", vendor) // ten sam sprzęt pod inną marką
 	got, err := findIn(sys, "/dev")
-	if err != nil || len(got) != 2 || got[0].Dev != "/dev/hidraw1" || !got[0].Known || !got[0].Rev.SendsRelease || got[1].Known {
+	if err != nil || len(got) != 3 || !got[2].Known || got[0].Dev != "/dev/hidraw1" || !got[0].Known || !got[0].Rev.SendsRelease || got[1].Known {
 		t.Errorf("%+v %v", got, err)
+	}
+}
+
+func TestPacketSize(t *testing.T) {
+	desc := func(in, out byte) []byte {
+		return []byte{0x06, 0xA0, 0xFF, 0x09, 0x01, 0xA1, 0x01, 0x75, 0x08, 0x96, 0, in, 0x09, 1, 0x81, 2, 0x96, 0, out, 0x09, 2, 0x91, 2, 0xC0}
+	}
+	for want, d := range map[int][]byte{512: desc(2, 2), 1024: desc(2, 4)} {
+		if n := packetFrom(d); n != want {
+			t.Errorf("%d, powinno być %d", n, want)
+		}
+	}
+	if n := packetFrom([]byte{0x06, 0xA0}); n != packetSize {
+		t.Error(n)
 	}
 }
 

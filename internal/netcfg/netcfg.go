@@ -19,6 +19,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 	"sync"
 	"syscall"
@@ -53,6 +54,7 @@ type Manager struct {
 	Dir      string // katalog ustawień
 	Boot     string // partycja startowa z opcjonalnym wifi.txt
 	Hostname string
+	Pass     string // hasło własnej sieci
 	OnChange func(Status)
 
 	mu     sync.Mutex
@@ -161,7 +163,25 @@ func (m *Manager) Rescan(ctx context.Context) {
 	}
 }
 
-func Init(m *Manager) *Manager { m.submit = make(chan Creds, 1); m.st.Mode = "connecting"; return m }
+// loadPass zwraca stałe hasło własnej sieci. Losowane za każdym razem nie zgadzałoby się z tym zapisanym na karcie.
+func (m *Manager) loadPass() string {
+	file := filepath.Join(m.Dir, "haslo-sieci")
+	if b, err := os.ReadFile(file); err == nil && regexp.MustCompile(`^\d{8}$`).Match(b) {
+		return string(b)
+	}
+	p := digits(8)
+	if err := config.WriteFile(file, []byte(p)); err != nil {
+		log.Printf("zapis hasła sieci: %v", err)
+	}
+	return p
+}
+
+func Init(m *Manager) *Manager {
+	m.Pass = m.loadPass()
+	m.submit = make(chan Creds, 1)
+	m.st.Mode = "connecting"
+	return m
+}
 
 // Run zarządza siecią do końca działania programu.
 func (m *Manager) Run(ctx context.Context) {
@@ -540,7 +560,7 @@ func (m *Manager) setup(parent context.Context, iface string, limit time.Duratio
 		<-sup
 	}
 	stop()
-	pass := digits(8)
+	pass := m.Pass
 	sup, err := m.supplicant(ctx, iface, apConf(pass))
 	if err != nil {
 		log.Printf("własna sieć Wi-Fi: %v", err)

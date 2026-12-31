@@ -45,6 +45,7 @@ type Server struct {
 	Backup   *Backup
 	Log      func() string
 	Takeover func(who string, l *core.Looks)
+	CardPass string       // hasło z pliku na karcie, gdy panel nie może pokazać kodu
 	Console  func(string) // wypis na podłączony monitor
 	Failed   string       // wersja, która się nie sprawdziła i została wycofana
 	Prepare  func()       // zapamiętuje stan przed próbnym uruchomieniem
@@ -145,7 +146,7 @@ func (s *Server) Handler() http.Handler {
 		static.ServeHTTP(w, r)
 	})
 	pub.HandleFunc("GET /api/session", s.json(func(r *http.Request) (any, error) {
-		v := map[string]any{"first": s.password() == "", "auth": s.authed(r), "wifiSetup": s.viaSetup(r)}
+		v := map[string]any{"first": s.password() == "", "auth": s.authed(r), "panel": s.Engine.View().Panel != "", "wifiSetup": s.viaSetup(r)}
 		if s.viaSetup(r) {
 			n := s.Net.Status()
 			v["networks"], v["error"] = n.Networks, n.Error

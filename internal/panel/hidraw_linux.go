@@ -19,8 +19,34 @@ type Found struct {
 	MaxPower string // prąd deklarowany przez panel, np. „500mA”
 }
 
-// Find szuka paneli Ajazz. Panel wystawia kilka interfejsów HID; obrazki
-// przyjmuje ten ze stroną użycia 0xFFA0.
+// Devices opisuje podłączone urządzenia USB, bez koncentratorów wbudowanych w płytkę.
+func Devices() []string { return devicesIn("/sys/bus/usb/devices", "/sys/class/hidraw") }
+
+func devicesIn(usb, hid string) []string {
+	var out []string
+	read := func(p ...string) string {
+		b, _ := os.ReadFile(filepath.Join(p...))
+		return strings.TrimSpace(string(b))
+	}
+	dirs, _ := filepath.Glob(filepath.Join(usb, "*"))
+	for _, d := range dirs {
+		if v := read(d, "idVendor"); v != "" && v != "1d6b" {
+			out = append(out, strings.Join(strings.Fields(fmt.Sprintf("%s:%s %s %s %s", v, read(d, "idProduct"), read(d, "manufacturer"), read(d, "product"), read(d, "bMaxPower"))), " "))
+		}
+	}
+	dirs, _ = filepath.Glob(filepath.Join(hid, "hidraw*"))
+	for _, d := range dirs {
+		if vid, pid, ok := hidID(filepath.Join(d, "device", "uevent")); ok {
+			b, _ := os.ReadFile(filepath.Join(d, "device", "report_descriptor"))
+			out = append(out, fmt.Sprintf("%s %04x:%04x %x", filepath.Base(d), vid, pid, b[:min(len(b), 40)]))
+		}
+	}
+	return out
+}
+
+// Find szuka paneli. Panel wystawia kilka interfejsów HID; obrazki przyjmuje ten ze stroną
+// użycia 0xFFA0. Producent sprzedaje ten sam sprzęt pod różnymi numerami, więc o wyborze
+// decyduje ta strona, a nie numer.
 func Find() ([]Found, error) { return findIn("/sys/class/hidraw", "/dev") }
 
 func findIn(sys, dev string) ([]Found, error) {
@@ -31,7 +57,7 @@ func findIn(sys, dev string) ([]Found, error) {
 	var out []Found
 	for _, d := range dirs {
 		vid, pid, ok := hidID(filepath.Join(d, "device", "uevent"))
-		if !ok || vid != 0x0300 {
+		if !ok {
 			continue
 		}
 		desc, err := os.ReadFile(filepath.Join(d, "device", "report_descriptor"))
@@ -40,6 +66,7 @@ func findIn(sys, dev string) ([]Found, error) {
 		}
 		f := Found{Dev: filepath.Join(dev, filepath.Base(d))}
 		f.Rev, f.Known = RevisionFor(vid, pid)
+		f.Rev.Packet = packetFrom(desc)
 		if p, err := filepath.EvalSymlinks(filepath.Join(d, "device")); err == nil {
 			// …/1-1/1-1:1.0/0003:0300:3002.0001 → …/1-1
 			b, _ := os.ReadFile(filepath.Join(filepath.Dir(filepath.Dir(p)), "bMaxPower"))
@@ -48,6 +75,34 @@ func findIn(sys, dev string) ([]Found, error) {
 		out = append(out, f)
 	}
 	return out, nil
+}
+
+// packetFrom odczytuje z opisu urządzenia wielkość pakietu, którą przyjmuje panel.
+func packetFrom(desc []byte) int {
+	count := 0
+	for i := 0; i < len(desc); {
+		n := int(desc[i] & 3)
+		if n == 3 {
+			n = 4
+		}
+		if i+1+n > len(desc) {
+			break
+		}
+		v := 0
+		for k := range n {
+			v |= int(desc[i+1+k]) << (8 * k)
+		}
+		switch desc[i] &^ 3 {
+		case 0x94: // Report Count
+			count = v
+		case 0x90: // Output
+			if count == 512 || count == 1024 {
+				return count
+			}
+		}
+		i += 1 + n
+	}
+	return packetSize
 }
 
 func hidID(path string) (vid, pid uint16, ok bool) {

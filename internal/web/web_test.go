@@ -187,6 +187,9 @@ func TestAccess(t *testing.T) {
 		t.Fatal("kod nie zniknął albo strefa się nie zapisała")
 	}
 	r.call(browser(), "POST", "/api/password", map[string]string{"code": code, "password": "innehasło1"}, 400)
+	r.s.CardPass = "12345678" // nie ma panelu, więc zamiast kodu działa hasło z karty
+	r.call(browser(), "POST", "/api/password", map[string]string{"code": "12345678", "password": "długiehasło"}, 200)
+	r.call(c, "POST", "/api/login", map[string]string{"password": "długiehasło"}, 200)
 
 	other := browser()
 	r.call(other, "POST", "/api/login", map[string]string{"password": "długiehasło"}, 200)

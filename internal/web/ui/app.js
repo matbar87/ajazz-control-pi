@@ -79,7 +79,7 @@ async function boot(forgot) {
     return setTimeout(boot, 2000);
   }
   if (s.wifiSetup) return wifiGate(s);
-  if (s.first || forgot === true) return codeGate(s.first);
+  if (s.first || forgot === true) return codeGate(s.first, s.panel);
   if (!s.auth) return loginGate();
   [cfg, mods] = await Promise.all([api('GET', 'config'), api('GET', 'modules')]);
   layout = clone(cfg.layout); dirty = false;
@@ -103,15 +103,16 @@ function wifiGate(s) {
     act('Połącz', 'main', async () => {
       await api('POST', 'wifi', { ssid: ssid.value, password: pass.value });
       gate('Panel łączy się z siecią', h('p', null, `Połącz telefon z siecią ${ssid.value} i otwórz `, h('a', { href: 'http://ajazz.local' }, 'http://ajazz.local'), '.'),
-        h('p.dim', null, 'Jeśli hasło było złe, po chwili na panelu znowu pojawi się sieć Ajazz-Setup z nowym hasłem.'));
+        h('p.dim', null, 'Jeśli hasło było złe, po chwili na panelu znowu pojawi się sieć Ajazz-Setup.'));
     }));
 }
 
-function codeGate(first) {
-  const code = h('input.code', { inputmode: 'numeric', maxlength: 6, autocomplete: 'off' });
+function codeGate(first, panel) {
+  const code = h('input.code', { inputmode: 'numeric', maxlength: 8, autocomplete: 'off' });
   const pass = h('input', { type: 'password', autocomplete: 'new-password' });
-  gate(first ? 'Przepisz kod z panelu' : 'Ustaw nowe hasło',
-    h('p.dim', null, 'Kod świeci na sześciu klawiszach. Dzięki niemu konfigurację otworzy tylko ktoś, kto stoi przy panelu.'),
+  gate(!panel ? 'Panel nie odpowiada' : first ? 'Przepisz kod z panelu' : 'Ustaw nowe hasło',
+    h('p.dim', null, panel ? 'Kod świeci na sześciu klawiszach. Jeśli go nie widzisz, wpisz hasło z pliku HASLO.txt na karcie.'
+      : 'Wpisz osiem cyfr z pliku HASLO.txt na karcie. To samo hasło ma sieć Ajazz-Setup. W pliku jest też opis, co może być nie tak z panelem.'),
     field('Kod', code), field('Nowe hasło do konfiguratora', pass, 'Co najmniej 8 znaków.'),
     act('Dalej', 'main', async () => {
       await api('POST', 'password', { code: code.value.trim(), password: pass.value, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });

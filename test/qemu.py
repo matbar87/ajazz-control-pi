@@ -325,6 +325,16 @@ def wifitxt():
     p.wait("połączenie z siecią Dom", lambda: re.search(r"sieć: online Dom 192\.168\.50\.\d+", p.log), 60); p.serial("sync"); p.off(); assert "::/wifi.txt" not in p.ls(), p.ls()
 
 
+def bezpanelu():
+    """Panel się nie odzywa: hasło i diagnoza w pliku na karcie, wejście do konfiguratora tym hasłem, zniknięcie pliku."""
+    p = Pi("bezpanelu", pid=""); p.boot(); p.up(); time.sleep(50); p.off()
+    t = p.read("HASLO.txt").decode("utf-8-sig"); code = re.search(r"Hasło: (\d{8})", t)[1]; print(t[:1800]); assert t.count(code) == 1 and "== System ==" in t
+    p.boot(); p.up(); assert not p.api("GET", "/api/session")["panel"]
+    p.api("POST", "/api/password", {"code": "00000000", "password": "haslo-testowe"}, want=400)
+    p.api("POST", "/api/password", {"code": code, "password": "haslo-testowe", "timeZone": "Europe/Warsaw"}); time.sleep(50); p.off()
+    p.pid = "3002"; p.boot(); p.up(); p.wait("panel", lambda: p.api("GET", "/api/session")["panel"], 30); time.sleep(50); p.off(); assert "::/HASLO.txt" not in p.ls(), p.ls()
+
+
 def bluetooth():
     """Moduł prosi o czujniki: system sam ładuje sterowniki Bluetooth i podaje ogłoszenia, a po wyłączeniu modułu przestaje."""
     p = Pi("bluetooth"); p.boot(); p.up(); p.login()

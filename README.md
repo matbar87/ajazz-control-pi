@@ -35,6 +35,10 @@ Panel musi trafić do portu `USB`. Port `PWR` tylko zasila.
 
 Zamiast Wi-Fi można podłączyć kartę sieciową USB.
 
+**Panel pokazuje tylko logo?** Najczęściej kable są zamienione: panel ma być w porcie `USB`, a zasilacz w `PWR`. Jeśli są
+dobrze, zostaw włączone zasilanie na 2 minuty, wyłącz je i włóż kartę do komputera. W pliku `HASLO.txt` będzie hasło do sieci
+`Ajazz-Setup` i opis tego, co system widzi na USB. To samo hasło wpiszesz w konfiguratorze zamiast kodu z klawiszy.
+
 ## Co potrafi
 
 - **Klawisze** pokazują stan urządzeń. Dla każdego stanu możesz zmienić ikonę, napis i kolory, wgrać własną ikonę
