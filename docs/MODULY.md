@@ -58,10 +58,10 @@ module.exports = {
 | `permissions.players` | *api 2*: `true`, gdy włącza coś na głośnikach i ekranach z innych modułów |
 | `permissions.ble` | `true`, gdy odbiera ogłoszenia czujników Bluetooth |
 | `settings` | pola formularza: `id`, `type`, `label`, `help`, `default`, `options` (`[{value, label}]`); `more: true` chowa rzadziej potrzebne pole pod „Dodatkowe ustawienia” |
-| `setup` | czynności z przyciskiem: `id`, `label`, `help`, `fields`; *api 3*: `more: true` chowa rzadziej potrzebną czynność pod „Inne czynności”; `button` to napis na przycisku, `link` (`{label, url}`) otwiera potrzebną stronę, a `copy` (`{label, text}`) kopiuje tekst. Pól `button`, `link`, `copy` i `more` starszy system nie pokaże, ale moduł w nim zadziała |
+| `setup` | czynności z przyciskiem: `id`, `label`, `help`, `fields`; *api 3*: `more: true` chowa rzadziej potrzebną czynność pod „Inne czynności”; `button` to napis na przycisku, `link` (`{label, url}`) otwiera potrzebną stronę, a `copy` (`{label, text}`) kopiuje tekst. `list: true` zamiast pól pokazuje pozycje z `suggest('id kroku')` i przycisk przy każdej, poza tymi z `fixed: true`. Pól `button`, `link`, `copy` i `more` starszy system nie pokaże, ale moduł w nim zadziała |
 
 Typy pól: `text`, `password`, `select`, `checkbox`, `list` (kilka wierszy; w kodzie to jeden tekst z podziałem na linie).
-*Api 6*: `list` z `columns` (`[{label, hint}]`) pokazuje osobne pole na każdą część wiersza, a w kodzie wiersz ma postać `pierwsza | druga | trzecia`.
+*Api 6*: `list` z `columns` (`[{label, hint}]`) pokazuje osobne pole na każdą część wiersza, a w kodzie wiersz ma postać `pierwsza | druga | trzecia` (inny znak ustawia `sep`).
 Hasła nie wracają do przeglądarki. Zmiana ustawień uruchamia moduł od nowa.
 
 ## Co moduł eksportuje
@@ -72,6 +72,7 @@ Hasła nie wracają do przeglądarki. Zmiana ustawień uruchamia moduł od nowa.
 | `action(id, action, value)` | użytkownik wydał polecenie; wyjątek pokaże na klawiszu „Błąd” |
 | `level(id, level, value)` | pokrętło lub suwak ustawia poziom; wysyłana jest zawsze ostatnia wartość |
 | `play(id, media)` | *api 2*: inny moduł chce odtworzyć `media.url` (`type`, `title`) na głośniku, który ma `plays: true` |
+| `suggest(field, text, form)` | użytkownik pisze w polu z `suggest: true`; zwróć listę `{ value, label, note, row }` albo `null`, gdy tekst jest za krótki. `field` to `id` pola, a w liście z `columns` `id.numer`, wtedy `form.row` to cały wiersz, a `row` w podpowiedzi wypełnia go w całości |
 | `setup(step, input)` | użytkownik nacisnął przycisk z `setup`; zwróć `{ message: '…' }` albo `{ message, open: 'https://…' }`; *api 3*: `{ message, qr: 'tekst', then: 'krok' }` pokazuje kod QR i co 2,5 s woła `setup('krok')`, dopóki ten zwraca `{ wait: true }` |
 
 Polecenie musi skończyć się w 10 sekund. Moduł, który zajmie procesor na dłużej niż 10 sekund, zostanie zatrzymany

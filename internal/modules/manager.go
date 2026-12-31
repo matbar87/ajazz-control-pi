@@ -373,19 +373,33 @@ func (m *Manager) Configure(id string, values map[string]any) error {
 
 // Setup uruchamia czynność z ustawień modułu, np. pobranie kluczy.
 func (m *Manager) Setup(id, step string, input map[string]any) (any, error) {
-	m.mu.Lock()
-	e := m.mod[id]
-	var run *Runtime
-	if e != nil {
-		run = e.run
-	}
-	m.mu.Unlock()
-	if run == nil {
-		return nil, errors.New("moduł nie działa")
+	run, err := m.running(id)
+	if err != nil {
+		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 	return run.Setup(ctx, step, input)
+}
+
+// Suggest zwraca podpowiedzi do pola w ustawieniach modułu.
+func (m *Manager) Suggest(ctx context.Context, id, field, text string, form any) (any, error) {
+	run, err := m.running(id)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	return run.Suggest(ctx, field, text, form)
+}
+
+func (m *Manager) running(id string) (*Runtime, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if e := m.mod[id]; e != nil && e.run != nil {
+		return e.run, nil
+	}
+	return nil, errors.New("moduł nie działa")
 }
 
 // Install zapisuje i uruchamia moduł ze sklepu.

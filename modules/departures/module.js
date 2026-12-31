@@ -16,19 +16,22 @@ async function stop(s) {
   const list = await get('/api/v1/geocode?type=STOP&language=pl&text=' + encodeURIComponent(s.ask));
   const m = list.find(x => x.type === 'STOP' && (x.country || 'PL') === 'PL') || list.find(x => x.type === 'STOP');
   if (!m) throw Object.assign(new Error('Nie znam przystanku: ' + s.ask), { final: true });
-  const town = (m.areas || []).find(a => a.default) || (m.areas || [])[0];
-  known[s.ask] = { id: m.id, name: m.name + (town && !m.name.includes(town.name) ? ', ' + town.name : '') }; store.set('stops', known);
+  known[s.ask] = { id: m.id, name: full(m) }; store.set('stops', known);
   return known[s.ask];
 }
-async function load(s) {
-  const p = await stop(s), q = `?n=${s.lines.length || s.way ? 60 : 20}&withAlerts=false&stopId=${encodeURIComponent(p.id)}`;
-  let j;
-  try { j = await get(api + q); } catch (e) {
+const full = m => { const town = (m.areas || []).find(a => a.default) || (m.areas || [])[0]; return m.name + (town && !m.name.includes(town.name) ? ', ' + town.name : ''); };
+async function board(id, n) {
+  const q = `?n=${n}&withAlerts=false&stopId=${encodeURIComponent(id)}`;
+  try { return (await get(api + q)).stopTimes || []; } catch (e) {
     if (e.status !== 404 || api.includes('v1/')) throw e;
-    api = '/api/v1/stoptimes'; j = await get(api + q);
+    api = '/api/v1/stoptimes'; return (await get(api + q)).stopTimes || [];
   }
+}
+let asked = {}; // linie i kierunki ostatnio podpowiadanego przystanku
+async function load(s) {
+  const p = await stop(s), all = await board(p.id, s.lines.length || s.way ? 60 : 20);
   s.name = p.name; s.error = ''; s.ok = Date.now(); s.live = false;
-  s.list = (j.stopTimes || []).filter(t => !t.cancelled && !t.tripCancelled && t.place && (t.place.departure || t.place.scheduledDeparture)).map(t => ({
+  s.list = all.filter(t => !t.cancelled && !t.tripCancelled && t.place && (t.place.departure || t.place.scheduledDeparture)).map(t => ({
     at: Date.parse(t.place.departure || t.place.scheduledDeparture), plan: Date.parse(t.place.scheduledDeparture || t.place.departure), line: t.routeShortName || t.displayName || '?', to: t.headsign || '', live: !!t.realTime
   })).filter(t => (!s.lines.length || s.lines.includes(plain(t.line))) && (!s.way || plain(t.to).includes(s.way)));
 }
@@ -51,7 +54,30 @@ function publish() {
 }
 
 module.exports = {
+  async suggest(field, text, form) {
+    if (field === 'stops.0') {
+      if (text.length < 3) return null;
+      const list = (await get('/api/v1/geocode?type=STOP&language=pl&text=' + encodeURIComponent(text))).filter(m => m.type === 'STOP'), out = {};
+      for (const m of list.filter(m => (m.country || 'PL') === 'PL').concat(list.filter(m => (m.country || 'PL') !== 'PL'))) {
+        const name = full(m).replace(/\|/g, ' ');
+        if (!out[name]) { out[name] = { value: name, note: (m.country || 'PL') === 'PL' ? '' : m.country }; known[name] = { id: m.id, name }; }
+      }
+      store.set('stops', known); // po wybraniu z listy ma zostać dokładnie ten przystanek
+      return Object.values(out).slice(0, 10);
+    }
+    const ask = String(form.row[0] || '').trim();
+    if (!ask) return null;
+    if (asked.name !== ask) asked = { name: ask, list: (await board((await stop({ ask })).id, 60)).map(t => ({ line: t.routeShortName || t.displayName || '', to: t.headsign || '' })) };
+    if (field === 'stops.2') {
+      const out = {};
+      for (const t of asked.list) if (t.to && plain(t.to).includes(plain(text))) (out[t.to] = out[t.to] || new Set()).add(t.line);
+      return Object.keys(out).map(to => ({ value: to, note: 'linie: ' + [...out[to]].join(', ') }));
+    }
+    const parts = text.split(/[,;]\s*/), last = plain(parts.pop()), lines = [...new Set(asked.list.map(t => t.line))].filter(l => l && !parts.includes(l) && plain(l).startsWith(last));
+    return lines.sort((a, b) => a.localeCompare(b, 'pl', { numeric: true })).map(l => ({ value: parts.concat(l).join(', '), label: l, note: [...new Set(asked.list.filter(t => t.line === l).map(t => t.to))].slice(0, 2).join(' / ') }));
+  },
   async start() {
+    for (const k in known) if (!rows.some(s => s.ask === k)) delete known[k];
     publish();
     if (!rows.length) return;
     setInterval(publish, 10000);

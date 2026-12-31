@@ -38,11 +38,6 @@
         { "id": "ip", "type": "text", "label": "Adres IP", "help": "Możesz zostawić puste. Panel sam znajdzie urządzenie w sieci." }
       ]
     },
-    {
-      "id": "forget",
-      "more": true,
-      "label": "Usuń urządzenie",
-      "fields": [{ "id": "id", "type": "text", "label": "ID urządzenia (Device ID)" }]
-    }
+    { "id": "forget", "more": true, "label": "Zapisane urządzenia", "fields": [{"id": "id", "type": "text", "label": "ID urządzenia (Device ID)"}], "list": true, "button": "Usuń" }
   ]
 }

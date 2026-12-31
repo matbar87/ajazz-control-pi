@@ -95,7 +95,12 @@ function run(t) {
 let udp;
 const look = () => { for (let i = 0; i < 2; i++) udp.send(bytes.from('M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: "ssdp:discover"\r\nMX: 2\r\nST: urn:samsung.com:device:RemoteControlReceiver:1\r\n\r\n'), '239.255.255.250', 1900); };
 
+const PILOT = [["Źródło", "SOURCE"], ["HDMI", "HDMI"], ["Ekran główny", "HOME"], ["Menu", "MENU"], ["Wstecz", "RETURN"], ["Wyjście", "EXIT"], ["OK", "ENTER"], ["W górę", "UP"], ["W dół", "DOWN"], ["W lewo", "LEFT"], ["W prawo", "RIGHT"], ["Informacje", "INFO"], ["Przewodnik", "GUIDE"], ["Lista kanałów", "CH_LIST"], ["Poprzedni kanał", "PRECH"], ["Napisy", "CAPTION"], ["Format obrazu", "ASPECT"], ["Telewizja", "TV"], ["Odtwarzaj", "PLAY"], ["Pauza", "PAUSE"], ["Stop", "STOP"], ["Do przodu", "FF"], ["Do tyłu", "REWIND"], ["Czerwony", "RED"], ["Zielony", "GREEN"], ["Żółty", "YELLOW"], ["Niebieski", "CYAN"]];
 module.exports = {
+  suggest(field, text) {
+    const t = text.toLowerCase();
+    return PILOT.filter(k => (k[0] + ' key_' + k[1]).toLowerCase().includes(t)).map(([name, code]) => ({ value: field === 'keys.0' ? name : 'KEY_' + code, label: name, note: 'KEY_' + code, row: [name, 'KEY_' + code] }));
+  },
   start() {
     udp = net.udp(0, async (b, ip) => {
       if (!/samsung/i.test(bytes.text(b)) || seen[ip]) return;

@@ -9,7 +9,7 @@
   "needs": "Telewizora Samsung od 2016 roku i jednego potwierdzenia pilotem.",
   "permissions": { "lan": true },
   "settings": [
-    { "id": "keys", "type": "list", "label": "Dodatkowe klawisze pilota", "default": "Źródło | KEY_SOURCE\nHDMI | KEY_HDMI\nEkran główny | KEY_HOME", "more": true, "columns": [{"label": "Nazwa", "hint": "Źródło"}, {"label": "Kod", "hint": "KEY_SOURCE"}] }
+    { "id": "keys", "type": "list", "label": "Dodatkowe klawisze pilota", "default": "Źródło | KEY_SOURCE\nHDMI | KEY_HDMI\nEkran główny | KEY_HOME", "more": true, "columns": [{"label": "Nazwa", "hint": "Źródło", "suggest": true}, {"label": "Kod", "hint": "KEY_SOURCE", "suggest": true}] }
   ],
   "setup": [{ "id": "pair", "label": "Połącz telewizor", "help": "Włącz telewizor, naciśnij przycisk i wybierz pilotem „Zezwól”.", "fields": [{"id": "ip", "type": "text", "label": "Adres IP (tylko gdy telewizor nie znajdzie się sam)", "more": true}], "button": "Połącz" }]
 }

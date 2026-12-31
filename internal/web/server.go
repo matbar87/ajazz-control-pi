@@ -452,6 +452,16 @@ func (s *Server) private(m *http.ServeMux) {
 		}
 		return s.Modules.Setup(r.PathValue("id"), r.PathValue("step"), v)
 	})
+	post("/api/modules/{id}/suggest", func(r *http.Request) (any, error) {
+		var v struct {
+			Field, Text string
+			Form        any
+		}
+		if err := body(r, &v); err != nil {
+			return nil, err
+		}
+		return s.Modules.Suggest(r.Context(), r.PathValue("id"), v.Field, v.Text, v.Form)
+	})
 	m.HandleFunc("DELETE /api/modules/{id}", s.json(func(r *http.Request) (any, error) {
 		return nil, s.Modules.Remove(r.PathValue("id"))
 	}))

@@ -18,6 +18,13 @@ async function search(path) {
   throw err;
 }
 
+async function lookup(name, enough) {
+  const q = `stations/search?hidebroken=true&order=clickcount&reverse=true&limit=30&name=${encodeURIComponent(name)}`;
+  const tidy = list => list.filter(s => !s.hls && TYPES[s.codec] && /^https?:/.test(s.url_resolved || s.url)).map(s => ({ name: s.name.replace(/\s+/g, ' ').trim().slice(0, 60), url: s.url_resolved || s.url, type: TYPES[s.codec], uuid: s.stationuuid, about: `${s.codec}${s.bitrate ? ' ' + s.bitrate + ' kb/s' : ''}`, country: s.countrycode || '' })).filter(s => s.name);
+  const list = tidy(await search(q + '&countrycode=PL')); // najpierw polskie
+  return enough(list) ? list : list.concat(tidy(await search(q)));
+}
+
 function publish() {
   const list = stations(), out = players.list();
   const rows = out.map(p => {
@@ -47,6 +54,12 @@ async function play(id, s) {
 
 module.exports = {
   start() { publish(); setInterval(publish, 1000); },
+  async suggest(field, text) {
+    if (field === 'remove') return found.map(s => ({ value: s.name })).concat(own.map(s => ({ value: s.name, note: 'wpisana ręcznie w dodatkowych ustawieniach', fixed: true })));
+    if (text.length < 3) return null;
+    const names = new Set();
+    return (await lookup(text, l => l.length >= 8)).filter(s => !names.has(s.name.toLowerCase()) && names.add(s.name.toLowerCase())).slice(0, 12).map(s => ({ value: s.name, note: [s.country === 'PL' ? '' : s.country, s.about, found.some(x => x.name === s.name) ? 'już dodana' : ''].filter(Boolean).join(', ') }));
+  },
   async setup(step, q) {
     const name = String(q.name || '').trim(), same = x => x.name.toLowerCase() === name.toLowerCase();
     if (!name) throw new Error('Wpisz nazwę stacji');
@@ -56,11 +69,7 @@ module.exports = {
       found = found.filter(x => !same(x)); store.set('stations', found); publish();
       return { message: 'Usunięto: ' + name };
     }
-    const q2 = `stations/search?hidebroken=true&order=clickcount&reverse=true&limit=20&name=${encodeURIComponent(name)}`;
-    let list = await search(q2 + '&countrycode=PL');
-    if (!list.length) list = await search(q2);
-    list = list.filter(s => !s.hls && TYPES[s.codec] && /^https?:/.test(s.url_resolved || s.url)).map(s => ({ name: s.name.trim().slice(0, 60), url: s.url_resolved || s.url, type: TYPES[s.codec], uuid: s.stationuuid, about: `${s.codec}${s.bitrate ? ' ' + s.bitrate + ' kb/s' : ''}` }));
-    const s = list.find(same) || list[0];
+    const list = await lookup(name, l => l.some(same)), s = list.find(same) || list[0];
     if (!s) throw new Error('Nie znalazłem takiej stacji');
     found = found.filter(x => x.name !== s.name).concat({ name: s.name, url: s.url, type: s.type, uuid: s.uuid }); store.set('stations', found); publish();
     const more = [...new Set(list.map(x => x.name))].filter(n => n !== s.name).slice(0, 4);

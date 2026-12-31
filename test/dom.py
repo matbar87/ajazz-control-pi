@@ -188,6 +188,8 @@ def internet():
         if u.path.startswith("/json/url/"): return h.reply({"ok": True})
         st = lambda name, codec, url, **k: {"name": name, "codec": codec, "url": "http://x/" + url, "url_resolved": "http://127.0.0.68/" + url, "bitrate": 128, "hls": 0, "stationuuid": "uuid-" + url, **k}
         if q["name"].lower() == "trójka" and q.get("countrycode") == "PL": return h.reply([st("Trójka HLS", "AAC", "t.m3u8", hls=1), st("Trójka Extra", "MP3", "te"), st(" Trójka ", "AAC+", "t")])
+        if q["name"] == "zet": return h.reply([st("Radio  ZET", "MP3", "z", countrycode="PL"), st("radio zet", "AAC", "z2", countrycode="PL")] if "countrycode" in q else [st("Zeta", "MP3", "ze", countrycode="IT")])
+        if q["name"] == "Zeta" and "countrycode" not in q: return h.reply([st("Zeta Rock", "MP3", "zr"), st("Zeta", "MP3", "ze", countrycode="IT")])
         if q["name"] == "FIP" and "countrycode" not in q: return h.reply([st("FIP", "MP3", "fip")])
         h.reply([])
     fakes.HOSTS["radio"] = radio

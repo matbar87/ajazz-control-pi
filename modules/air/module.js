@@ -8,15 +8,28 @@ const get = async url => {
 };
 const far = (a, b) => { const r = Math.PI / 180, x = (b.lon - a.lon) * r * Math.cos((a.lat + b.lat) / 2 * r), y = (b.lat - a.lat) * r; return Math.sqrt(x * x + y * y) * 6371; };
 
-async function nearest() {
-  const city = String(settings.city || '').trim(), want = String(settings.station || '').trim().toLowerCase();
-  const g = await get('https://geocoding-api.open-meteo.com/v1/search?count=5&language=pl&name=' + encodeURIComponent(city));
-  const p = (g.results || []).find(x => x.country_code === 'PL');
+// Miejscowość zapisujemy jako „nazwa, powiat, województwo”, bo wiele nazw się powtarza. Sama nazwa też działa.
+const low = s => String(s || '').toLowerCase(), split = s => String(s || '').split(',').map(x => x.trim()).filter(Boolean);
+async function places(text) {
+  const [name, ...rest] = split(text);
+  if (!name || name.length < 2) return [];
+  const list = (await get('https://geocoding-api.open-meteo.com/v1/search?count=50&language=pl&name=' + encodeURIComponent(name))).results || [];
+  return list.filter(g => g.country_code === 'PL' && rest.every(p => [g.admin1, g.admin2, g.admin3, g.admin4].some(a => low(a).startsWith(low(p)))));
+}
+let known = null; // wszystkie stacje; lista zmienia się bardzo rzadko
+async function near(city) {
+  const p = (await places(city))[0];
   if (!p) throw Object.assign(new Error('Nie znam takiej miejscowości w Polsce'), { final: true });
   const here = { lat: p.latitude, lon: p.longitude };
-  let all = [], pages = 1;
-  for (let i = 0; i < pages && i < 10; i++) { const j = await get(`${API}/station/findAll?page=${i}&size=500`); all = all.concat(j[LIST] || []); pages = +j.totalPages || 1; }
-  all = all.map(s => ({ id: s['Identyfikator stacji'], name: s['Nazwa stacji'], km: far(here, { lat: +s['WGS84 φ N'], lon: +s['WGS84 λ E'] }) })).filter(s => s.km >= 0).sort((a, b) => a.km - b.km);
+  if (!known) {
+    let all = [], pages = 1;
+    for (let i = 0; i < pages && i < 10; i++) { const j = await get(`${API}/station/findAll?page=${i}&size=500`); all = all.concat(j[LIST] || []); pages = +j.totalPages || 1; }
+    known = all;
+  }
+  return known.map(s => ({ id: s['Identyfikator stacji'], name: s['Nazwa stacji'], km: far(here, { lat: +s['WGS84 φ N'], lon: +s['WGS84 λ E'] }) })).filter(s => s.km >= 0).sort((a, b) => a.km - b.km);
+}
+async function nearest() {
+  const want = low(settings.station).trim(), all = await near(settings.city);
   if (want) {
     const s = all.find(x => x.name.toLowerCase().includes(want));
     if (!s) throw Object.assign(new Error('Nie ma stacji o takiej nazwie. Najbliższe: ' + all.slice(0, 3).map(x => x.name).join('; ')), { final: true });
@@ -44,6 +57,15 @@ function publish(s, d) {
 }
 
 module.exports = {
+  async suggest(field, text, form) {
+    if (field === 'station') {
+      const city = String(form.city || '').trim();
+      if (!city) return null;
+      return (await near(city)).filter(s => low(s.name).includes(low(text))).slice(0, 12).map(s => ({ value: s.name, note: `${Math.round(s.km)} km` }));
+    }
+    if (text.length < 2) return null;
+    return [...new Set((await places(text)).map(g => [g.name].concat([g.admin2, g.admin1].filter(Boolean)).join(', ')))].slice(0, 12).map(v => { const [name, ...rest] = split(v); return { value: v, label: name, note: rest.join(', ') }; });
+  },
   async start() {
     if (!settings.city) return status('Wpisz miejscowość', false);
     let list = null, good = 0;

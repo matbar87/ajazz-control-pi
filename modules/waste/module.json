@@ -9,7 +9,7 @@
   "needs": "Terminów z harmonogramu gminy albo adresu kalendarza iCal.",
   "permissions": { "own": true },
   "settings": [
-    { "id": "plan", "type": "list", "label": "Terminy", "help": "W terminach wpisz daty albo powtarzanie: wtorek, co 14 dni od 5.01.2027.", "columns": [{"label": "Rodzaj", "hint": "Papier"}, {"label": "Terminy", "hint": "7.01, 4.02, 4.03"}] },
+    { "id": "plan", "type": "list", "label": "Terminy", "help": "W terminach wpisz daty albo powtarzanie: wtorek, co 14 dni od 5.01.2027.", "columns": [{"label": "Rodzaj", "hint": "Papier", "suggest": true}, {"label": "Terminy", "hint": "7.01, 4.02, 4.03", "suggest": true}] },
     { "id": "url", "type": "text", "label": "Adres kalendarza iCal", "help": "Jeśli gmina go podaje. Możesz używać obu sposobów naraz.", "more": true },
     { "id": "hour", "type": "select", "label": "Przypomnienie dzień wcześniej", "default": "19", "options": [{ "value": "", "label": "wyłączone" }, { "value": "16", "label": "16:00" }, { "value": "17", "label": "17:00" }, { "value": "18", "label": "18:00" }, { "value": "19", "label": "19:00" }, { "value": "20", "label": "20:00" }, { "value": "21", "label": "21:00" }] }
   ]

@@ -9,6 +9,6 @@
   "needs": "Nazwy przystanku. Sprawdź najpierw na transitous.org, czy Twoje miasto tam jest.",
   "permissions": { "http": ["api.transitous.org"] },
   "settings": [
-    { "id": "stops", "type": "list", "label": "Przystanki", "help": "Wystarczy sam przystanek. Pozostałe pola zawężają listę odjazdów.", "columns": [{"label": "Przystanek i miasto", "hint": "Rondo Matecznego Kraków"}, {"label": "Linie", "hint": "8, 10"}, {"label": "Kierunek", "hint": "Borek"}, {"label": "Minuty dojścia", "hint": "4"}] }
+    { "id": "stops", "type": "list", "label": "Przystanki", "help": "Wystarczy sam przystanek. Pozostałe pola zawężają listę odjazdów.", "columns": [{"label": "Przystanek i miasto", "hint": "Rondo Matecznego Kraków", "suggest": true}, {"label": "Linie", "hint": "8, 10", "suggest": true}, {"label": "Kierunek", "hint": "Borek", "suggest": true}, {"label": "Minuty dojścia", "hint": "4"}] }
   ]
 }

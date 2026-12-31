@@ -37,7 +37,12 @@ function tick() {
   entities.set(out);
 }
 
+const CITIES = 'Ateny=Europe/Athens Auckland=Pacific/Auckland Bali=Asia/Makassar Bangkok=Asia/Bangkok Berlin=Europe/Berlin Bogota=America/Bogota Buenos_Aires=America/Argentina/Buenos_Aires Chicago=America/Chicago Dallas=America/Chicago Delhi=Asia/Kolkata Denver=America/Denver Dubaj=Asia/Dubai Dublin=Europe/Dublin Dżakarta=Asia/Jakarta Hanoi=Asia/Ho_Chi_Minh Hawana=America/Havana Helsinki=Europe/Helsinki Hongkong=Asia/Hong_Kong Honolulu=Pacific/Honolulu Johannesburg=Africa/Johannesburg Kair=Africa/Cairo Katmandu=Asia/Kathmandu Kijów=Europe/Kyiv Kolombo=Asia/Colombo Lagos=Africa/Lagos Lima=America/Lima Lizbona=Europe/Lisbon Londyn=Europe/London Los_Angeles=America/Los_Angeles Madryt=Europe/Madrid Manila=Asia/Manila Meksyk=America/Mexico_City Melbourne=Australia/Melbourne Miami=America/New_York Mumbaj=Asia/Kolkata Nairobi=Africa/Nairobi Nowy_Jork=America/New_York Oslo=Europe/Oslo Paryż=Europe/Paris Pekin=Asia/Shanghai Perth=Australia/Perth Reykjavik=Atlantic/Reykjavik Rio_de_Janeiro=America/Sao_Paulo Rzym=Europe/Rome San_Francisco=America/Los_Angeles Santiago=America/Santiago Seattle=America/Los_Angeles Seul=Asia/Seoul Singapur=Asia/Singapore Stambuł=Europe/Istanbul Sydney=Australia/Sydney Szanghaj=Asia/Shanghai Sztokholm=Europe/Stockholm São_Paulo=America/Sao_Paulo Tajpej=Asia/Taipei Tbilisi=Asia/Tbilisi Tel_Awiw=Asia/Jerusalem Tokio=Asia/Tokyo Toronto=America/Toronto UTC=UTC Vancouver=America/Vancouver Waszyngton=America/New_York Wilno=Europe/Vilnius'.split(' ').map(x => { const [c, z] = x.split('='); return [c.replace(/_/g, ' '), z]; });
 module.exports = {
+  suggest(field, text) {
+    const t = text.toLowerCase();
+    return CITIES.filter(([c, z]) => (c + ' ' + z).toLowerCase().includes(t)).map(([c, z]) => ({ value: field === 'zones.0' ? c : z, label: c, note: z, row: [c, z] }));
+  },
   start() { status(bad.length ? 'Nie znam strefy: ' + bad.join(', ') : 'Działa', !bad.length); tick(); setInterval(tick, 250); },
   action(id, what, value) {
     const now = time.mono();

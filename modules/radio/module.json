@@ -12,7 +12,7 @@
     { "id": "own", "type": "list", "label": "Własne stacje", "help": "Stacja spoza wyszukiwarki, strumień MP3 lub AAC.", "more": true, "columns": [{"label": "Nazwa", "hint": "Moje radio"}, {"label": "Adres strumienia", "hint": "https://…"}] }
   ],
   "setup": [
-    { "id": "find", "label": "Dodaj stację", "help": "Wpisz nazwę, na przykład: Radio 357", "fields": [{"id": "name", "type": "text", "label": "Nazwa stacji"}], "button": "Dodaj" },
-    { "id": "remove", "label": "Usuń stację", "fields": [{"id": "name", "type": "text", "label": "Nazwa stacji"}], "button": "Usuń", "more": true }
+    { "id": "find", "label": "Dodaj stację", "help": "Zacznij wpisywać nazwę i wybierz stację z listy.", "fields": [{"id": "name", "type": "text", "label": "Nazwa stacji", "suggest": true}], "button": "Dodaj" },
+    { "id": "remove", "label": "Twoje stacje", "fields": [{"id": "name", "type": "text", "label": "Nazwa stacji"}], "button": "Usuń", "list": true }
   ]
 }

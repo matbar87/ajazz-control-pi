@@ -724,16 +724,17 @@ function drawShop() {
         : m.enabled ? [
           up && act('Aktualizuj do ' + up.version, 'main', async () => { await api('POST', 'store/' + m.id, {}); await refresh(); detail(); }),
           main && form(),
-          steps(m.setup || [], s => { const box = moduleForm(s.fields || [], null, s.label, async v => {
+          steps(m.setup || [], s => { if (s.list && s.fields) return kept(m.id, s); const box = moduleForm(s.fields || [], null, s.label, async v => {
             const win = s.id === 'login' ? window.open('about:blank', '_blank') : null;
             let r; try { r = await api('POST', `modules/${m.id}/setup/${s.id}`, v); } catch (e) { if (win) win.close(); throw e; }
             if (r && r.qr) r = await scan(m.id, r);
             if (!r) return;
             if (r && r.open) { if (win) { win.opener = null; win.location = r.open; } else location.href = r.open; }
             toast((r && r.message) || 'Gotowe'); setTimeout(() => refresh().then(status), 1000);
+            for (const x of body.querySelectorAll('.step')) if (x.reload) x.reload();
             const next = r && r.open && box.nextElementSibling && box.nextElementSibling.querySelector('input'); // dalszy ciąg po powrocie ze strony logowania
             if (next) { next.focus({ preventScroll: true }); box.nextElementSibling.scrollIntoView({ block: 'start' }); }
-          }, s); return box; }),
+          }, s, m.id); return box; }),
           fields.length > 0 && !main && more('Dodatkowe ustawienia', form()),
           more('O module', h('p', null, m.about || m.description), h('div', null, h('h3', null, 'Ten moduł może'), rights)),
           h('div.step', null, h('div.row', null, m.builtin ? act('Wyłącz moduł', '', async () => { await api('POST', `modules/${m.id}/enable`, { on: false }); await refresh(); detail(); })
@@ -757,18 +758,72 @@ function copy(text) {
   const ok = document.execCommand('copy'); t.remove();
   toast(ok ? 'Skopiowano' : 'Nie udało się skopiować. Przepisz: ' + text, !ok);
 }
+// Pole z podpowiedziami. ask(tekst) zwraca listę {value, label, note, row}, a null znaczy: za mało wpisane.
+let hintNo = 0;
+function hinted(label, input, help, ask, fill) {
+  const box = h('div.hints', { role: 'listbox', id: 'podpowiedzi' + ++hintNo, 'aria-label': 'Podpowiedzi: ' + label, hidden: true });
+  let turn = 0, timer, at = -1, list = [];
+  const open = on => { box.hidden = !on; input.setAttribute('aria-expanded', String(on)); if (!on) { at = -1; input.removeAttribute('aria-activedescendant'); } };
+  const close = () => { turn++; clearTimeout(timer); open(false); };
+  const pick = x => { input.value = x.value; if (x.row && fill) fill(x.row); close(); };
+  const show = async () => {
+    const my = ++turn, text = input.value.trim();
+    if (text && box.hidden) { put(box, h('span.hint', null, 'Szukam…')); open(true); }
+    let got; try { got = await ask(text); } catch (e) { got = null; }
+    if (my !== turn || document.activeElement !== input) return;
+    list = got || [];
+    if (!got || !list.length && !text) return open(false);
+    at = -1;
+    put(box, list.length ? list.map((x, i) => h('button', { type: 'button', role: 'option', id: box.id + '-' + i, tabindex: '-1', onmousedown: e => e.preventDefault(), onclick: () => pick(x) }, x.label || x.value, x.note && h('small', null, x.note))) : h('span.hint', null, 'Nic nie znalazłem'));
+    open(true); box.scrollTop = 0;
+  };
+  const move = d => {
+    const all = [...box.querySelectorAll('button')]; if (!all.length) return;
+    at = (at + d + all.length) % all.length;
+    all.forEach((b, i) => b.setAttribute('aria-selected', String(i === at)));
+    input.setAttribute('aria-activedescendant', all[at].id); all[at].scrollIntoView({ block: 'nearest' });
+  };
+  for (const [k, v] of Object.entries({ role: 'combobox', autocomplete: 'off', 'aria-autocomplete': 'list', 'aria-expanded': 'false', 'aria-controls': box.id })) input.setAttribute(k, v);
+  input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(show, 350); });
+  input.addEventListener('focus', () => { if (!input.value.trim()) show(); });
+  input.addEventListener('blur', close);
+  input.addEventListener('keydown', e => {
+    if (box.hidden) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); move(e.key === 'ArrowDown' ? 1 : -1); }
+    else if (e.key === 'Enter' && at >= 0) { e.preventDefault(); pick(list[at]); }
+    else if (e.key === 'Escape') { e.stopPropagation(); close(); }
+  });
+  return h('div.sug', null, field(label, input, help), box);
+}
 // Lista, w której każda część wiersza ma własne pole. Moduł dostaje ją jako tekst „a | b”, po jednym wpisie w wierszu.
-function table(f, value) {
-  const rows = h('div.col'), n = f.columns.length;
+function table(f, value, ask) {
+  const rows = h('div.col'), n = f.columns.length, sep = f.sep || '|';
   const add = parts => {
-    const row = h('div.entry', null, f.columns.map((c, i) => field(c.label, h('input', { type: 'text', value: parts[i] || '', placeholder: c.hint || '', autocapitalize: 'none', spellcheck: 'false' }))),
+    const cells = f.columns.map((c, i) => h('input', { type: 'text', value: parts[i] || '', placeholder: c.hint || '', autocapitalize: 'none', spellcheck: 'false' }));
+    const row = h('div.entry', null, f.columns.map((c, i) => c.suggest ? hinted(c.label, cells[i], null, t => ask(`${f.id}.${i}`, t, cells.map(x => x.value.trim())), r => r.forEach((x, j) => { if (cells[j]) cells[j].value = x; })) : field(c.label, cells[i])),
       h('button.btn.small', { type: 'button', onclick: () => { row.remove(); if (!rows.children.length) add([]); } }, 'Usuń'));
     rows.append(row); return row;
   };
-  const lines = String(value || '').split('\n').filter(l => l.trim()).map(l => { const p = l.split('|'); return [...p.slice(0, n - 1), p.slice(n - 1).join('|')].map(x => x.trim()); });
+  const lines = String(value || '').split('\n').filter(l => l.trim()).map(l => { const p = l.split(sep); return [...p.slice(0, n - 1), p.slice(n - 1).join(sep)].map(x => x.trim()); });
   (lines.length ? lines : [[]]).forEach(add);
-  const read = () => [...rows.children].map(r => { const p = [...r.querySelectorAll('input')].map((x, i) => i < n - 1 ? x.value.replaceAll('|', ' ').trim() : x.value.trim()); while (p.length && !p[p.length - 1]) p.pop(); return p.join(' | '); }).filter(Boolean).join('\n');
+  const read = () => [...rows.children].map(r => { const p = [...r.querySelectorAll('input')].map((x, i) => i < n - 1 ? x.value.replaceAll(sep, ' ').trim() : x.value.trim()); while (p.length && !p[p.length - 1]) p.pop(); return p.join(` ${sep} `); }).filter(Boolean).join('\n');
   return [h('fieldset', null, h('legend', null, f.label), f.help && h('p.hint', null, f.help), rows, h('button.btn.small', { type: 'button', onclick: () => add([]).querySelector('input').focus() }, 'Dodaj kolejny')), read];
+}
+const suggest = (id, field, text, form) => api('POST', `modules/${id}/suggest`, { field, text, form });
+// Rzeczy zapisane w module, każda z przyciskiem, zamiast wpisywania nazwy z pamięci.
+function kept(id, s) {
+  const rows = h('div.col.kept');
+  const load = async () => {
+    let list; try { list = await suggest(id, s.id, '', {}) || []; } catch (e) { return put(rows, h('p.err', null, e.message)); }
+    put(rows, list.length ? list.map(x => h('div.row.between', null, h('span.grow', null, x.label || x.value, x.note && h('small', null, x.note)),
+      !x.fixed && act(s.button || 'Usuń', 'small', async () => {
+        if (!confirm(`${s.button || 'Usuń'}: ${x.label || x.value}?`)) return;
+        const r = await api('POST', `modules/${id}/setup/${s.id}`, { [s.fields[0].id]: x.value }); toast((r && r.message) || 'Gotowe'); await load();
+      }, { 'aria-label': `${s.button || 'Usuń'}: ${x.label || x.value}` }))) : h('p.hint', null, 'Na razie nic tu nie ma.'));
+  };
+  load();
+  const box = h('div.step', null, h('h3', null, s.label), s.help && h('p.hint', null, s.help), rows); box.reload = load;
+  return box;
 }
 // Pokazuje kod QR i pyta moduł, czy został już zeskanowany.
 function scan(id, r) {
@@ -788,26 +843,27 @@ function scan(id, r) {
   });
 }
 
-function moduleForm(fields, m, label, submit, step) {
+function moduleForm(fields, m, label, submit, step, id = m && m.id) {
   const get = {}, fail = h('p.err', { role: 'alert', hidden: true });
+  const values = () => Object.fromEntries(Object.keys(get).map(k => [k, get[k]()]));
   const draw = f => {
     const v = m ? m.values[f.id] : f.default, saved = m && m.saved[f.id];
     let el;
     if (f.type === 'select') { el = h('select', null, options((f.options || []).map(o => [o.value, o.label]), v)); get[f.id] = () => el.value; }
     else if (f.type === 'checkbox') { el = h('input', { type: 'checkbox', checked: !!v }); get[f.id] = () => el.checked; return h('label.check', null, el, f.label); }
-    else if (f.type === 'list' && f.columns) { const [box, read] = table(f, v); get[f.id] = read; return box; }
+    else if (f.type === 'list' && f.columns) { const [box, read] = table(f, v, (what, text, row) => suggest(id, what, text, { row })); get[f.id] = read; return box; }
     else if (f.type === 'list') { el = h('textarea', { value: v || '' }); get[f.id] = () => el.value; }
     else { let gone = false;
       el = h('input', { oninput: () => { gone = false; }, type: f.type === 'password' ? 'password' : 'text', value: v || '', autocomplete: f.type === 'password' ? 'new-password' : 'off', autocapitalize: 'none', spellcheck: 'false', placeholder: saved ? 'Zapisane. Wpisz, aby zmienić.' : '' }); get[f.id] = () => gone ? null : el.value;
       if (saved) return h('div.f', null, field(f.label, el, f.help), h('button.btn.small', { type: 'button', 'aria-label': 'Usuń zapisane: ' + f.label, onclick: () => { gone = true; el.value = ''; el.placeholder = 'Zniknie po zapisaniu ustawień.'; } }, 'Usuń zapisane'));
     }
-    return field(f.label, el, f.help);
+    return f.suggest ? hinted(f.label, el, f.help, text => suggest(id, f.id, text, values())) : field(f.label, el, f.help);
   };
   const rare = fields.filter(f => f.more), all = rare.length === fields.length && !step;
   // Błąd zostaje przy przycisku, bo bywa instrukcją, co zrobić dalej.
   const go = async () => {
     fail.hidden = true;
-    try { await submit(Object.fromEntries(Object.keys(get).map(k => [k, get[k]()]))); } catch (e) { fail.textContent = e.message; fail.hidden = false; fail.scrollIntoView({ block: 'nearest' }); }
+    try { await submit(values()); } catch (e) { fail.textContent = e.message; fail.hidden = false; fail.scrollIntoView({ block: 'nearest' }); }
   };
   return h('div.step', null, step && step.fields && h('h3', null, step.label), step && step.help && h('p.hint', null, step.help),
     step && (step.link || step.copy) && h('div.row', null, step.link && h('a.btn', { href: step.link.url, target: '_blank', rel: 'noopener noreferrer' }, step.link.label), step.copy && h('button.btn', { type: 'button', onclick: () => copy(step.copy.text) }, step.copy.label)),

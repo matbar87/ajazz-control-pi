@@ -304,6 +304,8 @@ class Internet(Web):
         if host in HOSTS or host.endswith(".api.radio-browser.info"): return HOSTS[host if host in HOSTS else "radio"](self, u, q)
         if host == "geocoding-api.open-meteo.com":
             if q["name"] == "Nigdzie": return self.reply({"generationtime_ms": 0.5})
+            if q["name"] == "Nowa Wieś":  # ta sama nazwa w wielu miejscach
+                return self.reply({"results": [{"id": i, "name": "Nowa Wieś", "latitude": la, "longitude": lo, "country_code": cc, "country": c, "admin1": a1, "admin2": a2} for i, (la, lo, cc, c, a1, a2) in enumerate([(49.1, 20.5, "SK", "Słowacja", "Kraj preszowski", "Powiat Poprad"), (52.1, 20.8, "PL", "Polska", "Mazowieckie", "Powiat pruszkowski"), (50.05, 19.92, "PL", "Polska", "Małopolskie", "Powiat krakowski"), (50.06, 19.93, "PL", "Polska", "Małopolskie", "Powiat krakowski")])]})
             return self.reply({"results": [{"id": 1, "name": q["name"], "latitude": 50.06, "longitude": 19.94, "country_code": "PL", "admin1": "Małopolskie"}]})
         if host == "api.open-meteo.com":
             n = 6

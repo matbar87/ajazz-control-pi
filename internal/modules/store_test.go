@@ -1,6 +1,7 @@
 package modules
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -164,6 +165,70 @@ func TestRadio(t *testing.T) {
 	r.setup("radio", "remove", obj{"name": "fip"}, "Usunięto")
 	r.until("po usunięciu", func() bool { return r.ent("radio:s.FIP").ID == "" })
 	r.setup("radio", "remove", obj{"name": "moje"}, "z listy własnych")
+	if got := r.hints("radio", "remove", "", nil); got != "Trójka; Moje" {
+		t.Error("lista stacji:", got)
+	}
+	if got := r.hints("radio", "name", "zet", nil); got != "Radio ZET; Zeta" {
+		t.Error("podpowiedzi:", got)
+	}
+	r.setup("radio", "find", obj{"name": "Zeta"}, "Dodano: Zeta (")
+	if got := r.hints("radio", "remove", "", nil); got != "Trójka; Zeta; Moje" {
+		t.Error("wybrana inna stacja niż w podpowiedzi:", got)
+	}
+}
+
+// hints zwraca wartości podpowiedzi oddzielone średnikami.
+func (r *rig) hints(id, field, text string, form any) string {
+	r.t.Helper()
+	v, err := r.m.Suggest(context.Background(), id, field, text, form)
+	if err != nil {
+		r.t.Fatal(id, field, err)
+	}
+	var out []string
+	list, _ := v.([]any)
+	for _, x := range list {
+		out = append(out, x.(map[string]any)["value"].(string))
+	}
+	return strings.Join(out, "; ")
+}
+
+func TestSuggest(t *testing.T) {
+	r := newRig(t)
+	const near = "Nowa Wieś, Powiat krakowski, Małopolskie"
+	r.install("weather", obj{"city": "Nowa Wieś, małop"})
+	r.install("air", obj{"city": near})
+	r.install("samsungtv", nil)
+	r.install("waste", nil)
+	for _, c := range []struct {
+		id, field, text string
+		form            any
+		want            string
+	}{
+		{"weather", "city", "N", nil, ""},
+		{"weather", "city", "Nowa Wieś", nil, "Nowa Wieś, Powiat Poprad, Kraj preszowski, Słowacja; Nowa Wieś, Powiat pruszkowski, Mazowieckie; " + near},
+		{"weather", "city", "Nowa Wieś, maz", nil, "Nowa Wieś, Powiat pruszkowski, Mazowieckie"},
+		{"air", "city", "Nowa Wieś", nil, "Nowa Wieś, Powiat pruszkowski, Mazowieckie; " + near},
+		{"air", "station", "", obj{"city": ""}, ""},
+		{"air", "station", "", obj{"city": near}, "Kraków, Aleja Krasińskiego; Kraków, ul. Awaria; Gdańsk, ul. Leczkowa"},
+		{"air", "station", "leczk", obj{"city": near}, "Gdańsk, ul. Leczkowa"},
+		{"samsungtv", "keys.1", "napisy", nil, "KEY_CAPTION"},
+		{"waste", "plan.0", "szk", nil, "Szkło"},
+		{"waste", "plan.1", "śr", nil, "środa"},
+		{"timer", "zones.0", "nowy", nil, "Nowy Jork"},
+	} {
+		if got := r.hints(c.id, c.field, c.text, c.form); got != c.want {
+			t.Errorf("%s %s %q: %q", c.id, c.field, c.text, got)
+		}
+	}
+	r.until("pogoda dla wybranej miejscowości", func() bool { return r.ent("weather:now").Big != "" })
+	for _, z := range strings.Split(r.hints("timer", "zones.1", "", nil), "; ") {
+		if _, err := time.LoadLocation(z); err != nil {
+			t.Error(err)
+		}
+	}
+	if _, err := r.m.Suggest(context.Background(), "sonos", "ip", "", nil); err == nil {
+		t.Error("moduł bez podpowiedzi powinien zwrócić błąd")
+	}
 }
 
 func TestAdblock(t *testing.T) {
@@ -444,6 +509,16 @@ func TestDepartures(t *testing.T) {
 	}
 	if err := r.m.Configure("departures", obj{"stops": "Nigdzie"}); err != nil {
 		t.Fatal(err)
+	}
+	if got := r.hints("departures", "stops.0", "Rondo Mat", nil); got != "Rondo Matecznego, Kraków; Rondo" {
+		t.Error("przystanki:", got)
+	}
+	row := obj{"row": []any{"Rondo Matecznego, Kraków", "", ""}}
+	if got := r.hints("departures", "stops.1", "8, 1", row); got != "8, 10; 8, 18" {
+		t.Error("linie:", got)
+	}
+	if got := r.hints("departures", "stops.2", "bor", row); got != "Borek Fałęcki" {
+		t.Error("kierunki:", got)
 	}
 	r.until("nieznany przystanek", func() bool { return strings.Contains(r.status("departures"), "Nie znam przystanku") })
 }

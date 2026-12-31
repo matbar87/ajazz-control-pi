@@ -85,6 +85,12 @@ function tick() {
 }
 
 module.exports = {
+  suggest(field, text) {
+    const has = s => plain(s).includes(plain(text));
+    if (field === 'plan.0') return ['Papier', 'Szkło', 'Plastik i metale', 'Bio', 'Zmieszane', 'Gabaryty', 'Popiół', 'Elektrośmieci', 'Choinki'].filter(has).map(value => ({ value }));
+    const p = time.parts(Date.now(), ''), today = `${p.day}.${String(p.month).padStart(2, '0')}.${p.year}`;
+    return [{ value: 'co 14 dni od ' + today, note: 'zmień datę na dzień jednego z wywozów' }, { value: 'co 28 dni od ' + today, note: 'zmień datę na dzień jednego z wywozów' }].concat(WEEK.slice(1).concat(WEEK[0]).map(value => ({ value, note: 'w każdym tygodniu' }))).filter(x => has(x.value));
+  },
   async start() {
     tick(); setInterval(tick, 20000);
     for (;;) { await load(); tick(); await sleep(cal.error ? 900000 : 12 * 3600000); }

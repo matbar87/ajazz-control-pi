@@ -10,12 +10,22 @@ const get = async url => {
   return JSON.parse(r.body);
 };
 
+// Miejscowość zapisujemy jako „nazwa, powiat, województwo”, bo wiele nazw się powtarza. Sama nazwa też działa.
+const low = s => String(s || '').toLowerCase(), split = s => String(s || '').split(',').map(x => x.trim()).filter(Boolean);
+const full = g => [g.name].concat([g.admin2, g.admin1, g.country_code === 'PL' ? '' : g.country].filter((x, i, a) => x && a.indexOf(x) === i)).join(', ');
+async function places(text) {
+  const [name, ...rest] = split(text);
+  if (!name || name.length < 2) return [];
+  const list = (await get('https://geocoding-api.open-meteo.com/v1/search?count=50&language=pl&name=' + encodeURIComponent(name))).results || [];
+  return list.filter(g => rest.every(p => [g.admin1, g.admin2, g.admin3, g.admin4, g.country].some(a => low(a).startsWith(low(p)))));
+}
+
 async function refresh() {
   const city = String(settings.city || '').trim();
   if (!city) { entities.set([]); status('Wpisz miejscowość', false); return true; }
   try {
     if (!place || place.query !== city) {
-      const g = ((await get('https://geocoding-api.open-meteo.com/v1/search?count=1&language=pl&name=' + encodeURIComponent(city))).results || [])[0];
+      const g = (await places(city))[0];
       if (!g) { entities.set([]); status(`Nie znalazłem miejscowości „${city}”`, false); return true; }
       place = { query: city, name: g.name, region: g.admin1, lat: g.latitude, lon: g.longitude };
       store.set('place', place);
@@ -58,6 +68,10 @@ function publish(old) {
 }
 
 module.exports = {
+  async suggest(field, text) {
+    if (text.length < 2) return null;
+    return [...new Set((await places(text)).map(full))].slice(0, 12).map(v => { const [name, ...rest] = split(v); return { value: v, label: name, note: rest.join(', ') }; });
+  },
   async start() { for (;;) await sleep(await refresh() ? 900000 : 60000); },
   async action() { if (!await refresh()) throw new Error('Nie udało się odświeżyć pogody'); }
 };

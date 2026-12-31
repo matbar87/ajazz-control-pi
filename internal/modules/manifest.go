@@ -23,11 +23,14 @@ type Field struct {
 	Default any      `json:"default,omitempty"`
 	More    bool     `json:"more,omitempty"`    // rzadziej potrzebne pole, zwinięte w konfiguratorze
 	Columns []Column `json:"columns,omitempty"` // lista z osobnymi polami; w kodzie nadal „a | b” w wierszach
+	Sep     string   `json:"sep,omitempty"`     // znak między polami listy, domyślnie „|”
+	Suggest bool     `json:"suggest,omitempty"` // moduł podpowiada wartości funkcją suggest
 }
 
 type Column struct {
-	Label string `json:"label"`
-	Hint  string `json:"hint,omitempty"` // przykład widoczny w pustym polu
+	Label   string `json:"label"`
+	Hint    string `json:"hint,omitempty"` // przykład widoczny w pustym polu
+	Suggest bool   `json:"suggest,omitempty"`
 }
 
 type Option struct {
@@ -45,6 +48,7 @@ type Step struct {
 	Button string  `json:"button,omitempty"` // napis na przycisku
 	Link   *Link   `json:"link,omitempty"`   // strona, którą trzeba po drodze otworzyć
 	Copy   *Copy   `json:"copy,omitempty"`   // tekst do skopiowania
+	List   bool    `json:"list,omitempty"`   // zamiast pól: lista z funkcji suggest i przycisk przy każdej pozycji
 }
 
 type Link struct {

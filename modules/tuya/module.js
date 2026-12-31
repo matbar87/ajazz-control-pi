@@ -434,6 +434,10 @@ module.exports = {
     if (!l.dps[p.dp]) dps[p.dp] = true;
     await l.set(dps);
   },
+  suggest(field) {
+    if (field !== 'forget') return null;
+    return Object.keys(known).filter(id => !known[id].sub).map(id => ({ value: id, label: known[id].name || id, note: known[id].ip || id }));
+  },
   async setup(step, input) {
     if (step === 'account') return startLogin(String(input.code || '').trim());
     if (step === 'scan') return finishLogin();

@@ -219,6 +219,11 @@ func (r *Runtime) Setup(ctx context.Context, step string, input map[string]any) 
 	return r.call(ctx, "setup", step, input)
 }
 
+// Suggest pyta moduł, co można wpisać w pole; form to reszta formularza.
+func (r *Runtime) Suggest(ctx context.Context, field, text string, form any) (any, error) {
+	return r.call(ctx, "suggest", field, text, form)
+}
+
 func (r *Runtime) u8(b []byte) goja.Value {
 	v, err := r.vm.New(r.vm.Get("Uint8Array"), r.vm.ToValue(r.vm.NewArrayBuffer(b)))
 	if err != nil {
