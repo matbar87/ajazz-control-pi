@@ -1,0 +1,14 @@
+# Program zmienia tu tylko wiersz os_prefix przy aktualizacji systemu.
+[all]
+os_prefix=a/
+initramfs initramfs followkernel
+gpu_mem=32
+arm_64bit=0
+disable_splash=1
+boot_delay=0
+hdmi_force_hotplug=1
+[pi0]
+kernel=kernel.img
+[pi02]
+kernel=kernel7.img
+[all]

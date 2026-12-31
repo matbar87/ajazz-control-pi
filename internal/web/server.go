@@ -200,7 +200,7 @@ func (s *Server) Handler() http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "no-referrer")
-		h.Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'")
+		h.Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-ancestors 'none'")
 		if !s.hostOK(r.Host) {
 			if s.inSetup() { // telefon sprawdza, czy sieć wymaga logowania
 				http.Redirect(w, r, "http://"+netcfg.APIP+"/", http.StatusFound)
@@ -235,7 +235,7 @@ func (s *Server) private(m *http.ServeMux) {
 		for n := range render.Icons {
 			icons = append(icons, n)
 		}
-		return map[string]any{"layout": c.Layout, "panel": c.Panel, "updates": c.Updates, "icons": icons, "version": s.Version}, nil
+		return map[string]any{"layout": c.Layout, "panel": c.Panel, "updates": c.Updates, "icons": icons, "custom": render.Custom.List(), "themes": render.Themes, "version": s.Version}, nil
 	})
 	m.HandleFunc("GET /api/events", s.events)
 	m.HandleFunc("PUT /api/layout", s.json(func(r *http.Request) (any, error) {
@@ -260,11 +260,51 @@ func (s *Server) private(m *http.ServeMux) {
 		if p.Rotate != nil && *p.Rotate%90 != 0 {
 			return nil, errors.New("niedozwolony obrót")
 		}
+		if !render.ThemeOK(p.Theme) {
+			return nil, errors.New("nie ma takiego motywu")
+		}
 		if err := s.Cfg.Update(func(c *config.Config) error { c.Panel = p; return nil }); err != nil {
 			return nil, err
 		}
 		s.Engine.Reload()
 		return nil, nil
+	}))
+	m.HandleFunc("PUT /api/name", s.json(func(r *http.Request) (any, error) {
+		var q struct{ Entity, Name string }
+		if err := body(r, &q); err != nil {
+			return nil, err
+		}
+		q.Name = strings.TrimSpace(q.Name)
+		if q.Entity == "" || len([]rune(q.Name)) > 60 {
+			return nil, errors.New("nazwa może mieć najwyżej 60 znaków")
+		}
+		err := s.Cfg.Update(func(c *config.Config) error {
+			if c.Names == nil {
+				c.Names = map[string]string{}
+			}
+			c.Names[q.Entity] = q.Name
+			if q.Name == "" { // wraca nazwa z modułu
+				delete(c.Names, q.Entity)
+			}
+			return nil
+		})
+		s.Engine.Reload()
+		return nil, err
+	}))
+	post("/api/icons", func(r *http.Request) (any, error) {
+		b, err := io.ReadAll(io.LimitReader(r.Body, 2<<20))
+		if err != nil {
+			return nil, err
+		}
+		name, err := render.Custom.Add(b)
+		return map[string]any{"name": name, "custom": render.Custom.List()}, err
+	})
+	m.HandleFunc("DELETE /api/icons/{name}", s.json(func(r *http.Request) (any, error) {
+		if err := render.Custom.Remove(r.PathValue("name")); err != nil {
+			return nil, err
+		}
+		s.Engine.Reload()
+		return map[string]any{"custom": render.Custom.List()}, nil
 	}))
 	m.HandleFunc("PUT /api/updates", s.json(func(r *http.Request) (any, error) {
 		var u config.Updates

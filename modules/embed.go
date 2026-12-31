@@ -3,5 +3,5 @@ package modules
 
 import "embed"
 
-//go:embed tuya sonoff sonos cast spotify weather
+//go:embed tuya sonoff sonos cast spotify weather timer calendar
 var FS embed.FS

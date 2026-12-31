@@ -3,6 +3,7 @@
 package netcfg
 
 import (
+	"cmp"
 	"context"
 	"crypto/pbkdf2"
 	"crypto/rand"
@@ -55,6 +56,7 @@ type Manager struct {
 
 	mu     sync.Mutex
 	st     Status
+	cable  string // adres na karcie przewodowej
 	submit chan Creds
 }
 
@@ -77,6 +79,8 @@ func (m *Manager) set(f func(*Status)) {
 		m.OnChange(s)
 	}
 }
+
+func (m *Manager) wiredIP() string { m.mu.Lock(); defer m.mu.Unlock(); return m.cable }
 
 func (m *Manager) path() string { return filepath.Join(m.Dir, "wifi.json") }
 
@@ -155,19 +159,34 @@ func (m *Manager) Run(ctx context.Context) {
 	iface := ""
 	for i := 0; iface == "" && ctx.Err() == nil; i++ {
 		if iface = wifiIface(); iface == "" {
-			if i == 15 {
-				m.set(func(s *Status) {
-					if s.Mode != "online" {
-						s.Mode, s.Error = "off", "Nie znalazłem karty Wi-Fi"
-					}
-				})
+			if ip := m.wiredIP(); ip != "" && m.Status().IP != ip {
+				m.set(func(s *Status) { *s = Status{Mode: "online", IP: ip} })
+			} else if ip == "" && i >= 15 && m.Status().Mode != "off" {
+				m.set(func(s *Status) { *s = Status{Mode: "off", Error: "Nie znalazłem karty Wi-Fi"} })
 			}
 			wait(ctx, 2*time.Second)
 		}
 	}
 	creds, known := m.load()
+	if known {
+		m.set(func(s *Status) { *s = Status{Mode: "connecting"} })
+	}
 	fresh := false // nowe dane, jeszcze niesprawdzone
 	for ctx.Err() == nil {
+		if !known && m.wiredIP() != "" { // kabel wystarczy, własna sieć jest zbędna
+			m.set(func(s *Status) {
+				if s.Mode != "online" {
+					*s = Status{Mode: "online", IP: m.cable}
+				}
+			})
+			select {
+			case c := <-m.submit:
+				creds, known, fresh = c, true, true
+			case <-time.After(3 * time.Second):
+			case <-ctx.Done():
+			}
+			continue
+		}
 		if !known {
 			c, ok := m.setup(ctx, iface, 0)
 			if !ok {
@@ -410,12 +429,13 @@ func (m *Manager) wired(ctx context.Context) {
 				log.Print(err)
 			}
 		}
+		ip := ""
 		for n := range busy {
-			ip := ipv4(n)
-			if st := m.Status(); ip != "" && st.IP == "" && st.Mode != "setup" {
-				m.set(func(s *Status) { s.Mode, s.SSID, s.IP, s.Error = "online", "", ip, "" })
-			}
+			ip = cmp.Or(ip, ipv4(n))
 		}
+		m.mu.Lock()
+		m.cable = ip
+		m.mu.Unlock()
 	}
 }
 

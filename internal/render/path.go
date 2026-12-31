@@ -206,3 +206,32 @@ func strokePath(dst *image.RGBA, d string, x, y, scale, width float64, c color.C
 	r.DrawOp = draw.Over
 	r.Draw(dst, b, image.NewUniform(c), image.Point{})
 }
+
+// fillPath wypełnia wnętrze zamkniętych i prawie zamkniętych części ścieżki.
+func fillPath(dst *image.RGBA, d string, x, y, scale float64, c color.Color) {
+	b := dst.Bounds()
+	r := vector.NewRasterizer(b.Dx(), b.Dy())
+	for _, l := range flatten(d) {
+		if len(l) < 4 || math.Hypot(l[0].x-l[len(l)-1].x, l[0].y-l[len(l)-1].y) > 0.6 {
+			continue
+		}
+		area := 0.0
+		for i := range l {
+			q := l[(i+1)%len(l)]
+			area += l[i].x*q.y - q.x*l[i].y
+		}
+		if area < 0 { // jeden kierunek obiegu, żeby nakładanie się nie wycinało dziur
+			l = append([]pt(nil), l...)
+			for i, j := 0, len(l)-1; i < j; i, j = i+1, j-1 {
+				l[i], l[j] = l[j], l[i]
+			}
+		}
+		r.MoveTo(float32(x+l[0].x*scale), float32(y+l[0].y*scale))
+		for _, q := range l[1:] {
+			r.LineTo(float32(x+q.x*scale), float32(y+q.y*scale))
+		}
+		r.ClosePath()
+	}
+	r.DrawOp = draw.Over
+	r.Draw(dst, b, image.NewUniform(c), image.Point{})
+}

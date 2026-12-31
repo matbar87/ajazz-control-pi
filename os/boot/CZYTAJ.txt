@@ -1,0 +1,10 @@
+Ajazz Control Pi
+
+Wi-Fi można podać już teraz, zanim włożysz kartę do Raspberry Pi.
+Utwórz obok plik wifi.txt z dwiema liniami:
+
+siec=NazwaTwojejSieci
+haslo=HasloDoWifi
+
+Po pierwszym uruchomieniu plik zniknie z karty.
+Bez niego panel sam utworzy sieć Ajazz-Setup, a hasło do niej pokaże na klawiszach.

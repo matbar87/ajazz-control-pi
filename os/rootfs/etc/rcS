@@ -1,0 +1,29 @@
+#!/bin/sh
+# Pierwsze kroki systemu. Cały system siedzi już w pamięci, karta służy tylko do ustawień i aktualizacji.
+export PATH=/bin:/sbin
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t devtmpfs dev /dev 2>/dev/null
+mkdir -p /run /tmp /boot /data
+mount -t tmpfs -o mode=755,size=16m tmpfs /run
+mount -t tmpfs -o size=32m tmpfs /tmp
+hostname ajazz
+ip link set lo up
+echo 1 >/proc/sys/kernel/sysrq
+echo 10 >/proc/sys/kernel/panic
+
+# Bezpiecznik: jeśli program przez 6 minut nie potwierdzi, że działa, uruchom ponownie.
+# Po nieudanej aktualizacji wraca wtedy poprzednia wersja, bo próbny start jest jednorazowy.
+(sleep 360; [ -e /run/ajazz-dziala ] || reboot -f) &
+
+m=/lib/modules/$(uname -r)
+while read -r f; do insmod "$m/$f"; done <"$m/kolejnosc"
+
+i=0
+while [ ! -b /dev/mmcblk0p2 ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+mount -t vfat -o ro,noatime /dev/mmcblk0p1 /boot || echo "Nie widzę partycji startowej"
+if ! mount -t ext4 -o noatime,errors=remount-ro /dev/mmcblk0p2 /data; then
+  echo "Nie widzę partycji z ustawieniami. Zmiany znikną po wyłączeniu zasilania."
+  mount -t tmpfs -o mode=700,size=16m tmpfs /data
+fi
+exit 0

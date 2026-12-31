@@ -46,7 +46,16 @@ func (h *health) remember() {
 
 // confirm zatwierdza wersję próbną po udanym sprawdzeniu albo wraca do poprzedniej.
 func (h *health) confirm(ctx context.Context) {
+	alive := func() { // odwołuje bezpiecznik z /etc/rcS
+		if err := os.WriteFile("/run/ajazz-dziala", nil, 0o600); err != nil {
+			log.Print(err)
+		}
+	}
 	if !h.boot.Trial() {
+		for ctx.Err() == nil && !h.web() {
+			time.Sleep(time.Second)
+		}
+		alive()
 		return
 	}
 	var want before
@@ -70,6 +79,7 @@ func (h *health) confirm(ctx context.Context) {
 			good = 0
 			continue
 		}
+		alive()
 		log.Printf("wersja %s zatwierdzona", version)
 		return
 	}

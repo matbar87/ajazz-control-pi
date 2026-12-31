@@ -1,0 +1,5 @@
+::sysinit:/etc/rcS
+::respawn:/bin/ajazz -pi -dane /data -boot /boot
+::ctrlaltdel:/sbin/reboot
+::shutdown:/etc/koniec
+::restart:/sbin/init

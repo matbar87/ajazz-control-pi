@@ -1,0 +1,19 @@
+{
+  "id": "calendar",
+  "name": "Kalendarz",
+  "version": "1.0.0",
+  "api": 1,
+  "icon": "calendar",
+  "description": "Najbliższe wydarzenia i przypomnienia.",
+  "about": "Czyta kalendarz Google lub Outlook z jego prywatnego adresu iCal. Niczego w kalendarzu nie zmienia. Listę wydarzeń można wyświetlić na telewizorze modułem Chromecast.",
+  "needs": "Adresu iCal. W Kalendarzu Google w przeglądarce otwórz ustawienia kalendarza i skopiuj „Tajny adres w formacie iCal”.",
+  "permissions": { "http": ["calendar.google.com", "outlook.office365.com", "outlook.live.com"] },
+  "settings": [
+    { "id": "url1", "type": "password", "label": "Adres iCal kalendarza" },
+    { "id": "url2", "type": "password", "label": "Drugi kalendarz" },
+    { "id": "url3", "type": "password", "label": "Trzeci kalendarz" },
+    { "id": "remind", "type": "select", "label": "Przypomnienie na całym panelu", "default": "10", "options": [
+      { "value": "0", "label": "Wyłączone" }, { "value": "5", "label": "5 minut wcześniej" }, { "value": "10", "label": "10 minut wcześniej" },
+      { "value": "15", "label": "15 minut wcześniej" }, { "value": "30", "label": "30 minut wcześniej" }] }
+  ]
+}

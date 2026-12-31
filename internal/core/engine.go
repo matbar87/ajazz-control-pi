@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -33,6 +34,7 @@ type Engine struct {
 	mu        sync.Mutex
 	layout    config.Layout
 	pcfg      config.Panel
+	names     map[string]string // własne nazwy urządzeń
 	loc       *time.Location
 	page      int
 	entities  map[string]Entity
@@ -42,6 +44,8 @@ type Engine struct {
 	overEnd   time.Time
 	failed    [config.Keys]time.Time
 	takeover  *Looks
+	alert     *Looks // przypomnienie z modułu; znika po naciśnięciu czegokolwiek
+	alertEnd  time.Time
 	asleep    bool
 	lastInput time.Time
 	swallow   map[string]bool // naciśnięcia, które tylko obudziły panel
@@ -88,7 +92,7 @@ func (e *Engine) Reload() {
 	}
 	bright := e.pcfg.Brightness != c.Panel.Brightness
 	format := e.pcfg.ImageSize != c.Panel.ImageSize || !samePtr(e.pcfg.Rotate, c.Panel.Rotate)
-	e.layout, e.pcfg, e.loc, e.page = c.Layout, c.Panel, loc, 0
+	e.layout, e.pcfg, e.names, e.loc, e.page = c.Layout, c.Panel, c.Names, loc, 0
 	for i, p := range e.layout.Pages {
 		if p.ID == id {
 			e.page = i
@@ -209,12 +213,22 @@ func equal(a, b Entity) bool {
 		slices.Equal(a.Actions, b.Actions) && slices.Equal(a.Levels, b.Levels)
 }
 
+// entity zwraca urządzenie z nazwą nadaną przez użytkownika.
+func (e *Engine) entity(id string) (Entity, bool) {
+	x, ok := e.entities[id]
+	if n := e.names[id]; ok && n != "" {
+		x.Orig, x.Name, x.Label = x.Name, n, ""
+	}
+	return x, ok
+}
+
 // Entities zwraca wszystkie urządzenia, posortowane po nazwie.
 func (e *Engine) Entities() []Entity {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	out := make([]Entity, 0, len(e.entities))
-	for _, x := range e.entities {
+	for id := range e.entities {
+		x, _ := e.entity(id)
 		out = append(out, x)
 	}
 	slices.SortFunc(out, func(a, b Entity) int {
@@ -237,13 +251,16 @@ func (e *Engine) resolve(k *config.Key, state string) render.Look {
 	if k == nil || k.Entity == "" {
 		return render.Look{State: "empty"}
 	}
-	x, ok := e.entities[k.Entity]
+	x, ok := e.entity(k.Entity)
 	if !ok {
-		x = Entity{Name: k.Name, Icon: k.Icon, State: "offline"}
+		x = Entity{Name: cmp.Or(e.names[k.Entity], k.Name), Icon: k.Icon, State: "offline"}
 	}
 	l := render.Look{State: x.State, Icon: x.Icon, Big: x.Big, Label: x.Label}
 	if l.Label == "" {
 		l.Label = x.Name
+	}
+	if k.Label != nil {
+		l.Label = *k.Label
 	}
 	if state != "" && state != l.State {
 		l.State = state
@@ -253,7 +270,7 @@ func (e *Engine) resolve(k *config.Key, state string) render.Look {
 	}
 	if o, ok := k.Looks[l.State]; ok {
 		if o.Icon != "" {
-			l.Icon, l.Big = o.Icon, ""
+			l.Icon, l.Big, l.Full = o.Icon, "", o.Full
 		}
 		if o.Big != "" {
 			l.Big = o.Big
@@ -268,6 +285,7 @@ func (e *Engine) resolve(k *config.Key, state string) render.Look {
 			l.Fg = o.Fg
 		}
 	}
+	l.Theme = e.pcfg.Theme
 	return l
 }
 
@@ -275,6 +293,16 @@ func (e *Engine) resolve(k *config.Key, state string) render.Look {
 func (e *Engine) current(now time.Time) Looks {
 	if e.takeover != nil {
 		return *e.takeover
+	}
+	if e.alert != nil {
+		l := *e.alert
+		for i := range l {
+			l[i].State = "on"
+			if now.UnixMilli()/500%2 == 1 {
+				l[i].State = "off"
+			}
+		}
+		return l
 	}
 	if e.overlay != nil && now.Before(e.overEnd) {
 		return *e.overlay
@@ -284,7 +312,7 @@ func (e *Engine) current(now time.Time) Looks {
 	for i, k := range e.layout.Pages[e.page].Keys {
 		out[i] = e.resolve(k, "")
 		if now.Before(e.failed[i]) {
-			out[i] = render.Look{State: "offline", Icon: "alert", Label: "Błąd"}
+			out[i] = render.Look{State: "offline", Icon: "alert", Label: "Błąd", Theme: e.pcfg.Theme}
 		}
 	}
 	return out
@@ -326,6 +354,39 @@ func (e *Engine) Takeover(l *Looks) {
 	}
 }
 
+// Alert to przypomnienie na cały panel, np. koniec odliczania.
+type Alert struct {
+	Icon string `json:"icon"`
+	Big  string `json:"big"`
+	Text string `json:"text"`
+}
+
+// Alert budzi panel i miga komunikatem przez minutę albo do naciśnięcia czegokolwiek.
+func (e *Engine) Alert(a Alert) {
+	l := Looks{{Icon: a.Icon}, {Big: a.Big}}
+	row := 3
+	for _, w := range strings.Fields(a.Text) { // tekst zajmuje dolne trzy klawisze
+		switch {
+		case l[row].Big == "":
+			l[row].Big = w
+		case len([]rune(l[row].Big+w)) < 9 || row == 5:
+			l[row].Big += " " + w
+		default:
+			row++
+			l[row].Big = w
+		}
+	}
+	e.mu.Lock()
+	for i := range l {
+		l[i].Theme = e.pcfg.Theme
+	}
+	e.alert, e.alertEnd = &l, time.Now().Add(time.Minute)
+	e.touch()
+	e.mu.Unlock()
+	e.Wake()
+}
+
+// Wake włącza wygaszone ekrany.
 func (e *Engine) Wake() {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -372,6 +433,12 @@ func (e *Engine) Run(ctx context.Context) {
 				e.touch()
 			}
 			overlay = visible
+			if e.alert != nil {
+				if now.After(e.alertEnd) {
+					e.alert = nil
+				}
+				e.touch() // miganie
+			}
 			idle := e.pcfg.SleepMin > 0 && now.Sub(e.lastInput) > time.Duration(e.pcfg.SleepMin)*time.Minute
 			e.mu.Unlock()
 			if idle {
@@ -479,6 +546,13 @@ func (e *Engine) Input(ev panel.Event) {
 	}
 	if !down && e.swallow[id] {
 		delete(e.swallow, id)
+		e.mu.Unlock()
+		return
+	}
+	if e.alert != nil && down {
+		e.alert = nil
+		e.swallow[id] = ev.Kind != panel.Turn
+		e.touch()
 		e.mu.Unlock()
 		return
 	}
@@ -688,7 +762,7 @@ func (e *Engine) turn(t config.Turn, delta int) {
 		e.goTo(e.page + delta)
 		return
 	}
-	x, ok := e.entities[t.Entity]
+	x, ok := e.entity(t.Entity)
 	if !ok || x.State == "offline" {
 		return
 	}
@@ -716,6 +790,9 @@ func (e *Engine) turn(t config.Turn, delta int) {
 		}
 		for i := range 3 {
 			o[3+i] = render.Look{State: "empty", Bar: &render.Bar{Fill: min(max(v/100*3-float64(i), 0), 1)}}
+		}
+		for i := range o {
+			o[i].Theme = e.pcfg.Theme
 		}
 		e.overlay, e.overEnd = &o, time.Now().Add(overlayTime)
 	}
@@ -803,3 +880,6 @@ func (e *Engine) saveBrightness(v int) {
 	})
 	e.bright = t
 }
+
+// Zone zwraca strefę czasową użytkownika.
+func (e *Engine) Zone() *time.Location { e.mu.Lock(); defer e.mu.Unlock(); return e.loc }

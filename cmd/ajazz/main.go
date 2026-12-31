@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -26,12 +27,17 @@ import (
 	"github.com/matbar87/ajazz-control-pi/internal/modules"
 	"github.com/matbar87/ajazz-control-pi/internal/netcfg"
 	"github.com/matbar87/ajazz-control-pi/internal/panel"
+	"github.com/matbar87/ajazz-control-pi/internal/render"
 	"github.com/matbar87/ajazz-control-pi/internal/update"
 	"github.com/matbar87/ajazz-control-pi/internal/web"
 	builtin "github.com/matbar87/ajazz-control-pi/modules"
 )
 
-var version = "0.0.0" // ustawiane przy budowaniu
+// Ustawiane przy budowaniu.
+var (
+	version = "0.0.0"
+	built   = "0" // sekundy od 1970, najwcześniejsza możliwa data
+)
 
 const hostname = "ajazz"
 
@@ -46,6 +52,12 @@ func main() {
 	log.SetFlags(log.Ltime)
 	log.SetOutput(io.MultiWriter(os.Stdout, logs))
 	log.Printf("Ajazz Control Pi %s", version)
+	if t, err := strconv.ParseInt(built, 10, 64); err == nil && *pi && time.Now().Unix() < t {
+		// Raspberry Pi nie ma zegara z baterią i zaczyna od 1970 roku.
+		if err := syscall.Settimeofday(&syscall.Timeval{Sec: seconds(t)}); err != nil {
+			log.Printf("zegar: %v", err)
+		}
+	}
 	if err := run(*data, *boot, *port, *pi, logs); err != nil {
 		log.Fatal(err)
 	}
@@ -63,6 +75,7 @@ func run(data, bootDir string, port int, pi bool, logs *ring) error {
 	} else if err != nil {
 		log.Printf("ustawienia: %v", err)
 	}
+	render.Custom.Load(filepath.Join(data, "ikony"))
 	engine := core.New(cfg)
 	take := &takeovers{engine: engine, looks: map[string]*core.Looks{}}
 	client := &http.Client{Transport: &http.Transport{

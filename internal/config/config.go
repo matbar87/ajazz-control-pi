@@ -32,6 +32,7 @@ type Override struct {
 	Big   string  `json:"big,omitempty"`
 	Bg    string  `json:"bg,omitempty"`
 	Fg    string  `json:"fg,omitempty"`
+	Full  bool    `json:"full,omitempty"` // własna ikona na cały klawisz
 }
 
 // Key to przypisanie klawisza LCD.
@@ -39,6 +40,7 @@ type Key struct {
 	Entity string              `json:"entity"`
 	Name   string              `json:"name,omitempty"` // używane, gdy urządzenia nie ma w sieci
 	Icon   string              `json:"icon,omitempty"`
+	Label  *string             `json:"label,omitempty"` // własny napis we wszystkich stanach
 	Press  *Action             `json:"press,omitempty"`
 	Hold   *Action             `json:"hold,omitempty"`
 	Looks  map[string]Override `json:"looks,omitempty"`
@@ -46,6 +48,7 @@ type Key struct {
 
 // Control to okrągły przycisk albo pokrętło.
 type Control struct {
+	Name  string  `json:"name,omitempty"` // własna nazwa w konfiguratorze
 	Press *Action `json:"press,omitempty"`
 	Hold  *Action `json:"hold,omitempty"`
 	Turn  *Turn   `json:"turn,omitempty"`
@@ -75,11 +78,12 @@ type Scene struct {
 }
 
 type Panel struct {
-	Brightness int  `json:"brightness"`
-	SleepMin   int  `json:"sleepMin"` // 0 = nigdy
-	WakeActs   bool `json:"wakeActs"`
-	ImageSize  int  `json:"imageSize,omitempty"` // 0 = dobierz do rewizji
-	Rotate     *int `json:"rotate,omitempty"`
+	Brightness int    `json:"brightness"`
+	SleepMin   int    `json:"sleepMin"` // 0 = nigdy
+	WakeActs   bool   `json:"wakeActs"`
+	ImageSize  int    `json:"imageSize,omitempty"` // 0 = dobierz do rewizji
+	Rotate     *int   `json:"rotate,omitempty"`
+	Theme      string `json:"theme,omitempty"` // motyw ikon
 }
 
 type Module struct {
@@ -102,6 +106,7 @@ type Layout struct {
 
 type Config struct {
 	Layout
+	Names    map[string]string  `json:"names,omitempty"` // własne nazwy urządzeń
 	Panel    Panel              `json:"panel"`
 	Modules  map[string]*Module `json:"modules"`
 	Updates  Updates            `json:"updates"`

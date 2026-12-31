@@ -39,6 +39,7 @@ type Step struct {
 type Permissions struct {
 	HTTP []string `json:"http,omitempty"` // serwery w internecie
 	LAN  bool     `json:"lan,omitempty"`  // urządzenia w sieci domowej
+	BLE  bool     `json:"ble,omitempty"`  // odbiór komunikatów czujników Bluetooth
 }
 
 type Manifest struct {
@@ -62,7 +63,7 @@ type Package struct {
 }
 
 var idRE = regexp.MustCompile(`^[a-z][a-z0-9-]{1,30}$`)
-var hostRE = regexp.MustCompile(`^[a-z0-9-]+(\.[a-z0-9-]+)+$`)
+var hostRE = regexp.MustCompile(`^(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)+$`) // „*.” na początku znaczy: wszystkie poddomeny
 
 // ParseVersion czyta wersję w postaci 1.2.3.
 func ParseVersion(s string) ([3]int, error) {

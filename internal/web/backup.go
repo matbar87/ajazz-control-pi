@@ -8,6 +8,7 @@ import (
 
 	"github.com/matbar87/ajazz-control-pi/internal/config"
 	"github.com/matbar87/ajazz-control-pi/internal/modules"
+	"github.com/matbar87/ajazz-control-pi/internal/render"
 )
 
 // Backup zapisuje i wczytuje kopię ustawień: układ, moduły i ich klucze. Bez hasła i Wi-Fi.
@@ -20,6 +21,7 @@ type backupFile struct {
 	Format  int                        `json:"ajazzKopia"`
 	Config  config.Config              `json:"config"`
 	Data    map[string]json.RawMessage `json:"data"`     // dane modułów
+	Icons   map[string][]byte          `json:"icons"`    // własne ikony
 	Package map[string]json.RawMessage `json:"packages"` // moduły ze sklepu
 }
 
@@ -31,6 +33,12 @@ func (b *Backup) Export() ([]byte, error) {
 			if x, err := os.ReadFile(filepath.Join(b.Modules.Dir, id, name)); err == nil && json.Valid(x) {
 				dst[id] = x
 			}
+		}
+	}
+	f.Icons = map[string][]byte{}
+	for _, n := range render.Custom.List() {
+		if x, err := render.Custom.File(n); err == nil {
+			f.Icons[n] = x
 		}
 	}
 	return json.MarshalIndent(f, "", " ")
@@ -53,6 +61,11 @@ func (b *Backup) Import(raw []byte) error {
 	for id := range f.Data {
 		if !modules.ValidID(id) {
 			return errors.New("kopia zawiera niedozwoloną nazwę modułu")
+		}
+	}
+	for _, x := range f.Icons { // nazwa wynika z treści, więc przypisania klawiszy się zgodzą
+		if _, err := render.Custom.Add(x); err != nil {
+			return err
 		}
 	}
 	b.Modules.StopAll()

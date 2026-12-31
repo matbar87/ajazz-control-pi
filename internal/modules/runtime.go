@@ -8,6 +8,8 @@ import (
 	"crypto/hmac"
 	"crypto/md5"
 	"crypto/rand"
+	"crypto/rc4"
+	"crypto/sha1"
 	"crypto/sha256"
 	"crypto/tls"
 	_ "embed"
@@ -21,7 +23,6 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -55,6 +56,8 @@ type Host struct {
 	Load     func(module string) map[string]any
 	Save     func(module string, data map[string]any) error
 	Boards   *Boards
+	Alert    func(core.Alert)
+	Zone     func() *time.Location // strefa czasowa użytkownika
 }
 
 // Runtime to jeden działający moduł. Cały kod JavaScript wykonuje się w jednej goroutine.
@@ -311,6 +314,8 @@ func (r *Runtime) bind(settings map[string]any) {
 	})
 	r.bindTimers()
 	r.bindCrypto()
+	r.bindTime()
+	set("alert", func(a core.Alert) { r.host.Alert(a) })
 	set("store", map[string]any{
 		"get": func(k string) any { return r.store[k] },
 		"set": func(k string, v goja.Value) {
@@ -401,7 +406,13 @@ func (r *Runtime) bind(settings map[string]any) {
 			for k := range resp.Header {
 				h[strings.ToLower(k)] = resp.Header.Get(k)
 			}
-			return func() any { return map[string]any{"status": resp.StatusCode, "headers": h, "body": string(b)} }, nil
+			cookies := map[string]string{}
+			for _, c := range resp.Cookies() {
+				cookies[c.Name] = c.Value
+			}
+			return func() any {
+				return map[string]any{"status": resp.StatusCode, "headers": h, "cookies": cookies, "body": string(b)}
+			}, nil
 		})
 	})
 	set("net", map[string]any{"tcp": r.tcp, "udp": r.udp, "mdns": func(typ string, fn goja.Callable) func() {
@@ -424,6 +435,32 @@ func simplify(err error) error {
 		return fmt.Errorf("nie znaleziono adresu %s", dns.Name)
 	}
 	return err
+}
+
+// bindTime daje modułom strefy czasowe, których nie ma w samym JavaScripcie.
+func (r *Runtime) bindTime() {
+	start := time.Now()
+	zone := func(name string) *time.Location {
+		if name == "" {
+			return r.host.Zone()
+		}
+		l, err := time.LoadLocation(name)
+		if err != nil || name == "Local" {
+			r.throw(fmt.Errorf("nieznana strefa czasowa %s", name))
+		}
+		return l
+	}
+	_ = r.vm.Set("time", map[string]any{
+		// mono odmierza czas równo, także gdy zegar zostanie przestawiony.
+		"mono": func() int64 { return time.Since(start).Milliseconds() },
+		"parts": func(ms int64, z string) map[string]int {
+			t := time.UnixMilli(ms).In(zone(z))
+			return map[string]int{"year": t.Year(), "month": int(t.Month()), "day": t.Day(), "hour": t.Hour(), "minute": t.Minute(), "second": t.Second(), "weekday": int(t.Weekday())}
+		},
+		"from": func(y, mo, d, h, mi, s int, z string) int64 {
+			return time.Date(y, time.Month(mo), d, h, mi, s, 0, zone(z)).UnixMilli()
+		},
+	})
 }
 
 func (r *Runtime) bindTimers() {
@@ -503,7 +540,23 @@ func (r *Runtime) bindCrypto() {
 			_, _ = rand.Read(b)
 			return r.u8(b)
 		},
-		"md5":    func(d V) V { h := md5.Sum(r.raw(d)); return r.u8(h[:]) },
+		"md5":  func(d V) V { h := md5.Sum(r.raw(d)); return r.u8(h[:]) },
+		"sha1": func(d V) V { h := sha1.Sum(r.raw(d)); return r.u8(h[:]) },
+		// rc4 pomija pierwsze skip bajtów strumienia. Używa go tylko chmura Xiaomi.
+		"rc4": func(k, d V, skip int) V {
+			c, err := rc4.NewCipher(r.raw(k))
+			r.throw(err)
+			x := make([]byte, min(max(skip, 0), 1<<16))
+			c.XORKeyStream(x, x)
+			b := bytes.Clone(r.raw(d))
+			c.XORKeyStream(b, b)
+			return r.u8(b)
+		},
+		"ccmDecrypt": func(k, nonce, d, aad V, tag int) V {
+			b, err := ccmOpen(block(r.raw(k)), r.raw(nonce), r.raw(d), r.raw(aad), tag)
+			r.throw(err)
+			return r.u8(b)
+		},
 		"sha256": func(d V) V { h := sha256.Sum256(r.raw(d)); return r.u8(h[:]) },
 		"hmac": func(k, d V) V {
 			h := hmac.New(sha256.New, r.raw(k))
@@ -585,8 +638,10 @@ func (r *Runtime) allowLAN(host string) error {
 
 func (r *Runtime) allowURL(u *url.URL) error {
 	h := strings.ToLower(u.Hostname())
-	if u.Scheme == "https" && slices.Contains(r.pkg.Manifest.Permissions.HTTP, h) {
-		return nil
+	for _, p := range r.pkg.Manifest.Permissions.HTTP {
+		if suffix, ok := strings.CutPrefix(p, "*"); u.Scheme == "https" && (h == p || ok && strings.HasSuffix(h, suffix)) {
+			return nil
+		}
 	}
 	if _, err := netip.ParseAddr(h); err == nil && (u.Scheme == "http" || u.Scheme == "https") {
 		return r.allowLAN(h)

@@ -1,0 +1,5 @@
+#!/bin/sh
+killall ajazz wpa_supplicant 2>/dev/null
+sleep 1
+sync
+umount /data /boot

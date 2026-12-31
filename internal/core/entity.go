@@ -8,6 +8,7 @@ import "context"
 type Entity struct {
 	ID      string   `json:"id"` // „<moduł>:<nazwa>”
 	Name    string   `json:"name"`
+	Orig    string   `json:"orig,omitempty"`   // nazwa z modułu, gdy użytkownik nadał własną
 	Kind    string   `json:"kind"`             // light, switch, speaker, screen, player, value, button, scene, page
 	Detail  string   `json:"detail,omitempty"` // np. „lampa”
 	Link    string   `json:"link,omitempty"`   // np. „Lokalnie”

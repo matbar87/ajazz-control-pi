@@ -1,6 +1,7 @@
 package render
 
 import (
+	"bytes"
 	"image"
 	"image/color"
 	"image/draw"
@@ -63,5 +64,69 @@ func TestBadPaths(t *testing.T) {
 func BenchmarkKey(b *testing.B) {
 	for range b.N {
 		Key(Look{Icon: "lamp", Label: "Salon", State: "on"}, 64)
+	}
+}
+
+// TestThemes rysuje każdy motyw. Z SHEET2=plik.png zapisuje arkusz do obejrzenia.
+func TestThemes(t *testing.T) {
+	Custom.Load(t.TempDir())
+	add := func(f func(x, y int) color.NRGBA) string {
+		im := image.NewNRGBA(image.Rect(0, 0, 90, 60))
+		for y := range 60 {
+			for x := range 90 {
+				im.SetNRGBA(x, y, f(x, y))
+			}
+		}
+		var b bytes.Buffer
+		_ = png.Encode(&b, im)
+		n, err := Custom.Add(b.Bytes())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	black := add(func(x, y int) color.NRGBA {
+		if (x-45)*(x-45)+(y-30)*(y-30) < 700 {
+			return color.NRGBA{0, 0, 0, 255}
+		}
+		return color.NRGBA{}
+	})
+	photo := add(func(x, y int) color.NRGBA { return color.NRGBA{uint8(x * 2), uint8(y * 4), 120, 255} })
+	if !Custom.m[black[2:]].mono || Custom.m[photo[2:]].mono || len(Custom.List()) != 2 {
+		t.Fatal("złe rozpoznanie jednokolorowej ikony")
+	}
+	base := []Look{{State: "on", Icon: "lamp", Label: "Salon"}, {State: "off", Icon: "plug", Label: "Biurko"}, {State: "on", Icon: "plug", Label: "Czajnik"}, {State: "info", Icon: "rain", Label: "Jutro"},
+		{State: "info", Big: "21°", Label: "Teraz"}, {State: "nav", Icon: "home", Label: "Dom"}, {State: "offline", Icon: "speaker", Label: "Kuchnia"}, {State: "on", Icon: "note", Label: "Spotify"},
+		{State: "on", Icon: "tv", Label: "TV"}, {State: "on", Big: "40%", Label: "Taśma"}, {State: "off", Icon: black, Label: "Własna"}, {State: "on", Icon: photo, Full: true, Label: "Zdjęcie"}, {Bar: &Bar{0.6}}}
+	const n = 64
+	sheet := image.NewRGBA(image.Rect(0, 0, len(base)*(n+6), len(Themes)*(n+6)))
+	draw.Draw(sheet, sheet.Bounds(), image.NewUniform(color.RGBA{90, 98, 104, 255}), image.Point{}, draw.Src)
+	for j, th := range Themes {
+		for i, l := range base {
+			l.Theme = th.ID
+			im := Key(l, n)
+			if uniform(im) {
+				t.Errorf("%s: %+v jest pusty", th.Name, l)
+			}
+			draw.Draw(sheet, image.Rect(i*(n+6), j*(n+6), i*(n+6)+n, j*(n+6)+n), im, image.Point{}, draw.Src)
+		}
+	}
+	if p := os.Getenv("SHEET2"); p != "" {
+		f, _ := os.Create(p)
+		defer f.Close()
+		_ = png.Encode(f, sheet)
+	}
+	dir := Custom.dir
+	Custom.Load(dir)
+	if len(Custom.List()) != 2 || Custom.Remove(black) != nil || Custom.Remove("u:../../x") == nil || len(Custom.List()) != 1 {
+		t.Fatal("zapis ikon")
+	}
+	for _, b := range [][]byte{nil, []byte("GIF89a"), []byte("\x89PNG\r\n\x1a\n")} {
+		if _, err := Custom.Add(b); err == nil {
+			t.Error("przyjęto zły plik")
+		}
+	}
+	if Key(Look{Icon: "u:brak"}, 64) == nil {
+		t.Fatal("brakująca ikona")
 	}
 }

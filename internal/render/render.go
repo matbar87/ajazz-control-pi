@@ -31,6 +31,8 @@ type Look struct {
 	Bg    string `json:"bg,omitempty"`
 	Fg    string `json:"fg,omitempty"`
 	Bar   *Bar   `json:"bar,omitempty"`
+	Theme string `json:"theme,omitempty"`
+	Full  bool   `json:"full,omitempty"` // własna ikona zajmuje cały klawisz
 }
 
 // Bar to wycinek paska poziomu, który zajmuje kilka klawiszy obok siebie.
@@ -136,12 +138,17 @@ func Key(l Look, n int) *image.RGBA {
 	mu.Lock()
 	defer mu.Unlock()
 	im := image.NewRGBA(image.Rect(0, 0, n, n))
-	pal, ok := palette[l.State]
-	if !ok {
-		pal = palette["off"]
+	t := theme(l.Theme)
+	bg, fg := t.state(l.State)
+	pic, own := Custom.get(l.Icon)
+	if h, ok := Color(hues[l.Icon]); ok && l.State != "off" && l.State != "offline" && l.Bg == "" {
+		switch {
+		case t.hue == "tło" && l.State == "on":
+			bg = h
+		case t.hue == "tło" && l.State == "info", t.hue == "kreska":
+			fg = bright(h)
+		}
 	}
-	bg, _ := Color(pal[0])
-	fg, _ := Color(pal[1])
 	if c, ok := Color(l.Bg); ok {
 		bg = c
 	}
@@ -151,7 +158,10 @@ func Key(l Look, n int) *image.RGBA {
 	fill(im, im.Bounds(), bg)
 	s := float64(n)
 	if l.Bar != nil {
-		amber, _ := Color(palette["on"][0])
+		amber, dark := t.state("on")
+		if t.glow {
+			amber = dark
+		}
 		x := int(min(max(l.Bar.Fill, 0), 1)*s + 0.5)
 		fill(im, image.Rect(0, n/3, x, n-n/3), amber)
 		grey, _ := Color("#3A434A")
@@ -159,7 +169,7 @@ func Key(l Look, n int) *image.RGBA {
 		return im
 	}
 	if l.State == "offline" && l.Bg == "" {
-		stripe, _ := Color("#2C3237")
+		stripe, _ := Color(t.stripe)
 		w := max(4, n/7)
 		for y := range n {
 			for x := range n {
@@ -170,14 +180,33 @@ func Key(l Look, n int) *image.RGBA {
 		}
 	}
 	icon := l.Icon != "" && l.Big == ""
+	if own && icon && l.Full {
+		pic.draw(im, im.Bounds(), nil)
+		if l.Label != "" { // napis na półprzezroczystym pasku
+			draw.Draw(im, image.Rect(0, n-n*30/100, n, n), image.NewUniform(color.NRGBA{0, 0, 0, 165}), image.Point{}, draw.Over)
+			text(im, l.Label, false, s*0.235, s*0.19, s/2, s*0.925, s*0.94, color.White)
+		}
+		return im
+	}
+	glyph := func(x, y, size, width float64) {
+		if !own {
+			t.icon(im, iconPath(l.Icon), x, y, size/24, width, fg)
+			return
+		}
+		var tint *color.RGBA
+		if pic.mono {
+			tint = &fg
+		}
+		pic.draw(im, image.Rect(int(x+0.5), int(y+0.5), int(x+size+0.5), int(y+size+0.5)), tint)
+	}
 	switch {
 	case l.Label == "" && icon:
-		strokePath(im, iconPath(l.Icon), s*0.18, s*0.18, s*0.64/24, 1.9, fg)
+		glyph(s*0.18, s*0.18, s*0.64, 1.9)
 	case l.Label == "":
 		text(im, l.Big, true, s*0.62, s*0.24, s/2, s*0.71, s*0.92, fg)
 	default:
 		if icon {
-			strokePath(im, iconPath(l.Icon), s*0.235, s*0.10, s*0.53/24, 2, fg)
+			glyph(s*0.235, s*0.10, s*0.53, 2)
 		} else {
 			text(im, l.Big, true, s*0.46, s*0.22, s/2, s*0.53, s*0.92, fg)
 		}

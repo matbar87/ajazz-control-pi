@@ -154,9 +154,11 @@ const ROUNDS = ['Lewy przycisk', 'Środkowy przycisk', 'Prawy przycisk'], KNOBS 
 
 function keyURL(k, state, size) {
   const e = byId[k.entity] || {};
-  return '/api/key.png?' + new URLSearchParams({ key: JSON.stringify(k), state: state || '', size: size || 184, v: [e.state, e.big, e.label, e.name, e.icon].join('|') });
+  return '/api/key.png?' + new URLSearchParams({ key: JSON.stringify(k), state: state || '', size: size || 184, v: [e.state, e.big, e.label, e.name, e.icon, cfg.panel.theme].join('|') });
 }
 function control(kind, i) { const list = layout[kind], own = layout.pages[page][kind][i]; return own || list[i]; }
+// Własna nazwa przycisku albo to, co robi.
+const roundName = c => (c && c.name) || actionName(c && c.press) || 'Wolny';
 function actionName(a) {
   if (!a) return '';
   const e = byId[a.entity];
@@ -165,6 +167,7 @@ function actionName(a) {
 }
 function knobName(c) {
   if (!c) return 'Wolne';
+  if (c.name) return c.name;
   if (c.turn) return c.turn.level === '@page' ? 'Strony' : c.turn.entity === 'core:panel' ? 'Jasność' : (byId[c.turn.entity] || { name: 'Niedostępne' }).name;
   return actionName(c.press) || 'Wolne';
 }
@@ -194,7 +197,7 @@ function drawPanel() {
   return h('div.panel', null,
     h('div.lcd', null, h('div.keys', null, keys), h('div.rounds', null, [0, 1, 2].map(i => {
       const c = control('rounds', i);
-      return h('button.ctl', { type: 'button', onclick: pick('r', i), 'aria-label': `${ROUNDS[i]}: ${actionName(c && c.press)}` }, h('span.round', { class: is('r', i) }), h('span', null, actionName(c && c.press) || 'Wolny'));
+      return h('button.ctl', { type: 'button', onclick: pick('r', i), 'aria-label': `${ROUNDS[i]}: ${roundName(c)}` }, h('span.round', { class: is('r', i) }), h('span', null, roundName(c)));
     }))),
     h('div.knobs', null, knob(1, true), h('div', null, knob(0), knob(2))));
 }
@@ -203,18 +206,19 @@ function drawLayout() {
   page = Math.min(page, layout.pages.length - 1);
   const pg = layout.pages[page];
   const side = h('section.side', { 'aria-label': 'Strony i sceny' }, h('h2', null, 'Strony'),
-    layout.pages.map((p, i) => h('button.item', { type: 'button', 'aria-pressed': String(i === page && sel.t !== 's'), onclick: () => { page = i; sel = { t: 'k', i: 0 }; look = null; draw(); } }, p.name)),
+    layout.pages.map((p, i) => h('button.item', { type: 'button', 'aria-pressed': String(i === page && !'st'.includes(sel.t)), onclick: () => { page = i; sel = { t: 'k', i: 0 }; look = null; draw(); } }, p.name)),
     h('button.add', { type: 'button', onclick: () => change(() => { layout.pages.push({ id: rid(), name: 'Nowa strona', keys: Array(6).fill(null), rounds: [null, null, null], knobs: [null, null, null] }); page = layout.pages.length - 1; sel = { t: 'p' }; }) }, 'Dodaj stronę'),
     h('h2', { style: 'margin-top:14px' }, 'Sceny'),
     (layout.scenes || []).map((s, i) => h('button.item', { type: 'button', 'aria-pressed': String(sel.t === 's' && sel.i === i), onclick: () => { sel = { t: 's', i }; draw(); } }, s.name)),
-    h('button.add', { type: 'button', onclick: () => change(() => { layout.scenes = layout.scenes || []; layout.scenes.push({ id: rid(), name: 'Nowa scena', steps: [] }); sel = { t: 's', i: layout.scenes.length - 1 }; }) }, 'Dodaj scenę'));
+    h('button.add', { type: 'button', onclick: () => change(() => { layout.scenes = layout.scenes || []; layout.scenes.push({ id: rid(), name: 'Nowa scena', steps: [] }); sel = { t: 's', i: layout.scenes.length - 1 }; }) }, 'Dodaj scenę'),
+    h('h2', { style: 'margin-top:14px' }, 'Wygląd'), h('button.item', { type: 'button', 'aria-pressed': String(sel.t === 't'), onclick: () => { sel = { t: 't' }; draw(); } }, 'Motyw ikon'));
   const stage = h('section.stage', { 'aria-label': 'Podgląd panelu' },
     h('div.row.between', null, h('h1', null, 'Strona ' + pg.name), h('div.row', null,
       h('button.btn.small', { type: 'button', onclick: () => { sel = { t: 'p' }; draw(); } }, 'Nazwa i kolejność'),
       act('Pokaż na panelu', 'small', () => api('POST', 'do', { entity: 'core:page.' + pg.id, do: 'open' }), { disabled: dirty, title: dirty ? 'Najpierw zapisz zmiany' : undefined }))),
     h('div.scroll', null, drawPanel()),
     h('p.dim', { style: 'text-align:center' }, 'Kliknij klawisz, przycisk albo pokrętło, aby je ustawić. Klawisze można też przeciągać. Podgląd pokazuje bieżący stan urządzeń.'));
-  const insp = { k: keyForm, r: roundForm, n: knobForm, p: pageForm, s: sceneForm }[sel.t]();
+  const insp = { k: keyForm, r: roundForm, n: knobForm, p: pageForm, s: sceneForm, t: themeForm }[sel.t]();
   const save = act(dirty ? 'Zapisz na panelu' : 'Zapisano', 'main', saveLayout, { disabled: !dirty });
   return h('main.edit', null, side, stage, h('section.insp', { 'aria-label': 'Ustawienia' }, insp, h('div.grow'), h('div', { class: dirty ? 'save' : '' }, save)));
 }
@@ -279,17 +283,21 @@ function keyForm() {
   const setLook = v => change(() => { const n = { ...o, ...v }; for (const x in n) if (n[x] === undefined || x !== 'label' && n[x] === '') delete n[x]; if (Object.keys(n).length) k.looks[look] = n; else delete k.looks[look]; });
   const img = h('img', { alt: 'Podgląd klawisza', width: 92, height: 92, style: 'border-radius:9px' });
   live.push(() => { img.src = keyURL(k, look); });
-  const label = h('input', { value: o.label ?? '', placeholder: e.label || e.name || '', maxlength: 24, onchange: x => setLook({ label: x.target.value || undefined }) });
-  const big = h('input', { value: o.big || '', maxlength: 6, onchange: x => setLook({ big: x.target.value, icon: undefined }) });
+  const name = h('input', { value: k.label ?? '', placeholder: e.label || e.name || '', maxlength: 24, onchange: x => change(() => { k.label = x.target.value.trim() || undefined; }) });
+  const label = h('input', { value: o.label ?? '', placeholder: k.label || e.label || e.name || '', maxlength: 24, onchange: x => setLook({ label: x.target.value || undefined }) });
+  const big = h('input', { value: o.big || '', maxlength: 6, onchange: x => setLook({ big: x.target.value, icon: undefined, full: undefined }) });
   return [
     h('div.row', { style: 'flex-wrap:nowrap;gap:16px' }, img, h('div', null, h('h2', null, e.name || 'Klawisz'), h('span.dim', null, modName(k.entity)))),
-    what,
+    what, field('Nazwa na klawiszu', name),
     h('div.f', null, h('span', null, 'Wygląd w stanie'), h('div.seg', null, states.map(s => h('button', { type: 'button', 'aria-pressed': String(s === look), onclick: () => { look = s; draw(); } }, STATES[s] || 'Zwykły')))),
     h('div.f', { role: 'group', 'aria-label': 'Tło klawisza' }, h('span', null, 'Tło'), h('div.sw', null, SW.map(c => h('button', { type: 'button', style: 'background:' + c[0], title: c[2], 'aria-label': c[2], 'aria-pressed': String(o.bg === c[0]), onclick: () => setLook(o.bg === c[0] ? { bg: undefined, fg: undefined } : { bg: c[0], fg: c[1] }) })))),
-    field('Napis', label),
+    field(states.length > 2 ? `Inny napis w stanie „${(STATES[look] || '').toLowerCase()}”` : 'Inny napis w tym stanie', label),
     h('details', { open: iconsOpen, ontoggle: x => { iconsOpen = x.target.open; } }, h('summary', null, 'Ikona lub własny tekst'), h('div.col', null,
-      h('div.sw', null, cfg.icons.slice().sort().map(n => h('button', { type: 'button', title: n, 'aria-label': 'Ikona ' + n, 'aria-pressed': String(o.icon === n), onclick: () => setLook({ icon: o.icon === n ? undefined : n, big: undefined }) },
-        h('img', { alt: '', loading: 'lazy', src: '/api/key.png?' + new URLSearchParams({ look: JSON.stringify({ icon: n, state: 'off' }), size: 64 }) })))),
+      h('div.sw', null, cfg.icons.slice().sort().map(n => iconButton(n, o, setLook))),
+      h('div.f', null, h('span', null, 'Własne ikony'), h('div.sw', null, cfg.custom.map((n, i) => iconButton(n, o, setLook, `Własna ikona ${i + 1}`))),
+        h('small', null, 'PNG, JPG, SVG lub WebP. Najlepiej kwadrat. Jednokolorowe ikony na przezroczystym tle przyjmą kolor motywu.'), uploadButton(n => setLook({ icon: n, big: undefined }))),
+      (o.icon || '').startsWith('u:') && [h('label.check', null, h('input', { type: 'checkbox', checked: !!o.full, onchange: x => setLook({ full: x.target.checked || undefined }) }), 'Na cały klawisz'),
+        h('button.btn.small.danger', { type: 'button', onclick: () => removeIcon(o.icon).catch(x => toast(x.message, true)) }, 'Usuń tę ikonę z panelu')],
       field('Tekst zamiast ikony', big))),
     h('hr'),
     actionEditor('Po naciśnięciu', k.press, v => change(() => { k.press = v; }), (e.actions || []).length ? k.entity : null),
@@ -298,6 +306,55 @@ function keyForm() {
   ];
 }
 let iconsOpen = false;
+const iconButton = (n, o, setLook, name) => h('button', { type: 'button', title: name || n, 'aria-label': name || 'Ikona ' + n, 'aria-pressed': String(o.icon === n), onclick: () => setLook({ icon: o.icon === n ? undefined : n, big: undefined, full: undefined }) },
+  h('img', { alt: '', loading: 'lazy', src: lookURL({ icon: n, state: 'off', theme: cfg.panel.theme }) }));
+const lookURL = (l, size) => '/api/key.png?' + new URLSearchParams({ look: JSON.stringify(l), size: size || 64 });
+
+// Zamienia dowolny obrazek na kwadratowy PNG, żeby panel nie musiał znać innych formatów.
+async function toPNG(file) {
+  const url = URL.createObjectURL(file), img = new Image();
+  try {
+    img.src = url;
+    await img.decode().catch(() => { throw new Error('Przeglądarka nie umie odczytać pliku ' + file.name); });
+    const n = 128, w = img.naturalWidth || n, k = img.naturalHeight || n, c = document.createElement('canvas');
+    c.width = c.height = n;
+    const g = c.getContext('2d', { willReadFrequently: true }), draw = f => { const z = f(n / w, n / k); g.clearRect(0, 0, n, n); g.drawImage(img, (n - w * z) / 2, (n - k * z) / 2, w * z, k * z); };
+    draw(Math.max); // zdjęcie wypełnia kwadrat
+    if (g.getImageData(0, 0, n, n).data.some((v, i) => i % 4 === 3 && v < 250)) draw(Math.min); // ikona z przezroczystością mieści się cała
+    return await new Promise(ok => c.toBlob(ok, 'image/png'));
+  } finally { URL.revokeObjectURL(url); }
+}
+function uploadButton(done) {
+  const input = h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, 'aria-label': 'Pliki ikon', onchange: async () => {
+    let last;
+    try {
+      for (const f of input.files) {
+        const r = await fetch('/api/icons', { method: 'POST', headers: { 'X-Ajazz': '1' }, body: await toPNG(f) }), j = await r.json();
+        if (!r.ok) throw new Error(cap(j.error));
+        cfg.custom = j.custom; last = j.name;
+      }
+    } catch (e) { toast(e.message, true); }
+    if (last) done(last);
+  } });
+  return h('div', null, h('button.btn.small', { type: 'button', onclick: () => input.click() }, 'Wgraj ikony'), input);
+}
+async function removeIcon(n) {
+  const used = layout.pages.flatMap(p => p.keys).filter(k => k && Object.values(k.looks || {}).some(l => l.icon === n)).length;
+  if (used > 1 && !confirm(`Tej ikony używa kilka klawiszy (${used}). Usunąć ją ze wszystkich?`)) return;
+  cfg.custom = (await api('DELETE', 'icons/' + encodeURIComponent(n))).custom;
+  change(() => layout.pages.forEach(p => p.keys.forEach(k => k && Object.values(k.looks || {}).forEach(l => { if (l.icon === n) { delete l.icon; delete l.full; } }))));
+}
+
+// Motyw działa od razu na wszystkich klawiszach.
+function themeForm() {
+  const show = [{ state: 'on', icon: 'lamp', label: 'Lampa' }, { state: 'off', icon: 'plug', label: 'Biurko' }, { state: 'info', icon: 'rain', label: 'Jutro' }, { state: 'nav', icon: 'home', label: 'Dom' }];
+  return [h('h2', null, 'Motyw ikon'), h('p.hint', null, 'Zmienia się od razu na wszystkich klawiszach. Kolory i ikony ustawione na pojedynczych klawiszach zostają.'),
+    cfg.themes.map(t => h('button.theme', { type: 'button', 'aria-pressed': String((cfg.panel.theme || '') === t.id), onclick: async () => {
+      const old = cfg.panel.theme;
+      try { cfg.panel.theme = t.id || undefined; await api('PUT', 'panel', cfg.panel); } catch (e) { cfg.panel.theme = old; toast(e.message, true); }
+      draw();
+    } }, h('b', null, t.name), h('span', null, show.map(l => h('img', { alt: '', width: 64, height: 64, src: lookURL({ ...l, theme: t.id }, 128) })))))];
+}
 
 // Przycisk lub pokrętło może działać wszędzie albo tylko na jednej stronie.
 function scoped(kind) {
@@ -310,9 +367,10 @@ function scoped(kind) {
     radio(own, 'Tylko na stronie ' + pg.name, () => { pg[kind][sel.i] = clone(c); }));
   return { c, put, scope };
 }
+const nameField = (c, put, auto) => field('Nazwa', h('input', { value: c.name || '', placeholder: auto || 'Wolny', maxlength: 24, onchange: e => change(() => { c.name = e.target.value.trim() || undefined; put(); }) }), 'Widać ją w konfiguratorze. Ten element nie ma ekranu.');
 function roundForm() {
   const { c, put, scope } = scoped('rounds');
-  return [h('h2', null, ROUNDS[sel.i]), actionEditor('Po naciśnięciu', c.press, v => change(() => { c.press = v; put(); })),
+  return [h('h2', null, ROUNDS[sel.i]), nameField(c, put, actionName(c.press)), actionEditor('Po naciśnięciu', c.press, v => change(() => { c.press = v; put(); })),
     view.panel && !view.hold ? holdEditor(c) : actionEditor('Po przytrzymaniu', c.hold, v => change(() => { c.hold = v; put(); })), scope];
 }
 function knobForm() {
@@ -322,7 +380,7 @@ function knobForm() {
   const cur = t ? t.entity + '\n' + t.level : '';
   if (!list.some(o => o[0] === cur)) list.push([cur, 'Niedostępne: ' + t.entity]);
   const out = h('span', null, `Zmiana na jeden ząbek: ${t ? t.step || 2 : 2}%`);
-  return [h('h2', null, KNOBS[sel.i]),
+  return [h('h2', null, KNOBS[sel.i]), nameField(c, put, knobName({ ...c, name: '' })),
     field('Obrót', select(list, cur, v => { const [entity, level] = v.split('\n'); set(v ? { entity, level, step: t ? t.step : 2 } : undefined); })),
     t && t.level !== '@page' && [h('label.f', null, out, h('input', { type: 'range', min: 1, max: 10, value: t.step || 2, oninput: e => { out.textContent = `Zmiana na jeden ząbek: ${e.target.value}%`; }, onchange: e => set({ ...t, step: +e.target.value }) })),
       h('label.check', null, h('input', { type: 'checkbox', checked: !t.quiet, onchange: e => set({ ...t, quiet: !e.target.checked }) }), 'Pokaż poziom na klawiszach podczas kręcenia')],
@@ -361,9 +419,9 @@ function drawDevices() {
     empty.hidden = list.length > 0;
     put(body, ...list.map(e => {
       const on = layout.pages.filter(p => p.keys.some(k => k && k.entity === e.id)).map(p => p.name).join(', ');
-      return h('tr', null, h('th', { scope: 'row' }, e.name, ' ', h('span.dim', { style: 'font-weight:500' }, e.detail || '')), h('td', null, modName(e.id)), h('td', null, e.link || ''),
+      return h('tr', null, h('th', { scope: 'row' }, e.name, ' ', h('span.dim', { style: 'font-weight:500' }, e.orig || e.detail || '')), h('td', null, modName(e.id)), h('td', null, e.link || ''),
         h('td', null, h('span.tag', { class: e.state }, e.status || '')), h('td', null, on || h('button.btn.small', { type: 'button', onclick: () => place(e) }, 'Dodaj do układu')),
-        h('td', null, (e.actions || []).some(a => a.id === 'toggle') && e.state !== 'offline' ? act('Przełącz', 'small', () => api('POST', 'do', { entity: e.id, do: 'toggle' })) : ''));
+        h('td', null, h('div.row', { style: 'flex-wrap:nowrap' }, act('Zmień nazwę', 'small', () => rename(e)), (e.actions || []).some(a => a.id === 'toggle') && e.state !== 'offline' ? act('Przełącz', 'small', () => api('POST', 'do', { entity: e.id, do: 'toggle' })) : null)));
     }));
   };
   live.push(fill);
@@ -374,6 +432,10 @@ function drawDevices() {
   reload().catch(() => {});
   return h('main.wrap', null, h('div.row.between', null, h('h1', null, 'Urządzenia'), act('Odśwież', 'main', reload)), bands,
     h('div.tw', null, h('table', null, h('thead', null, h('tr', null, ['Nazwa', 'Moduł', 'Połączenie', 'Stan', 'Strona', ''].map(t => h('th', { scope: 'col' }, t)))), body)), empty);
+}
+async function rename(e) {
+  const n = prompt(`Nowa nazwa. Puste pole przywraca nazwę „${e.orig || e.name}”.`, e.name);
+  if (n !== null) { await api('PUT', 'name', { entity: e.id, name: n.trim() }); await loadState(); }
 }
 function place(e) {
   let p = layout.pages.findIndex(x => x.keys.some(k => !k));

@@ -88,6 +88,7 @@ func (m *Manager) Init(builtin []Package) {
 	m.mod = map[string]*entry{}
 	m.Host.Entities = m.Engine.SetEntities
 	m.Host.Status = m.setStatus
+	m.Host.Alert, m.Host.Zone = m.Engine.Alert, m.Engine.Zone
 	m.Host.Load = func(id string) map[string]any {
 		b, err := os.ReadFile(filepath.Join(m.Dir, id, "data.json"))
 		if err != nil {
