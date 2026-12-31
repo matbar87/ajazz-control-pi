@@ -61,6 +61,8 @@ Jeśli obrazki są obrócone albo przesunięte, zmień rozmiar i obrót w konfig
 ## Bezpieczeństwo
 
 - Pierwsze wejście wymaga kodu z klawiszy panelu, potem własnego hasła. Zapisany jest tylko jego skrót.
+  O kod może poprosić każdy w sieci domowej, dlatego naciśnięcie czegokolwiek na panelu go zdejmuje, a kolejne prośby muszą czekać coraz dłużej.
+- Wi-Fi bez hasła do konfiguratora można ustawić tylko przez własną sieć panelu `Ajazz-Setup`.
 - Konfigurator używa HTTP, bo przeglądarki ostrzegałyby przed własnym certyfikatem. Nie udostępniaj go w internecie.
 - W systemie nie ma SSH ani innego zdalnego dostępu.
 - Klucze urządzeń nie wracają do przeglądarki, ale są w pliku kopii ustawień.

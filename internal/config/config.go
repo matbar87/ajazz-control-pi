@@ -54,12 +54,14 @@ type Control struct {
 	Turn  *Turn   `json:"turn,omitempty"`
 }
 
-// Turn mówi, co zmienia obrót pokrętła. Level „@page” przełącza strony.
+// Turn mówi, co zmienia obrót pokrętła. Level „@page” przełącza strony, a „@do” wykonuje Left albo Right.
 type Turn struct {
 	Entity string  `json:"entity"`
 	Level  string  `json:"level"`
-	Step   float64 `json:"step"`
+	Step   float64 `json:"step"`            // procent zakresu, a dla czasu sekundy
 	Quiet  bool    `json:"quiet,omitempty"` // nie pokazuj poziomu na klawiszach
+	Left   *Action `json:"left,omitempty"`
+	Right  *Action `json:"right,omitempty"`
 }
 
 // Page to strona panelu. Rounds i Knobs zastępują ustawienia wspólne, gdy nie są puste.
@@ -195,7 +197,9 @@ func Open(dir string) (*Store, error) {
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
+		// Układ musi zacząć pusty: usunięte przypisania nie mogą wrócić z ustawień domyślnych.
 		c := Default()
+		c.Layout = Layout{}
 		if err == nil {
 			err = json.Unmarshal(b, &c)
 		}

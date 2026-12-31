@@ -86,7 +86,9 @@ i uruchomiony ponownie.
 | `icon`, `big`, `label` | ikona, duża liczba zamiast ikony, napis inny niż nazwa |
 | `detail`, `link` | drobny opis i sposób połączenia, np. `Lokalnie` |
 | `actions` | `[{ id: 'toggle', label: 'Przełącz' }]` |
-| `levels` | `[{ id: 'volume', label: 'Głośność', value: 32 }]`; inny zakres: `min`, `max`, `unit`, np. `16`, `30`, `'°'` |
+| `levels` | `[{ id: 'volume', label: 'Głośność', value: 32 }]`; inny zakres: `min`, `max`, `unit`, np. `16`, `30`, `'°'`. Miejsce w utworze ma `id: 'position'`, `unit: 'time'`, `value` i `max` w sekundach (`max: 0`, gdy nie da się przewijać) oraz `at`: chwilę odczytu w ms, jeśli utwór gra |
+
+Co gra, niech ma polecenia `toggle`, `next`, `prev` i `mute` oraz poziomy `volume` i `position`. Z nich konfigurator układa gotowe zestawy dla pokręteł.
 
 Ikony: `timer calendar thermometer ac vacuum camera lamp plug coffee strip play pause volume mute cast film tv image kettle fan
 heater gate power note playlist cloud rain storm fog sun moon snow wind drop next prev home speaker skip back download wifi stop

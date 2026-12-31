@@ -40,7 +40,10 @@ Zamiast Wi-Fi można podłączyć kartę sieciową USB.
 - **Klawisze** pokazują stan urządzeń. Dla każdego stanu możesz zmienić ikonę, napis i kolory, wgrać własną ikonę
   (PNG, JPG lub SVG) i wybrać jeden z motywów ikon.
 - **Okrągłe przyciski i pokrętła** domyślnie zmieniają strony i jasność. Każdemu możesz przypisać coś innego,
-  dla jednej strony albo dla wszystkich. Pokrętło zmienia głośność, jasność albo temperaturę.
+  dla jednej strony albo dla wszystkich.
+- **Pokrętła** są też przyciskami. Obrót zmienia głośność, jasność albo temperaturę, przewija utwór albo wykonuje dwa polecenia:
+  jedno w lewo, drugie w prawo, na przykład poprzedni i następny utwór. Naciśnięcie i przytrzymanie robią, co wybierzesz.
+  W „Gotowych zestawach” ustawisz jednym ruchem na przykład głośność z wyciszaniem na naciśnięcie.
 - **Sceny** wykonują kilka poleceń naraz.
 - **Kopia ustawień** zapisuje się do pliku. Są w niej też klucze urządzeń, więc przechowuj ją jak hasło.
 

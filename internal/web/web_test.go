@@ -241,6 +241,25 @@ func TestLayoutAndBackup(t *testing.T) {
 	r.call(c, "POST", "/api/input", map[string]any{"kind": "knob", "index": 5}, 400)
 	r.call(c, "PUT", "/api/panel", map[string]any{"brightness": 200}, 400)
 	r.call(c, "PUT", "/api/panel", map[string]any{"brightness": 50, "sleepMin": 5, "imageSize": 64, "rotate": 90}, 200)
+	// Zmiana jednego pola nie cofa jasności ustawionej w międzyczasie pokrętłem, a jasność z przeglądarki wygrywa z czekającym zapisem.
+	r.call(c, "POST", "/api/do", map[string]string{"entity": "core:panel", "do": "level:brightness", "value": "20"}, 200)
+	r.call(c, "PUT", "/api/panel", map[string]any{"theme": "neon"}, 200)
+	bright := func() any { return r.call(c, "GET", "/api/state", nil, 200)["entities"] }
+	level := func() float64 {
+		for _, x := range bright().([]any) {
+			if x := x.(map[string]any); x["id"] == "core:panel" {
+				return x["levels"].([]any)[0].(map[string]any)["value"].(float64)
+			}
+		}
+		return -1
+	}
+	if level() != 20 {
+		t.Errorf("motyw cofnął jasność: %v", level())
+	}
+	r.call(c, "PUT", "/api/panel", map[string]any{"brightness": 60, "theme": "", "rotate": nil}, 200)
+	if p := r.s.Cfg.Get().Panel; level() != 60 || p.Brightness != 60 || p.Theme != "" || p.Rotate != nil || p.SleepMin != 5 || p.ImageSize != 64 {
+		t.Errorf("panel: %v %+v", level(), p)
+	}
 	r.call(c, "POST", "/api/modules/tuya", map[string]any{"secret": "tajny"}, 200)
 	for _, p := range []string{"/api/modules", "/api/config", "/api/state"} {
 		resp, _ := c.Get(r.url + p)
@@ -257,6 +276,16 @@ func TestLayoutAndBackup(t *testing.T) {
 	raw, _ := io.ReadAll(resp.Body)
 	if bytes.Contains(raw, []byte("60000$")) {
 		t.Fatal("kopia zawiera skrót hasła")
+	}
+	saved := func() any { return r.s.Cfg.Get().Modules["calendar"].Settings["url1"] }
+	r.call(c, "POST", "/api/modules/calendar", map[string]any{"url1": "https://a.pl/tajny.ics"}, 200)
+	r.call(c, "POST", "/api/modules/calendar", map[string]any{"url1": ""}, 200)
+	if saved() != "https://a.pl/tajny.ics" {
+		t.Error("puste pole usunęło hasło")
+	}
+	r.call(c, "POST", "/api/modules/calendar", map[string]any{"url1": nil}, 200)
+	if saved() != nil {
+		t.Error("hasła nie da się usunąć")
 	}
 	hash := r.s.password()
 	_ = r.s.Cfg.Update(func(c *config.Config) error { c.Pages = c.Pages[:1]; return nil })
@@ -326,9 +355,23 @@ func TestIconsNamesThemes(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.call(c, "DELETE", "/api/icons/"+url.PathEscape(name), nil, 200)
-	if err := bk.Import(raw); err != nil {
+	if stopped, err := bk.Import(raw); err != nil || !stopped {
+		t.Fatal(stopped, err)
+	}
+	// Gdy karta odmawia zapisu, moduły działają dalej na starych ustawieniach.
+	dir := filepath.Join(bk.Modules.Dir, "zepsuty")
+	_ = os.MkdirAll(bk.Modules.Dir, 0o700)
+	if err := os.WriteFile(dir, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	bad := strings.Replace(string(raw), `"data": {`, `"data": {"zepsuty": {},`, 1)
+	if stopped, err := bk.Import([]byte(bad)); err == nil || stopped {
+		t.Errorf("nieudana kopia: %v %v", stopped, err)
+	}
+	if left, _ := filepath.Glob(filepath.Join(bk.Modules.Dir, "*", "*.nowy")); len(left) > 0 {
+		t.Errorf("zostały pliki tymczasowe: %v", left)
+	}
+	os.Remove(dir)
 	if l := render.Custom.List(); !slices.Contains(l, name) || r.s.Cfg.Get().Names["core:clock"] != "Która godzina" {
 		t.Errorf("kopia nie przywróciła ikony %q lub nazwy: %v %v", name, l, r.s.Cfg.Get().Names)
 	}
@@ -507,4 +550,45 @@ func TestServe(t *testing.T) {
 	http.HandleFunc("/kod", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, r.shown()) })
 	go http.ListenAndServe("127.0.0.1:18091", nil)
 	time.Sleep(9 * time.Minute)
+}
+
+// Kto stoi przy panelu, może zdjąć kod przyciskiem, a następna prośba musi poczekać.
+func TestCodeDismiss(t *testing.T) {
+	r := newRig(t, "127.0.0.1:0")
+	c := browser()
+	r.s.Dismiss()
+	r.call(c, "POST", "/api/code", nil, 200)
+	code, end := r.shown(), r.s.code.end
+	r.call(c, "POST", "/api/code", nil, 200)
+	if r.shown() != code || r.s.code.end != end {
+		t.Error("ponowna prośba przedłużyła wyświetlanie kodu")
+	}
+	r.s.Dismiss()
+	if r.shown() != "" {
+		t.Error("kod nie zniknął")
+	}
+	r.call(c, "POST", "/api/code", nil, 400)
+	r.call(c, "POST", "/api/password", map[string]string{"code": code, "password": "długiehasło"}, 400)
+	first := r.s.code.quiet
+	r.s.code.wait = time.Time{}
+	r.call(c, "POST", "/api/code", nil, 200)
+	r.s.Dismiss()
+	if r.s.code.quiet != 2*first {
+		t.Errorf("przerwa %v, potem %v", first, r.s.code.quiet)
+	}
+}
+
+// Bez hasła można zmienić Wi-Fi tylko przez sieć samego panelu.
+func TestFromAP(t *testing.T) {
+	for _, x := range []struct {
+		to, from string
+		want     bool
+	}{{"192.168.4.1:80", "192.168.4.23:5000", true}, {"192.168.1.20:80", "192.168.1.5:5000", false}, {"192.168.4.1:80", "192.168.1.5:5000", false}, {"[::ffff:192.168.4.1]:80", "[::ffff:192.168.4.23]:5000", true}} {
+		to, _ := net.ResolveTCPAddr("tcp", x.to)
+		q := httptest.NewRequest("POST", "/api/wifi", nil)
+		q.RemoteAddr = x.from
+		if got := fromAP(q.WithContext(context.WithValue(q.Context(), http.LocalAddrContextKey, net.Addr(to)))); got != x.want {
+			t.Errorf("%+v: %v", x, got)
+		}
+	}
 }

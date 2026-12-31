@@ -5,6 +5,7 @@ const b64url = b => bytes.b64(b).replace(/\+/g, '-').replace(/\//g, '_').replace
 
 let auth = store.get('auth');      // {refresh}
 let access = '', expires = 0, refreshing = null;
+let at = 0, loud = 0, misses = 0; // chwila odczytu, głośność sprzed wyciszenia, nieudane odczyty pod rząd
 let now = null, liked = false, likedFor = '', lists = [], pause = 0, hold = 0, failed = '';
 
 async function token(params) {
@@ -42,10 +43,10 @@ async function poll() {
   if (!auth || Date.now() < pause) return publish();
   try {
     now = await api('GET', '/me/player');
-    failed = '';
+    at = Date.now(); failed = ''; misses = 0;
     const uri = now && now.item && now.item.uri;
     if (uri && uri !== likedFor) { liked = !!(await api('GET', '/me/library/contains?uris=' + encodeURIComponent(uri)) || [])[0]; likedFor = uri; }
-  } catch (e) { failed = String(e.message || e); }
+  } catch (e) { failed = String(e.message || e); misses++; }
   publish();
 }
 async function playlists() {
@@ -59,11 +60,13 @@ function publish() {
   const vol = dev && dev.volume_percent;
   const text = item ? item.name + (item.artists ? ', ' + item.artists.map(a => a.name).join(', ') : '') : 'Nic nie gra';
   const base = { link: 'Przez internet', detail: 'Spotify' };
-  const levels = [{ id: 'volume', label: 'Głośność', value: vol || 0 }], off = failed && !now;
+  const levels = [{ id: 'volume', label: 'Głośność', value: vol || 0 },
+    { id: 'position', label: 'Przewijanie', unit: 'time', value: (now && now.progress_ms || 0) / 1000, max: (item && item.duration_ms || 0) / 1000, at: playing ? at : 0 }];
+  const off = failed && (!now || misses > 2); // po chwili bez odpowiedzi nie wiadomo już, czy coś gra
   entities.set([
     Object.assign({}, base, { id: 'player', name: 'Spotify', kind: 'player', icon: playing ? 'pause' : 'play', label: playing ? 'Pauza' : 'Graj', state: off ? 'offline' : playing ? 'on' : 'off', status: failed || text, levels,
-      actions: [{ id: 'toggle', label: 'Odtwórz lub wstrzymaj' }, { id: 'next', label: 'Następny utwór' }, { id: 'prev', label: 'Poprzedni utwór' }, { id: 'like', label: 'Polub lub cofnij' }] }),
-    Object.assign({}, base, { id: 'title', name: 'Co gra w Spotify', kind: 'value', icon: 'note', label: item ? item.name : 'Cisza', state: 'info', status: text, actions: [{ id: 'next', label: 'Następny utwór' }] }),
+      actions: [{ id: 'toggle', label: 'Odtwórz lub wstrzymaj' }, { id: 'next', label: 'Następny utwór' }, { id: 'prev', label: 'Poprzedni utwór' }, { id: 'mute', label: 'Wycisz lub przywróć' }, { id: 'like', label: 'Polub lub cofnij' }] }),
+    Object.assign({}, base, { id: 'title', name: 'Co gra w Spotify', kind: 'value', icon: 'note', label: item ? item.name : 'Cisza', state: off ? 'offline' : 'info', status: text, actions: [{ id: 'next', label: 'Następny utwór' }] }),
     Object.assign({}, base, { id: 'next', name: 'Dalej', kind: 'button', icon: 'skip', state: 'info', actions: [{ id: 'next', label: 'Następny utwór' }] }),
     Object.assign({}, base, { id: 'prev', name: 'Wstecz', kind: 'button', icon: 'back', state: 'info', actions: [{ id: 'prev', label: 'Poprzedni utwór' }] }),
     Object.assign({}, base, { id: 'like', name: 'Polub', kind: 'button', icon: 'heart', state: liked && item ? 'on' : 'off', status: liked ? 'Polubiony' : 'Niepolubiony', actions: [{ id: 'like', label: 'Polub lub cofnij' }] })
@@ -94,7 +97,11 @@ module.exports = {
       else { await start(); if (now) now.is_playing = true; }
     } else if (what === 'next') await api('POST', '/me/player/next');
     else if (what === 'prev') await api('POST', '/me/player/previous');
-    else if (what === 'like') {
+    else if (what === 'mute') {
+      const v = now && now.device && now.device.volume_percent;
+      if (v) loud = v;
+      return module.exports.level(id, 'volume', v ? 0 : loud || 30);
+    } else if (what === 'like') {
       const uri = now && now.item && now.item.uri;
       if (!uri) throw new Error('Nic teraz nie gra');
       await api(liked ? 'DELETE' : 'PUT', '/me/library?uris=' + encodeURIComponent(uri));
@@ -102,8 +109,13 @@ module.exports = {
     }
     publish(); setTimeout(poll, 800);
   },
-  async level(id, _, v) {
+  async level(id, what, v) {
     if (!now || !now.device) throw new Error('Otwórz Spotify na telefonie lub komputerze');
+    if (what === 'position') {
+      await api('PUT', '/me/player/seek?position_ms=' + Math.round(v * 1000));
+      now.progress_ms = v * 1000; at = Date.now();
+      return publish();
+    }
     if (now.device.is_restricted || now.device.supports_volume === false) throw new Error('Tego urządzenia nie da się tak ściszyć');
     await api('PUT', '/me/player/volume?volume_percent=' + Math.round(v));
     now.device.volume_percent = Math.round(v); publish();

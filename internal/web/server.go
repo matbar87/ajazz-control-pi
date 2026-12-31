@@ -11,7 +11,9 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"net"
 	"net/http"
+	"net/netip"
 	"runtime/debug"
 	"strconv"
 	"strings"
@@ -107,9 +109,23 @@ func body(r *http.Request, v any) error {
 	return nil
 }
 
-// inSetup mówi, czy panel działa jako własna sieć Wi-Fi. Jej hasło widać tylko na klawiszach,
-// więc kto się połączył, stoi przy panelu.
+// inSetup mówi, czy panel działa jako własna sieć Wi-Fi.
 func (s *Server) inSetup() bool { return s.Net != nil && s.Net.Status().Mode == "setup" }
+
+// viaSetup mówi, czy zapytanie przyszło przez własną sieć panelu. Jej hasło widać tylko
+// na klawiszach, więc kto się połączył, stoi przy panelu.
+func (s *Server) viaSetup(r *http.Request) bool { return s.inSetup() && fromAP(r) }
+
+func fromAP(r *http.Request) bool {
+	to, _ := r.Context().Value(http.LocalAddrContextKey).(net.Addr)
+	if to == nil {
+		return false
+	}
+	at, err1 := netip.ParseAddrPort(to.String())
+	from, err2 := netip.ParseAddrPort(r.RemoteAddr)
+	ap := netip.MustParseAddr(netcfg.APIP)
+	return err1 == nil && err2 == nil && at.Addr().Unmap() == ap && netip.PrefixFrom(ap, 24).Masked().Contains(from.Addr().Unmap())
+}
 
 func (s *Server) Handler() http.Handler {
 	pub, priv := http.NewServeMux(), http.NewServeMux()
@@ -129,14 +145,14 @@ func (s *Server) Handler() http.Handler {
 		static.ServeHTTP(w, r)
 	})
 	pub.HandleFunc("GET /api/session", s.json(func(r *http.Request) (any, error) {
-		v := map[string]any{"first": s.password() == "", "auth": s.authed(r), "wifiSetup": s.inSetup()}
-		if s.inSetup() {
+		v := map[string]any{"first": s.password() == "", "auth": s.authed(r), "wifiSetup": s.viaSetup(r)}
+		if s.viaSetup(r) {
 			n := s.Net.Status()
 			v["networks"], v["error"] = n.Networks, n.Error
 		}
 		return v, nil
 	}))
-	pub.HandleFunc("POST /api/code", s.json(func(*http.Request) (any, error) { s.showCode(); return nil, nil }))
+	pub.HandleFunc("POST /api/code", s.json(func(*http.Request) (any, error) { return nil, s.showCode() }))
 	pub.HandleFunc("POST /api/password", func(w http.ResponseWriter, r *http.Request) {
 		s.json(func(r *http.Request) (any, error) {
 			var q struct{ Code, Password, TimeZone string }
@@ -151,6 +167,9 @@ func (s *Server) Handler() http.Handler {
 				return nil, err
 			}
 			s.hideCode()
+			s.code.mu.Lock()
+			s.code.quiet = 0
+			s.code.mu.Unlock()
 			s.Engine.Reload()
 			s.login(w, h)
 			return nil, nil
@@ -174,7 +193,7 @@ func (s *Server) Handler() http.Handler {
 		if s.Net == nil {
 			return nil, errors.New("ustawienia Wi-Fi działają tylko na Raspberry Pi")
 		}
-		if !s.inSetup() && !s.authed(r) {
+		if !s.viaSetup(r) && !s.authed(r) {
 			return nil, httpError{401, "zaloguj się"}
 		}
 		var c netcfg.Creds
@@ -252,9 +271,16 @@ func (s *Server) private(m *http.ServeMux) {
 		return map[string]any{"layout": s.Cfg.Get().Layout}, nil
 	}))
 	m.HandleFunc("PUT /api/panel", s.json(func(r *http.Request) (any, error) {
-		var p config.Panel
-		if err := body(r, &p); err != nil {
+		// Przychodzą tylko zmienione pola, bo jasność mogło w międzyczasie zmienić pokrętło.
+		var raw json.RawMessage
+		if err := body(r, &raw); err != nil {
 			return nil, err
+		}
+		var sent struct{ Brightness *int }
+		_ = json.Unmarshal(raw, &sent)
+		p := s.Cfg.Get().Panel
+		if err := json.Unmarshal(raw, &p); err != nil {
+			return nil, errors.New("niedozwolona wartość")
 		}
 		if p.Brightness < 0 || p.Brightness > 100 || p.SleepMin < 0 || p.ImageSize != 0 && (p.ImageSize < 32 || p.ImageSize > 128) {
 			return nil, errors.New("niedozwolona wartość")
@@ -265,7 +291,16 @@ func (s *Server) private(m *http.ServeMux) {
 		if !render.ThemeOK(p.Theme) {
 			return nil, errors.New("nie ma takiego motywu")
 		}
-		if err := s.Cfg.Update(func(c *config.Config) error { c.Panel = p; return nil }); err != nil {
+		if sent.Brightness != nil {
+			s.Engine.ForgetBrightness()
+		}
+		if err := s.Cfg.Update(func(c *config.Config) error {
+			if sent.Brightness == nil {
+				p.Brightness = c.Panel.Brightness
+			}
+			c.Panel = p
+			return nil
+		}); err != nil {
 			return nil, err
 		}
 		s.Engine.Reload()
@@ -453,11 +488,11 @@ func (s *Server) private(m *http.ServeMux) {
 		if err != nil {
 			return nil, err
 		}
-		if err := s.Backup.Import(b); err != nil {
-			return nil, err
+		stopped, err := s.Backup.Import(b)
+		if stopped { // moduły już nie działają, więc restart jest potrzebny także po błędzie
+			time.AfterFunc(time.Second, s.Restart)
 		}
-		time.AfterFunc(time.Second, s.Restart)
-		return nil, nil
+		return nil, err
 	})
 	post("/api/newpassword", func(r *http.Request) (any, error) {
 		var q struct{ Old, New string }

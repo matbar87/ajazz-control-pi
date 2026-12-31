@@ -32,7 +32,7 @@ function parse(body, from, to) {
     const block = body.slice(p, end);
     p = body.indexOf('BEGIN:VEVENT', end);
     // Dawne pojedyncze wydarzenia odpadają od razu; w dużych kalendarzach to większość.
-    const y = /\nDTSTART[^:\n]*:(\d{8})/.exec(block);
+    const y = /\nDTSTART(?:"[^"\n]*"|[^:"\n])*:(\d{8})/.exec(block);
     if (!y) continue;
     if (block.indexOf('\nRRULE') < 0 && block.indexOf('\nRECURRENCE-ID') < 0 && Date.UTC(+y[1].slice(0, 4), +y[1].slice(4, 6) - 1, +y[1].slice(6)) < from - 40 * DAY) continue;
     const e = { ex: [] };

@@ -45,45 +45,60 @@ func (b *Backup) Export() ([]byte, error) {
 }
 
 // Import podmienia ustawienia. Program trzeba potem uruchomić ponownie.
-func (b *Backup) Import(raw []byte) error {
+// stopped mówi, że moduły zostały już zatrzymane, więc restart jest konieczny także po błędzie.
+func (b *Backup) Import(raw []byte) (stopped bool, err error) {
 	var f backupFile
 	if err := json.Unmarshal(raw, &f); err != nil || f.Format != 1 {
-		return errors.New("to nie jest kopia ustawień panelu")
+		return false, errors.New("to nie jest kopia ustawień panelu")
 	}
 	if err := f.Config.Validate(); err != nil {
-		return err
+		return false, err
 	}
 	for id, x := range f.Package {
 		if p, err := modules.ParsePackage(x); err != nil || p.Manifest.ID != id {
-			return errors.New("kopia zawiera uszkodzony moduł")
+			return false, errors.New("kopia zawiera uszkodzony moduł")
 		}
 	}
 	for id := range f.Data {
 		if !modules.ValidID(id) {
-			return errors.New("kopia zawiera niedozwoloną nazwę modułu")
+			return false, errors.New("kopia zawiera niedozwoloną nazwę modułu")
 		}
 	}
 	for n, x := range f.Icons {
 		if err := render.Custom.Restore(n, x); err != nil {
-			return err
+			return false, err
+		}
+	}
+	// Najpierw wszystko trafia na kartę pod tymczasowymi nazwami, bo zapis może się nie udać.
+	var staged []string
+	defer func() {
+		for _, p := range staged {
+			os.Remove(p + ".nowy")
+		}
+	}()
+	for name, src := range map[string]map[string]json.RawMessage{"data.json": f.Data, "package.json": f.Package} {
+		for id, x := range src {
+			p := filepath.Join(b.Modules.Dir, id, name)
+			if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+				return false, err
+			}
+			staged = append(staged, p)
+			if err := config.WriteFile(p+".nowy", x); err != nil {
+				return false, err
+			}
 		}
 	}
 	b.Modules.StopAll()
-	for name, src := range map[string]map[string]json.RawMessage{"data.json": f.Data, "package.json": f.Package} {
-		for id, x := range src {
-			dir := filepath.Join(b.Modules.Dir, id)
-			if err := os.MkdirAll(dir, 0o700); err != nil {
-				return err
-			}
-			if err := config.WriteFile(filepath.Join(dir, name), x); err != nil {
-				return err
-			}
-		}
-	}
-	return b.Cfg.Update(func(c *config.Config) error {
+	if err := b.Cfg.Update(func(c *config.Config) error {
 		pass := c.Password
 		*c = f.Config
 		c.Password = pass
 		return nil
-	})
+	}); err != nil {
+		return true, err
+	}
+	for _, p := range staged {
+		err = errors.Join(err, os.Rename(p+".nowy", p))
+	}
+	return true, err
 }

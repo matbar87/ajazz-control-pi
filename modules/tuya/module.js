@@ -275,7 +275,7 @@ function publishNow() {
   }
   for (const id in seen) if (!known[id]) out.push({ id, name: 'Tuya ' + id.slice(-5), kind: 'switch', detail: id, icon: 'key', state: 'offline', link: seen[id].ip, status: 'Czeka na klucz', label: 'Brak klucza' });
   entities.set(out);
-  const n = Object.keys(known).length, k = Object.keys(seen).filter(x => !known[x]).length;
+  const n = Object.keys(known).filter(id => !known[id].sub).length, k = Object.keys(seen).filter(x => !known[x]).length;
   status(n ? `Połączone urządzenia: ${on} z ${n}` + (k ? `, bez klucza: ${k}` : '') : k ? `Znalezione urządzenia bez klucza: ${k}` : 'Dodaj klucze urządzeń', n > 0 && on === n);
 }
 

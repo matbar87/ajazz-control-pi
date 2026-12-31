@@ -148,6 +148,7 @@ func TestHomeAssistant(t *testing.T) {
 		}
 		_, _ = w.Write([]byte(`[{"entity_id":"light.salon","state":"on","attributes":{"friendly_name":"Salon","brightness":128,"supported_color_modes":["brightness"]}},
 			{"entity_id":"cover.brama","state":"closed","attributes":{"friendly_name":"Brama"}},{"entity_id":"sun.sun","state":"up","attributes":{}},
+			{"entity_id":"media_player.wieza","state":"playing","attributes":{"volume_level":0.3,"is_volume_muted":true,"media_duration":100,"media_position":40,"media_position_updated_at":"2026-01-01T10:00:00Z"}},
 			{"entity_id":"scene.film","state":"unknown","attributes":{"friendly_name":"Film"}}]`))
 	}))
 	defer srv.Close()
@@ -182,7 +183,7 @@ func TestHomeAssistant(t *testing.T) {
 	set("zly")
 	r.until("zły token", status("nieprawidłowy"))
 	set("token")
-	r.until("urządzenia", status("urządzenia: 3"))
+	r.until("urządzenia", status("urządzenia: 4"))
 	if x := r.ent("homeassistant:light.salon"); x.State != "on" || x.Levels[0].Value != 50 || x.Kind != "light" {
 		t.Errorf("%+v", x)
 	}
@@ -190,10 +191,17 @@ func TestHomeAssistant(t *testing.T) {
 	r.do("homeassistant:light.salon", "level:brightness", "30")
 	r.do("homeassistant:cover.brama", "open_cover", "")
 	r.do("homeassistant:scene.film", "turn_on", "")
+	r.do("homeassistant:media_player.wieza", "next", "")
+	r.do("homeassistant:media_player.wieza", "mute", "")
+	r.do("homeassistant:media_player.wieza", "level:position", "70")
 	for _, want := range []string{`/api/services/light/turn_off {"entity_id":"light.salon"}`, `/api/services/light/turn_on {"brightness_pct":30,"entity_id":"light.salon"}`,
-		`/api/services/cover/open_cover {"entity_id":"cover.brama"}`, `/api/services/scene/turn_on {"entity_id":"scene.film"}`} {
+		`/api/services/cover/open_cover {"entity_id":"cover.brama"}`, `/api/services/scene/turn_on {"entity_id":"scene.film"}`,
+		`/api/services/media_player/media_next_track {"entity_id":"media_player.wieza"}`, `/api/services/media_player/volume_mute {"entity_id":"media_player.wieza","is_volume_muted":false}`,
+		`/api/services/media_player/media_seek {"entity_id":"media_player.wieza","seek_position":70}`} {
 		if got := <-calls; got != want {
 			t.Errorf("%s, oczekiwano %s", got, want)
 		}
 	}
+	srv.Close()
+	r.until("serwer wyłączony", func() bool { return r.ent("homeassistant:light.salon").State == "offline" })
 }

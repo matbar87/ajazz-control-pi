@@ -30,7 +30,10 @@ function post(mac, v, key, inner, i) {
 const scan = () => { for (const ip of ['255.255.255.255'].concat(manual)) sock.send('{"t":"scan"}', ip, PORT); };
 // Nie każde urządzenie mówi, którego szyfru używa, więc pytamy oboma naraz.
 const bind = mac => { for (const v of [1, 2]) post(mac, v, COMMON[v], { mac, t: 'bind', uid: 0 }, 1); };
-function ask(mac) { const s = saved[mac]; if (s && s.key) post(mac, s.v, s.key, { cols: COLS, mac, t: 'status' }, 0); else bind(mac); }
+function ask(mac) {
+  const s = saved[mac];
+  if (s && s.key) post(mac, s.v, s.key, { cols: COLS, mac, t: 'status' }, 0); else bind(mac);
+}
 
 function onPacket(b, ip, port) {
   let m; try { m = JSON.parse(bytes.text(b)); } catch (e) { return; }
@@ -45,6 +48,8 @@ function onPacket(b, ip, port) {
     if (!/^[0-9a-f]{8,16}$/.test(mac)) return;
     devs[mac] = Object.assign(devs[mac] || { st: {}, seen: 0, hold: {} }, { ip, port });
     const s = saved[mac] = saved[mac] || {};
+    // Odpowiada na szukanie, ale nie na pytania: po resecie Wi-Fi ma nowy klucz.
+    if (s.key && devs[mac].miss > 2) bind(mac);
     if (p.name && s.name !== p.name) { s.name = p.name; store.set('devices', saved); }
     return ask(mac);
   }

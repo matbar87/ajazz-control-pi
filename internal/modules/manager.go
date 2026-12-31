@@ -135,9 +135,8 @@ func (m *Manager) Init(builtin []Package) {
 			m.mod[p.Manifest.ID] = &entry{pkg: p}
 		case Newer(p.Manifest.Version, e.pkg.Manifest.Version):
 			e.pkg = p
-		default:
-			_ = os.Remove(f) // obraz systemu przyniósł nowszą wersję
 		}
+		// Starszy pakiet zostaje na karcie: przyda się, gdy system wróci do poprzedniej wersji.
 	}
 	for id := range m.mod {
 		m.start(id)
@@ -322,7 +321,7 @@ func (m *Manager) Enable(id string, on bool) error {
 	return nil
 }
 
-// Configure zapisuje ustawienia i uruchamia moduł ponownie. Puste hasło zostawia poprzednie.
+// Configure zapisuje ustawienia i uruchamia moduł ponownie. Puste hasło zostawia poprzednie, a nil je usuwa.
 func (m *Manager) Configure(id string, values map[string]any) error {
 	m.op.Lock()
 	defer m.op.Unlock()
@@ -342,6 +341,10 @@ func (m *Manager) Configure(id string, values map[string]any) error {
 		for _, f := range e.pkg.Manifest.Settings {
 			v, ok := values[f.ID]
 			if !ok || f.Type == "password" && v == "" {
+				continue
+			}
+			if v == nil {
+				delete(s, f.ID)
 				continue
 			}
 			if t, isText := v.(string); isText {

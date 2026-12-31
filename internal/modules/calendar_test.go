@@ -55,5 +55,12 @@ func TestCalendarRules(t *testing.T) {
 			}
 		}
 	}
+	// Nazwa strefy w cudzysłowie może zawierać dwukropek; tak zapisuje ją Outlook.
+	from := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC).UnixMilli()
+	got, err := r.Setup(context.Background(), "x", map[string]any{"from": from, "to": from + 30*86400000,
+		"ics": "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:1\nDTSTART;TZID=\"(UTC+01:00) Sarajevo, Skopje, Warsaw, Zagreb\":20270105T090000\nSUMMARY:Narada\nEND:VEVENT\nEND:VCALENDAR\n"})
+	if g, _ := json.Marshal(got); err != nil || string(g) != "[[1799136000000,\"Narada\"]]" {
+		t.Errorf("strefa z dwukropkiem: %s %v", g, err)
+	}
 	t.Logf("przypadki: %d, złe: %d", len(cases), bad)
 }

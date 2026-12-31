@@ -77,7 +77,7 @@ class Screen {
     if (j.type === 'MEDIA_STATUS') {
       const s = (j.status || [])[0];
       if (!s) this.media = null;
-      else this.media = Object.assign({}, this.media && this.media.mediaSessionId === s.mediaSessionId ? this.media : {}, s);
+      else this.media = Object.assign({}, this.media && this.media.mediaSessionId === s.mediaSessionId ? this.media : {}, s, { at: Date.now() });
       if (this.media && this.media.playerState === 'IDLE') this.media = null;
       publish();
     }
@@ -92,7 +92,7 @@ class Screen {
     if (s.volume && !(this.hold > Date.now())) this.volume = s.volume;
     const a = (s.applications || [])[0];
     this.app = a && !a.isIdleScreen ? a : null;
-    if (!this.app) { this.media = null; this.joined = null; }
+    if (!this.app) { this.media = null; this.joined = null; if (!this.showing) this.board = null; } // ktoś zamknął planszę, więc nie wraca sama
     else if (this.joined !== a.transportId && (a.namespaces || []).some(n => n.name === NS + 'media')) {
       this.joined = a.transportId; this.media = null;
       this.send(a.transportId, 'tp.connection', { type: 'CONNECT' });
@@ -131,7 +131,8 @@ class Screen {
   async show(id) {
     const b = boards.list().find(x => x.id === id);
     if (!b) throw new Error('Ta plansza nie jest teraz dostępna');
-    await this.load(boards.url(id, this.ip) + '?t=' + Date.now(), 'image/png', b.name);
+    this.showing = true;
+    try { await this.load(boards.url(id, this.ip) + '?t=' + Date.now(), 'image/png', b.name); } finally { this.showing = false; }
     this.board = id; this.boardAt = Date.now();
   }
 }
@@ -143,6 +144,7 @@ function publishNow() {
   entities.set(list.map(d => {
     const v = Math.round(((d.volume || {}).level || 0) * 100), app = d.app && d.app.displayName;
     const title = d.media && d.media.media && d.media.media.metadata && d.media.media.metadata.title;
+    const m = d.media || {}, len = m.media && m.media.streamType !== 'LIVE' && m.media.duration > 0 ? m.media.duration : 0;
     const paused = d.media && d.media.playerState === 'PAUSED';
     return {
       id: d.id, name: d.name, kind: 'screen', detail: d.model || 'ekran', link: d.online ? 'Lokalnie' : 'Brak połączenia', icon: 'cast',
@@ -151,7 +153,7 @@ function publishNow() {
       actions: [{ id: 'toggle', label: 'Odtwórz lub wstrzymaj' }, { id: 'stop', label: 'Zakończ wyświetlanie' }, { id: 'mute', label: 'Wycisz lub przywróć' },
         { id: 'next', label: 'Następny' }, { id: 'prev', label: 'Poprzedni' }]
         .concat(Object.keys(APPS).map(k => ({ id: 'app:' + k, label: 'Uruchom ' + APPS[k][0] })), extra, links.map((l, i) => ({ id: 'link:' + i, label: 'Pokaż: ' + l[0] }))),
-      levels: [{ id: 'volume', label: 'Głośność', value: v }]
+      levels: [{ id: 'volume', label: 'Głośność', value: v }, { id: 'position', label: 'Przewijanie', unit: 'time', value: m.currentTime || 0, max: len, at: m.playerState === 'PLAYING' ? m.at : 0 }]
     };
   }));
   const on = list.filter(d => d.online).length;
@@ -187,9 +189,10 @@ module.exports = {
     d.board = null;
     await d.load(l[1], TYPES[(ext || '').toLowerCase()] || 'image/jpeg', l[0], ext === 'm3u8');
   },
-  async level(id, _, v) {
+  async level(id, what, v) {
     const d = devs[id];
     if (!d || !d.online) throw new Error('Ekran jest niedostępny');
+    if (what === 'position') return void await d.mediaCmd('SEEK', { currentTime: v });
     d.hold = Date.now() + 1500; d.volume = Object.assign({}, d.volume, { level: v / 100 });
     publish();
     await d.ask('receiver-0', 'receiver', { type: 'SET_VOLUME', volume: { level: v / 100 } });

@@ -26,6 +26,8 @@ async function soap(ip, svc, action, args) {
   }
   return r.body;
 }
+const secs = t => { const m = /^(\d+):(\d\d):(\d\d)/.exec(t || ''); return m ? +m[1] * 3600 + +m[2] * 60 + +m[3] : 0; };
+const hms = v => [v / 3600, v / 60 % 60, v % 60].map(x => String(Math.floor(x)).padStart(2, '0')).join(':');
 const av = (ip, action, args) => soap(ip, 'av', action, Object.assign({ InstanceID: 0 }, args));
 
 async function topology() {
@@ -81,6 +83,9 @@ async function poll() {
         if (!(s.hold > Date.now())) s.volume = +xml.tag(v, 'CurrentVolume');
         s.muted = xml.tag(m, 'CurrentMute') === '1';
         s.playing = ['PLAYING', 'TRANSITIONING'].includes(xml.tag(t, 'CurrentTransportState'));
+        // Radio nie ma długości, więc nie da się go przewijać.
+        s.len = secs(xml.tag(p, 'TrackDuration'));
+        if (!(s.seek > Date.now())) { s.pos = secs(xml.tag(p, 'RelTime')); s.at = Date.now(); }
         s.title = xml.tag(xml.tag(p, 'TrackMetaData'), 'title');
         s.ok = true;
       } catch (e) { s.ok = false; }
@@ -99,7 +104,7 @@ function publish() {
       status: !s.ok ? 'Brak odpowiedzi' : `${what}, ${s.volume}%` + (s.playing && s.title ? `: ${s.title}` : ''),
       actions: [{ id: 'toggle', label: 'Odtwórz lub wstrzymaj' }, { id: 'mute', label: 'Wycisz lub przywróć' }, { id: 'next', label: 'Następny utwór' },
         { id: 'prev', label: 'Poprzedni utwór' }, { id: 'play', label: 'Odtwórz' }, { id: 'pause', label: 'Wstrzymaj' }],
-      levels: [{ id: 'volume', label: 'Głośność', value: s.volume || 0 }]
+      levels: [{ id: 'volume', label: 'Głośność', value: s.volume || 0 }, { id: 'position', label: 'Przewijanie', unit: 'time', value: s.pos || 0, max: s.len || 0, at: s.playing ? s.at : 0 }]
     };
   });
   for (const f of favs) list.push({
@@ -150,8 +155,13 @@ module.exports = {
     else await av(c.ip, what === 'next' ? 'Next' : 'Previous');
     publish(); setTimeout(poll, 700);
   },
-  async level(id, _, v) {
+  async level(id, what, v) {
     const z = room(id), s = live[z.uuid] = live[z.uuid] || {};
+    if (what === 'position') {
+      await av(coordOf(z).ip, 'Seek', { Unit: 'REL_TIME', Target: hms(v) });
+      s.pos = v; s.at = Date.now(); s.seek = s.at + 2000;
+      return publish();
+    }
     s.hold = Date.now() + 2000;
     await soap(z.ip, 'rc', 'SetVolume', { InstanceID: 0, Channel: 'Master', DesiredVolume: Math.round(v) });
     s.volume = Math.round(v); publish();

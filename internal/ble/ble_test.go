@@ -3,6 +3,7 @@ package ble
 import (
 	"encoding/hex"
 	"testing"
+	"time"
 )
 
 func TestParse(t *testing.T) {
@@ -20,4 +21,30 @@ func TestParse(t *testing.T) {
 		c[i] = 0xFF
 		parse(c)
 	}
+}
+
+// Nowy nasłuch zaczyna się dopiero, gdy poprzedni skończy, bo ten na koniec wyłącza odbiornik.
+func TestRestart(t *testing.T) {
+	old := receive
+	defer func() { receive = old }()
+	log := make(chan string, 10)
+	receive = func(stop <-chan struct{}, _ func([]byte)) error {
+		log <- "włącz"
+		<-stop
+		time.Sleep(50 * time.Millisecond)
+		log <- "wyłącz"
+		return nil
+	}
+	s := &Scanner{}
+	stop := s.Listen(func(Advert) {})
+	if x := <-log; x != "włącz" {
+		t.Fatal(x)
+	}
+	stop()
+	stop = s.Listen(func(Advert) {})
+	if a, b := <-log, <-log; a != "wyłącz" || b != "włącz" {
+		t.Errorf("%s, %s", a, b)
+	}
+	stop()
+	<-log
 }

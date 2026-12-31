@@ -25,7 +25,7 @@ import (
 const (
 	cookieName  = "ajazz"
 	sessionTime = 90 * 24 * time.Hour
-	codeTime    = 10 * time.Minute
+	codeTime    = 5 * time.Minute
 	iterations  = 60000
 )
 
@@ -102,31 +102,38 @@ type code struct {
 	value string
 	end   time.Time
 	timer *time.Timer
+	quiet time.Duration // przerwa po odrzuceniu kodu przy panelu; rośnie dwukrotnie
+	wait  time.Time
 }
 
-func (s *Server) showCode() {
+// showCode pokazuje kod. Prosić o niego może każdy w sieci, dlatego naciśnięcie dowolnego
+// klawisza go zdejmuje, a ponowna prośba nie przedłuża wyświetlania.
+func (s *Server) showCode() error {
 	c := &s.code
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if d := time.Until(c.wait); d > 0 {
+		return fmt.Errorf("ktoś zamknął kod przyciskiem na panelu, spróbuj za %d s", int(d.Seconds())+1)
+	}
 	if c.value == "" || time.Now().After(c.end) {
 		b := make([]byte, 6)
 		_, _ = rand.Read(b)
 		for i := range b {
 			b[i] = '0' + b[i]%10
 		}
-		c.value = string(b)
+		c.value, c.end = string(b), time.Now().Add(codeTime)
+		if c.timer != nil {
+			c.timer.Stop()
+		}
+		c.timer = time.AfterFunc(codeTime, s.hideCode)
 	}
-	c.end = time.Now().Add(codeTime)
-	if c.timer != nil {
-		c.timer.Stop()
-	}
-	c.timer = time.AfterFunc(codeTime, s.hideCode)
 	var l core.Looks
 	for i := range l {
 		l[i] = render.Look{State: "nav", Big: string(c.value[i])}
 	}
 	s.Takeover("kod", &l)
 	s.Console("Kod dostępu do konfiguracji: " + c.value)
+	return nil
 }
 
 func (s *Server) hideCode() {
@@ -134,6 +141,21 @@ func (s *Server) hideCode() {
 	s.code.value = ""
 	s.code.mu.Unlock()
 	s.Takeover("kod", nil)
+}
+
+// Dismiss zdejmuje kod po naciśnięciu czegoś na panelu.
+func (s *Server) Dismiss() {
+	c := &s.code
+	c.mu.Lock()
+	shown := c.value != ""
+	if shown {
+		c.quiet = min(max(2*c.quiet, 15*time.Second), time.Hour)
+		c.wait = time.Now().Add(c.quiet)
+	}
+	c.mu.Unlock()
+	if shown {
+		s.hideCode()
+	}
 }
 
 func (s *Server) checkCode(v string) bool {

@@ -110,6 +110,7 @@ const renew = () => renewing = renewing || (async () => {
 async function loadDevices() {
   const found = {};
   let error = null, answered = false;
+  const silent = {}; // regiony, które nie odpowiedziały; ich urządzenia zostają z poprzedniego razu
   await Promise.all(REGIONS.map(async region => {
     const add = d => { if (d && d.did && !/^(lumi|group)\./.test(d.did)) found[d.did] = Object.assign(found[d.did] || {}, { did: String(d.did), name: d.name, model: d.model, region, token: d.token, ip: d.localip, mac: String(d.mac || '').toLowerCase().replace(/:/g, ''), online: d.isOnline !== false, urn: d.spec_type }); };
     try {
@@ -117,9 +118,10 @@ async function loadDevices() {
       answered = true;
       const homes = await cloud(region, 'v2/homeroom/gethome', { fg: true, fetch_share: true, fetch_share_dev: true, limit: 300, app_ver: 7 });
       for (const h of homes.homelist || []) ((await cloud(region, 'v2/home/home_device_list', { home_owner: h.uid || +auth.userId, home_id: +h.id, limit: 200, get_split_device: true, support_smart_home: true })).device_info || []).forEach(add);
-    } catch (e) { error = e; if (region === 'de' || region === 'cn') log(region + ':', e.message); }
+    } catch (e) { error = e; silent[region] = true; if (region === 'de' || region === 'cn') log(region + ':', e.message); }
   }));
   if (!answered) throw error || new Error('Chmura Xiaomi nie odpowiada');
+  for (const d of devices) if (silent[d.region] && !found[d.did]) found[d.did] = d;
   const out = Object.values(found);
   for (const d of out) {
     const old = devices.find(x => x.did === d.did) || {};
@@ -195,6 +197,7 @@ async function poll(which) {
     try { if (!take(d, await lan(d, 'get_properties', reads(d)), 'lan')) rest.push(d); } catch (e) { rest.push(d); }
   }));
   if (!auth) return publish();
+  if (!rest.length && devices.some(which)) failed = '';
   for (const region of new Set(rest.map(d => d.region))) {
     const some = rest.filter(d => d.region === region), all = some.flatMap(reads);
     try {
@@ -267,6 +270,7 @@ const vacState = d => { const w = word(d, 'status'); return w ? VACUUM.find(x =>
 const shown = v => String(Math.round(v * 10) / 10).replace('.', ',').replace('-', '−');
 const alive = (d, s) => s.seen > now() - (d.map.prop.temperature && !isVac(d) ? 5400000 : 300000);
 
+const pct = (m, v) => { const [lo, hi] = m.list.brightnessRange || [1, 100]; return Math.round(Math.max(0, (v || 0) - lo) * 100 / (hi - lo)); };
 function publish() {
   const out = [], TG = [{ id: 'toggle', label: 'Przełącz' }, { id: 'on', label: 'Włącz' }, { id: 'off', label: 'Wyłącz' }];
   let ok = 0;
@@ -287,7 +291,7 @@ function publish() {
       const cam = /\.camera\./.test(d.model), on = !!v.on;
       add(d.did, { kind: cam ? 'camera' : m.prop.brightness ? 'light' : 'switch', detail: cam ? 'kamera' : m.prop.brightness ? 'lampa' : 'urządzenie', icon: cam ? 'camera' : m.prop.brightness ? 'lamp' : 'power', state: on ? 'on' : 'off', status: cam ? on ? 'Nagrywa i czuwa' : 'Uśpiona' : on ? 'Włączone' : 'Wyłączone',
         actions: (cam ? [{ id: 'toggle', label: 'Obudź lub uśpij' }, { id: 'on', label: 'Obudź' }, { id: 'off', label: 'Uśpij' }] : TG).concat(m.prop.motion ? [{ id: 'motion', label: 'Wykrywanie ruchu' }] : [], m.prop.led ? [{ id: 'led', label: 'Dioda' }] : []),
-        levels: m.prop.brightness ? [{ id: 'brightness', label: 'Jasność', value: v.brightness || 0 }] : [] });
+        levels: m.prop.brightness ? [{ id: 'brightness', label: 'Jasność', value: pct(m, v.brightness) }] : [] });
     }
     if (m.prop.temperature) add(d.did + '.t', { name: d.name + ': temperatura', label: d.name, kind: 'value', icon: 'thermometer', detail: 'odczyt', state: 'info', big: v.temperature === undefined ? '' : shown(v.temperature) + '°', status: v.temperature === undefined ? 'Czeka na odczyt' : [shown(v.temperature) + '°C', bat].filter(Boolean).join(', ') });
     if (m.prop.humidity) add(d.did + '.h', { name: d.name + ': wilgotność', label: d.name, kind: 'value', icon: 'drop', detail: 'odczyt', state: 'info', big: v.humidity === undefined ? '' : Math.round(v.humidity) + '%', status: v.humidity === undefined ? 'Czeka na odczyt' : [shown(v.humidity) + '% wilgotności', bat].filter(Boolean).join(', ') });
@@ -298,9 +302,10 @@ function publish() {
   status(failed || (devices.length ? `Połączone urządzenia: ${ok} z ${devices.length}` : 'Na koncie nie ma urządzeń, które potrafię obsłużyć'), !failed && ok > 0);
 }
 
+let again = false; // lista się nie pobrała, np. tuż po starcie, gdy nie ma jeszcze sieci
 async function refresh() {
   if (!auth) return publish();
-  try { await loadDevices(); failed = ''; } catch (e) { failed = String(e.message || e); }
+  try { await loadDevices(); failed = ''; again = false; } catch (e) { failed = String(e.message || e); again = true; }
   await poll(() => true);
 }
 async function awaitLogin(j, mine) {
@@ -322,6 +327,7 @@ module.exports = {
     let n = 0;
     setInterval(() => { n++; poll(d => isVac(d) && vacState(d)[2] === 'on' || n % 3 === 0 && (!d.map.prop.temperature || isVac(d)) || n % 12 === 0); }, 10000);
     setInterval(refresh, 6 * 3600000);
+    setInterval(() => { if (again) refresh(); }, 60000);
   },
   async action(eid, what) {
     const d = devices.find(x => x.did === eid);

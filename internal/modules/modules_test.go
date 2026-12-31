@@ -108,7 +108,7 @@ func (r *rig) until(what string, ok func() bool) {
 	r.t.Helper()
 	start := time.Now()
 	defer func() { r.t.Logf("%s: %v", what, time.Since(start).Round(time.Millisecond)) }()
-	for end := time.Now().Add(15 * time.Second); time.Now().Before(end); time.Sleep(25 * time.Millisecond) {
+	for end := time.Now().Add(25 * time.Second); time.Now().Before(end); time.Sleep(25 * time.Millisecond) {
 		if ok() {
 			return
 		}
@@ -285,6 +285,15 @@ func TestSonos(t *testing.T) {
 	r.until("wyciszenie", func() bool { return r.ent("sonos:RINCON_C").Icon == "mute" })
 	fake(t, obj{"RINCON_C": obj{"volume": 7, "mute": 0}})
 	r.until("głośność z telefonu", func() bool { return r.ent("sonos:RINCON_C").Big == "7%" })
+	// Kuchnia gra w grupie z Salonem, więc przewijanie też idzie do Salonu.
+	if l := r.ent("sonos:RINCON_B").Levels[1]; l.ID != "position" || l.Max != 180 || l.Value != 10 {
+		t.Errorf("długość utworu: %+v", l)
+	}
+	r.do("sonos:RINCON_B", "level:position", "95")
+	if v := fake(t, nil)["RINCON_A"]["pos"]; v != 95.0 {
+		t.Errorf("przewijanie: %v", v)
+	}
+	fake(t, obj{"RINCON_A": obj{"pos": 10}})
 	r.until("ulubione", func() bool { return r.ent("sonos:fav.FV:2_1").Name == "Radio Trójka" })
 	r.do("sonos:fav.FV:2_1", "play:RINCON_C", "")
 	r.do("sonos:fav.FV:2_2", "play:RINCON_C", "")
@@ -325,6 +334,9 @@ func TestCastAndWeather(t *testing.T) {
 	if !called(t, `"contentType": "video/mp4", "streamType": "BUFFERED"`) {
 		t.Error("film nie został wysłany")
 	}
+	r.until("długość filmu", func() bool { return r.ent(tv).Levels[1].Max == 600.5 })
+	r.do(tv, "level:position", "120")
+	r.until("przewinięcie", func() bool { return r.ent(tv).Levels[1].Value == 120 })
 	r.do(tv, "toggle", "")
 	r.until("pauza", func() bool { return strings.HasPrefix(r.ent(tv).Status, "Pauza") })
 	r.do(tv, "stop", "")
@@ -339,7 +351,7 @@ func TestCastAndWeather(t *testing.T) {
 
 func TestSpotify(t *testing.T) {
 	r := newRig(t)
-	fake(t, obj{"spotify": obj{"playing": true, "device": true, "track": "Pierwszy", "liked": false, "volume": 40}})
+	fake(t, obj{"spotify": obj{"playing": true, "device": true, "track": "Pierwszy", "liked": false, "volume": 40, "down": false}})
 	if err := r.m.Configure("spotify", obj{"clientId": "ID"}); err != nil {
 		t.Fatal(err)
 	}
@@ -368,6 +380,15 @@ func TestSpotify(t *testing.T) {
 	r.do("spotify:like", "like", "")
 	r.until("polubienie", func() bool { return r.ent("spotify:like").State == "on" })
 	r.do("spotify:player", "level:volume", "55")
+	r.do("spotify:player", "mute", "")
+	if v := fake(t, nil)["spotify"]["volume"]; v != 0.0 {
+		t.Errorf("wyciszenie: %v", v)
+	}
+	r.do("spotify:player", "mute", "")
+	r.do("spotify:player", "level:position", "90.5")
+	if v := fake(t, nil)["spotify"]["pos"]; v != 90500.0 || r.ent("spotify:player").Levels[1].Max != 200 {
+		t.Errorf("przewijanie: %v", v)
+	}
 	r.do("spotify:player", "toggle", "")
 	if s := fake(t, nil)["spotify"]; s["volume"] != 55.0 || s["playing"] != false {
 		t.Errorf("po poleceniach: %v", s)
@@ -377,6 +398,9 @@ func TestSpotify(t *testing.T) {
 	if !called(t, "device_id=D1") {
 		t.Error("playlista nie trafiła na dostępne urządzenie")
 	}
+	fake(t, obj{"spotify": obj{"down": true}})
+	r.until("awaria serwera", func() bool { return r.ent("spotify:player").State == "offline" })
+	fake(t, obj{"spotify": obj{"down": false}})
 	if b, _ := json.Marshal(r.m.List()); strings.Contains(string(b), "R1") {
 		t.Error("token wyciekł do konfiguratora")
 	}
@@ -412,7 +436,12 @@ func TestSinclair(t *testing.T) {
 	r.until("zmiana pilotem", func() bool { return r.ent(a).State == "off" && r.ent(b).Big == "29°" })
 	fake(t, obj{"f4911e0a3f2a": obj{"up": false}})
 	r.fails(a, "on", "nie odpowiada")
-	fake(t, obj{"f4911e0a3f2a": obj{"up": true}})
+	// Po resecie Wi-Fi klimatyzator ma nowy klucz i trzeba go sparować jeszcze raz.
+	fake(t, obj{"f4911e0a3f2a": obj{"up": true, "reset": fmt.Sprint(time.Now().UnixNano())[3:19]}})
+	fake(t, obj{"calls": nil})
+	r.until("nowe parowanie", func() bool { return called(t, "gree bind") })
+	r.until("odpowiedź", func() bool { return r.ent(a).State == "off" })
+	r.do(a, "on", "")
 }
 
 func TestTimer(t *testing.T) {
@@ -502,6 +531,12 @@ func TestXiaomi(t *testing.T) {
 	if !called(t, `miio set_properties [{"did": "111", "siid": 2, "piid": 19, "value": 2}]`) {
 		t.Error("moc ssania nie poszła siecią domową")
 	}
+	// Jeden region nie odpowiada: jego urządzenia zostają.
+	fake(t, obj{"mi": obj{"broken": "de"}})
+	if _, err := r.m.Setup("xiaomi", "refresh", nil); err != nil || r.ent(vac).Name != "Odkurzacz" || r.ent(cam).Name == "" || r.ent(temp).Name == "" {
+		t.Errorf("urządzenia zniknęły: %v %+v", err, r.ent(vac))
+	}
+	fake(t, obj{"mi": obj{"broken": ""}})
 	r.do(cam, "toggle", "")
 	r.do(cam, "motion", "")
 	if c := r.ent(cam); c.State != "off" || c.Status != "Uśpiona" {

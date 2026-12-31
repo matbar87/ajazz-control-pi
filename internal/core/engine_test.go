@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -266,4 +267,107 @@ func TestDraw(t *testing.T) {
 	}
 	u.Close()
 	until(t, "odłączenie", func() bool { return e.View().Panel == "" })
+}
+
+// Pokrętło może przewijać utwór, a obrót w lewo i w prawo może wykonywać dwa różne polecenia.
+func TestKnobMusic(t *testing.T) {
+	e, m, _ := setup(t, true)
+	act := func(d string) *config.Action { return &config.Action{Entity: "m:radio", Do: d} }
+	if err := e.Cfg.Update(func(c *config.Config) error {
+		c.Pages[0].Knobs = [3]*config.Control{
+			{Turn: &config.Turn{Level: "@do", Left: act("prev"), Right: act("next")}, Press: act("toggle"), Hold: act("mute")},
+			{Turn: &config.Turn{Entity: "m:radio", Level: "position"}, Press: act("zle")},
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	e.Reload()
+	track := func(length float64, at time.Time) {
+		e.SetEntities("m", []Entity{{ID: "radio", Name: "Radio", State: "on", Icon: "speaker", Actions: []Choice{{"next", "Następny utwór"}},
+			Levels: []Level{{ID: "position", Label: "Przewijanie", Unit: Time, Value: 50, Max: length, At: at.UnixMilli()}}}})
+	}
+	track(200, time.Now().Add(-10*time.Second))
+	turn := func(i, d int) { e.Input(panel.Event{Kind: panel.Turn, Index: i, Delta: d}) }
+
+	for range 4 { // jeden ruch dłonią to kilka ząbków, ale jeden utwór
+		turn(0, 1)
+	}
+	expect(t, m, "radio next")
+	if l := e.View().Looks; l[0].Label != "Radio" || l[1].Icon != "skip" {
+		t.Errorf("podgląd: %+v", l)
+	}
+	time.Sleep(stepTime)
+	turn(0, -1)
+	expect(t, m, "radio prev")
+	e.press(panel.Knob, 0, 0)
+	expect(t, m, "radio toggle")
+	e.press(panel.Knob, 0, holdTime+50*time.Millisecond)
+	expect(t, m, "radio mute")
+
+	// Od odczytu minęło 10 s, a utwór gra dalej. Trzy ząbki po 10 s to jedno przewinięcie.
+	track(200, time.Now().Add(-9700*time.Millisecond))
+	for range 3 {
+		turn(1, 1)
+		time.Sleep(20 * time.Millisecond)
+	}
+	if l := e.View().Looks; l[1].Big != "1:30" {
+		t.Errorf("czas: %+v", l[1])
+	}
+	var got []string
+	until(t, "przewinięcie", func() bool { got = append(got, m.take()...); return len(got) > 0 })
+	time.Sleep(400 * time.Millisecond)
+	if got = append(got, m.take()...); len(got) != 1 || !strings.HasPrefix(got[0], "radio position=90") {
+		t.Errorf("przewijanie: %q", got)
+	}
+
+	// Radio nie ma długości, więc obrót nic nie robi. Samo upływanie czasu nie budzi przeglądarki.
+	v := e.View().Version
+	track(200, time.Now())
+	if e.View().Version != v {
+		t.Error("upływ czasu uznany za zmianę stanu")
+	}
+	track(0, time.Now())
+	time.Sleep(3100 * time.Millisecond)
+	turn(1, 1)
+	time.Sleep(700 * time.Millisecond)
+	if c := m.take(); len(c) != 0 {
+		t.Errorf("przewijanie radia: %q", c)
+	}
+	e.press(panel.Knob, 1, 0)
+	until(t, "błąd pokrętła", func() bool { return e.View().Looks[0].Label == "Błąd" })
+}
+
+// Zmiana strony ani komunikat na panelu nie mogą zamienić krótkiego naciśnięcia w przytrzymanie.
+func TestHoldInterrupted(t *testing.T) {
+	e, m, _ := setup(t, true)
+	key := panel.Event{Kind: panel.Key, Index: 0, Down: true}
+	up := panel.Event{Kind: panel.Key, Index: 0}
+	e.Input(key)
+	e.press(panel.Round, 2, 0)
+	until(t, "druga strona", func() bool { return e.View().Page == "dwa" })
+	e.Input(up)
+	time.Sleep(holdTime + 50*time.Millisecond)
+	expect(t, m, "lampa toggle")
+
+	e.press(panel.Round, 1, 0)
+	until(t, "pierwsza strona", func() bool { return e.View().Page == "dom" })
+	gone := make(chan bool, 5)
+	e.Dismiss = func() { gone <- true }
+	e.Input(key)
+	e.Takeover(&Looks{{Big: "1"}})
+	e.Input(up)
+	time.Sleep(holdTime + 50*time.Millisecond)
+	if c := m.take(); len(c) != 0 || len(gone) != 0 {
+		t.Errorf("pod komunikatem: %q", c)
+	}
+	e.press(panel.Knob, 0, 0)
+	<-gone
+	e.Takeover(nil)
+
+	// Błąd polecenia z poprzedniej strony nie może trafić na inny klawisz.
+	e.runFor(config.Action{Entity: "m:lampa", Do: "zle"}, "dwa", 0)
+	if l := e.View().Looks[0]; l.Label == "Błąd" {
+		t.Error("błąd na klawiszu z innej strony")
+	}
 }

@@ -22,6 +22,7 @@ const (
 	holdTime    = 600 * time.Millisecond
 	overlayTime = 1500 * time.Millisecond
 	callTimeout = 10 * time.Second
+	stepTime    = 350 * time.Millisecond // tyle ząbków naraz to jedna zmiana utworu
 )
 
 // Looks to obraz wszystkich sześciu klawiszy.
@@ -29,7 +30,8 @@ type Looks [config.Keys]render.Look
 
 // Engine trzyma bieżący stan i decyduje, co widać na panelu.
 type Engine struct {
-	Cfg *config.Store
+	Cfg     *config.Store
+	Dismiss func() // naciśnięcie czegokolwiek, gdy panel jest zajęty komunikatem
 
 	mu        sync.Mutex
 	layout    config.Layout
@@ -49,7 +51,8 @@ type Engine struct {
 	asleep    bool
 	lastInput time.Time
 	swallow   map[string]bool // naciśnięcia, które tylko obudziły panel
-	holds     map[string]*time.Timer
+	holds     map[string]*hold
+	stepped   [config.Knobs]time.Time
 	dev       *panel.Panel
 	shown     *Looks // co jest teraz na panelu; nil = trzeba wysłać wszystko
 	version   int
@@ -57,6 +60,12 @@ type Engine struct {
 	bright    *time.Timer // jasność czeka na zapis
 
 	dirty chan struct{}
+}
+
+// hold to wciśnięty klawisz, który ma też działanie po przytrzymaniu.
+type hold struct {
+	timer *time.Timer
+	tap   func()
 }
 
 type levelJob struct {
@@ -68,7 +77,7 @@ type levelJob struct {
 func New(cfg *config.Store) *Engine {
 	e := &Engine{
 		Cfg: cfg, entities: map[string]Entity{}, providers: map[string]Provider{},
-		jobs: map[string]*levelJob{}, swallow: map[string]bool{}, holds: map[string]*time.Timer{},
+		jobs: map[string]*levelJob{}, swallow: map[string]bool{}, holds: map[string]*hold{},
 		subs: map[chan struct{}]bool{}, dirty: make(chan struct{}, 1), lastInput: time.Now(),
 	}
 	e.Reload()
@@ -199,7 +208,7 @@ func (e *Engine) replace(module string, list []Entity) {
 	changed := len(old) != len(list)
 	for _, x := range list {
 		x.ID = module + ":" + x.ID
-		changed = changed || !equal(old[x.ID], x)
+		changed = changed || !same(old[x.ID], x)
 		e.entities[x.ID] = x
 	}
 	if changed {
@@ -207,10 +216,16 @@ func (e *Engine) replace(module string, list []Entity) {
 	}
 }
 
-func equal(a, b Entity) bool {
+// same pomija miejsce w utworze, które zmienia się cały czas i nie jest nigdzie pokazane.
+func same(a, b Entity) bool {
 	return a.ID == b.ID && a.Name == b.Name && a.Kind == b.Kind && a.Detail == b.Detail && a.Link == b.Link &&
 		a.State == b.State && a.Status == b.Status && a.Icon == b.Icon && a.Big == b.Big && a.Label == b.Label &&
-		slices.Equal(a.Actions, b.Actions) && slices.Equal(a.Levels, b.Levels)
+		slices.Equal(a.Actions, b.Actions) && slices.EqualFunc(a.Levels, b.Levels, func(x, y Level) bool {
+		if x.Unit == Time && y.Unit == Time {
+			x.Value, x.At = y.Value, y.At
+		}
+		return x == y
+	})
 }
 
 // entity zwraca urządzenie z nazwą nadaną przez użytkownika.
@@ -526,6 +541,10 @@ func (e *Engine) Attach(p *panel.Panel) {
 	p.Close()
 	e.mu.Lock()
 	e.dev = nil
+	for id, h := range e.holds { // puszczenie już nie nadejdzie
+		h.timer.Stop()
+		delete(e.holds, id)
+	}
 	e.touch()
 	e.mu.Unlock()
 }
@@ -540,8 +559,25 @@ func (e *Engine) Input(ev panel.Event) {
 	down := ev.Kind == panel.Turn || ev.Down
 	e.mu.Lock()
 	e.lastInput = time.Now()
+	var held *hold
+	if ev.Kind != panel.Turn {
+		if held = e.holds[id]; held != nil {
+			held.timer.Stop()
+			delete(e.holds, id)
+		}
+	}
 	if e.takeover != nil {
+		dismiss := e.Dismiss
+		if down && ev.Kind != panel.Turn {
+			e.swallow[id] = true
+		} else {
+			dismiss = nil
+			delete(e.swallow, id)
+		}
 		e.mu.Unlock()
+		if dismiss != nil {
+			go dismiss()
+		}
 		return
 	}
 	if !down && e.swallow[id] {
@@ -568,8 +604,15 @@ func (e *Engine) Input(ev panel.Event) {
 		}
 		e.mu.Lock()
 	}
-	hold := e.dev != nil && e.dev.Rev.SendsRelease
-	if !hold {
+	if !down {
+		if held != nil {
+			held.tap() // także wtedy, gdy w międzyczasie zmieniła się strona
+		}
+		e.mu.Unlock()
+		return
+	}
+	release := e.dev != nil && e.dev.Rev.SendsRelease
+	if !release {
 		clear(e.swallow) // puszczenie i tak nie nadejdzie
 	}
 	pg := &e.layout.Pages[e.page]
@@ -589,7 +632,7 @@ func (e *Engine) Input(ev panel.Event) {
 			press, long = c.Press, c.Hold
 			if ev.Kind == panel.Turn {
 				if c.Turn != nil {
-					e.turn(*c.Turn, ev.Delta)
+					e.turn(ev.Index, *c.Turn, ev.Delta)
 				}
 				e.mu.Unlock()
 				return
@@ -599,32 +642,28 @@ func (e *Engine) Input(ev panel.Event) {
 			return
 		}
 	}
+	page := pg.ID
 	run := func(a *config.Action) {
 		if a != nil {
-			go e.runFor(*a, key)
+			go e.runFor(*a, page, key)
 		}
 	}
-	switch {
-	case !hold || long == nil:
-		if down {
-			run(press)
-		}
-	case down:
-		e.holds[id] = time.AfterFunc(holdTime, func() {
+	if !release || long == nil {
+		run(press)
+	} else {
+		h := &hold{tap: func() { run(press) }}
+		h.timer = time.AfterFunc(holdTime, func() {
 			e.mu.Lock()
-			_, waiting := e.holds[id]
+			defer e.mu.Unlock()
+			if e.holds[id] != h {
+				return
+			}
 			delete(e.holds, id)
-			e.mu.Unlock()
-			if waiting {
+			if e.takeover == nil {
 				run(long)
 			}
 		})
-	default:
-		if t := e.holds[id]; t != nil {
-			t.Stop()
-			delete(e.holds, id)
-			run(press)
-		}
+		e.holds[id] = h
 	}
 	e.mu.Unlock()
 }
@@ -636,16 +675,32 @@ func pick(page, global *config.Control) *config.Control {
 	return global
 }
 
-func (e *Engine) runFor(a config.Action, key int) {
-	if err := e.Do(a); err != nil {
-		log.Printf("%s %s: %v", a.Entity, a.Do, err)
-		if key >= 0 {
-			e.mu.Lock()
-			e.failed[key] = time.Now().Add(overlayTime)
-			e.touch()
-			e.mu.Unlock()
-		}
+// runFor wykonuje polecenie z panelu i pokazuje, że się nie udało: na naciśniętym klawiszu,
+// jeśli nadal go widać, a po użyciu przycisku lub pokrętła (key < 0) na górnych klawiszach.
+func (e *Engine) runFor(a config.Action, page string, key int) {
+	err := e.Do(a)
+	if err == nil {
+		return
 	}
+	log.Printf("%s %s: %v", a.Entity, a.Do, err)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	switch {
+	case key < 0:
+		x, _ := e.entity(a.Entity)
+		e.show(Looks{{State: "offline", Icon: "alert", Label: "Błąd"}, {State: "info", Icon: x.Icon, Label: x.Name}})
+	case e.layout.Pages[e.page].ID == page:
+		e.failed[key] = time.Now().Add(overlayTime)
+	}
+	e.touch()
+}
+
+// show na chwilę zasłania klawisze; wymaga trzymania mu.
+func (e *Engine) show(o Looks) {
+	for i := range o {
+		o[i].Theme, o[i].State = e.pcfg.Theme, cmp.Or(o[i].State, "empty")
+	}
+	e.overlay, e.overEnd = &o, time.Now().Add(overlayTime)
 }
 
 func (e *Engine) goTo(i int) {
@@ -756,10 +811,47 @@ func (e *Engine) all(steps []config.Action, depth int) error {
 	return errors.Join(errs...)
 }
 
-// turn zmienia poziom o krok pokrętła; wymaga trzymania mu.
-func (e *Engine) turn(t config.Turn, delta int) {
-	if t.Level == "@page" {
+// step wykonuje polecenie przypisane do kierunku obrotu; wymaga trzymania mu.
+func (e *Engine) step(knob int, t config.Turn, delta int) {
+	a := t.Right
+	if delta < 0 {
+		a = t.Left
+	}
+	now := time.Now()
+	if a == nil || now.Sub(e.stepped[knob]) < stepTime {
+		return
+	}
+	e.stepped[knob] = now
+	x, _ := e.entity(a.Entity)
+	if !t.Quiet && !strings.HasPrefix(a.Entity, "core:") {
+		icon, label := x.Icon, ""
+		for _, c := range x.Actions {
+			if c.ID == a.Do {
+				label = c.Label
+			}
+		}
+		switch a.Do {
+		case "next":
+			icon, label = "skip", "Następny"
+		case "prev":
+			icon, label = "back", "Poprzedni"
+		}
+		e.show(Looks{{State: "info", Icon: x.Icon, Label: x.Name}, {State: "info", Icon: icon, Label: label}})
+		e.touch()
+	}
+	go e.runFor(*a, "", -1)
+}
+
+func clock(v float64) string { return fmt.Sprintf("%d:%02d", int(v)/60, int(v)%60) }
+
+// turn obsługuje obrót pokrętła; wymaga trzymania mu.
+func (e *Engine) turn(knob int, t config.Turn, delta int) {
+	switch t.Level {
+	case "@page":
 		e.goTo(e.page + delta)
+		return
+	case "@do":
+		e.step(knob, t, delta)
 		return
 	}
 	x, ok := e.entity(t.Entity)
@@ -770,20 +862,34 @@ func (e *Engine) turn(t config.Turn, delta int) {
 	if l == nil {
 		return
 	}
-	step := t.Step
-	if step <= 0 {
-		step = 2
+	lo, hi, unit := l.bounds()
+	if hi <= lo {
+		return // nic nie gra albo to radio, więc nie ma czego przewijać
 	}
 	key := t.Entity + "/" + t.Level
 	v := l.Value
+	if l.At > 0 {
+		v += max(time.Since(time.UnixMilli(l.At)).Seconds(), 0)
+	}
 	if j := e.jobs[key]; j != nil && time.Now().Before(j.expires) {
 		v = j.target
 	}
-	lo, hi, unit := l.bounds()
-	step = max(math.Round(step*(hi-lo)/100), 1) // krok jest procentem zakresu
+	step := t.Step
+	switch {
+	case unit == Time && step <= 0:
+		step = 10
+	case unit != Time:
+		if step <= 0 {
+			step = 2
+		}
+		step = max(math.Round(step*(hi-lo)/100), 1) // krok jest procentem zakresu
+	}
 	v = math.Round(min(max(v+float64(delta)*step, lo), hi))
 	if !t.Quiet {
 		pct := strconv.Itoa(int(v)) + unit
+		if unit == Time {
+			pct = clock(v)
+		}
 		icon := x.Icon
 		o := Looks{
 			{State: "info", Icon: icon, Label: x.Name}, {State: "info", Big: pct, Label: strings.ToLower(l.Label)}, {State: "empty"}}
@@ -793,17 +899,18 @@ func (e *Engine) turn(t config.Turn, delta int) {
 		for i := range 3 {
 			o[3+i] = render.Look{State: "empty", Bar: &render.Bar{Fill: min(max((v-lo)/(hi-lo)*3-float64(i), 0), 1)}}
 		}
-		for i := range o {
-			o[i].Theme = e.pcfg.Theme
-		}
-		e.overlay, e.overEnd = &o, time.Now().Add(overlayTime)
+		e.show(o)
 	}
-	e.queueLevel(key, t.Entity, t.Level, v)
+	settle := time.Duration(0)
+	if unit == Time {
+		settle = 300 * time.Millisecond // każde przewinięcie przerywa dźwięk, więc czekamy na koniec kręcenia
+	}
+	e.queueLevel(key, t.Entity, t.Level, v, settle)
 	e.touch()
 }
 
 // queueLevel zapamiętuje cel; wysyła go od razu albo po zakończeniu poprzedniego polecenia.
-func (e *Engine) queueLevel(key, entity, level string, v float64) {
+func (e *Engine) queueLevel(key, entity, level string, v float64, settle time.Duration) {
 	j := e.jobs[key]
 	if j == nil {
 		j = &levelJob{}
@@ -816,6 +923,15 @@ func (e *Engine) queueLevel(key, entity, level string, v float64) {
 	j.pending = true
 	go func() {
 		for {
+			for last := math.NaN(); settle > 0; time.Sleep(settle) {
+				e.mu.Lock()
+				now := j.target
+				e.mu.Unlock()
+				if now == last {
+					break
+				}
+				last = now
+			}
 			e.mu.Lock()
 			sent := j.target
 			e.mu.Unlock()
@@ -890,6 +1006,16 @@ func (e *Engine) saveBrightness(v int) {
 		e.mu.Unlock()
 	})
 	e.bright = t
+}
+
+// ForgetBrightness odwołuje zapis jasności z pokrętła, bo właśnie ustawiła ją przeglądarka.
+func (e *Engine) ForgetBrightness() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.bright != nil {
+		e.bright.Stop()
+		e.bright = nil
+	}
 }
 
 // Zone zwraca strefę czasową użytkownika.

@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"syscall"
@@ -57,6 +58,7 @@ type Manager struct {
 	mu     sync.Mutex
 	st     Status
 	cable  string // adres na karcie przewodowej
+	bad    string // dlaczego nie udało się wejść do sieci podanej ostatnio przez użytkownika
 	submit chan Creds
 }
 
@@ -72,15 +74,30 @@ func (m *Manager) Status() Status { m.mu.Lock(); defer m.mu.Unlock(); return m.s
 
 func (m *Manager) set(f func(*Status)) {
 	m.mu.Lock()
+	old := m.st
 	f(&m.st)
+	if m.bad != "" {
+		m.st.Error = m.bad // ważniejsze niż kłopoty ze starą siecią
+	}
 	s := m.st
 	m.mu.Unlock()
-	if m.OnChange != nil {
+	if m.OnChange != nil && !reflect.DeepEqual(old, s) {
 		m.OnChange(s)
 	}
 }
 
 func (m *Manager) wiredIP() string { m.mu.Lock(); defer m.mu.Unlock(); return m.cable }
+
+// noWifi ustawia stan bez Wi-Fi: gdy jest kabel, panel i tak działa w sieci.
+func (m *Manager) noWifi(ssid, why string) {
+	ip := m.wiredIP()
+	m.set(func(s *Status) {
+		*s = Status{Mode: "connecting", SSID: ssid, Error: why, Networks: s.Networks}
+		if ip != "" {
+			s.Mode, s.IP = "online", ip
+		}
+	})
+}
 
 func (m *Manager) path() string { return filepath.Join(m.Dir, "wifi.json") }
 
@@ -126,6 +143,9 @@ func (m *Manager) Submit(c Creds) error {
 	}
 	select {
 	case m.submit <- c:
+		m.mu.Lock()
+		m.bad = ""
+		m.mu.Unlock()
 		return nil
 	default:
 		return errors.New("poprzednia próba połączenia jeszcze trwa")
@@ -159,9 +179,9 @@ func (m *Manager) Run(ctx context.Context) {
 	iface := ""
 	for i := 0; iface == "" && ctx.Err() == nil; i++ {
 		if iface = wifiIface(); iface == "" {
-			if ip := m.wiredIP(); ip != "" && m.Status().IP != ip {
-				m.set(func(s *Status) { *s = Status{Mode: "online", IP: ip} })
-			} else if ip == "" && i >= 15 && m.Status().Mode != "off" {
+			if m.wiredIP() != "" {
+				m.noWifi("", "")
+			} else if i >= 15 {
 				m.set(func(s *Status) { *s = Status{Mode: "off", Error: "Nie znalazłem karty Wi-Fi"} })
 			}
 			wait(ctx, 2*time.Second)
@@ -169,16 +189,12 @@ func (m *Manager) Run(ctx context.Context) {
 	}
 	creds, known := m.load()
 	if known {
-		m.set(func(s *Status) { *s = Status{Mode: "connecting"} })
+		m.noWifi(creds.SSID, "")
 	}
 	fresh := false // nowe dane, jeszcze niesprawdzone
 	for ctx.Err() == nil {
 		if !known && m.wiredIP() != "" { // kabel wystarczy, własna sieć jest zbędna
-			m.set(func(s *Status) {
-				if s.Mode != "online" {
-					*s = Status{Mode: "online", IP: m.cable}
-				}
-			})
+			m.noWifi("", "")
 			select {
 			case c := <-m.submit:
 				creds, known, fresh = c, true, true
@@ -202,7 +218,10 @@ func (m *Manager) Run(ctx context.Context) {
 		case errors.As(err, &n):
 			creds, fresh = n.Creds, true
 		case fresh:
-			m.set(func(s *Status) { s.Error = err.Error() })
+			m.mu.Lock()
+			m.bad = err.Error()
+			m.mu.Unlock()
+			m.noWifi("", "")
 			if old, ok := m.load(); ok {
 				creds, fresh = old, false // nowe hasło było złe, wracamy do działającej sieci
 			} else {
@@ -210,7 +229,11 @@ func (m *Manager) Run(ctx context.Context) {
 			}
 		default:
 			// Znana sieć zniknęła: przez 5 minut pozwól podać inną, potem próbuj dalej.
-			m.set(func(s *Status) { s.Error = err.Error() })
+			m.noWifi(creds.SSID, err.Error())
+			if m.wiredIP() != "" {
+				wait(ctx, 5*time.Second)
+				continue
+			}
 			if c, ok := m.setup(ctx, iface, 5*time.Minute); ok {
 				creds, fresh = c, true
 			}
@@ -270,10 +293,12 @@ func run(name string, args ...string) error {
 }
 
 // spawn uruchamia program i zatrzymuje go po zakończeniu ctx; zwrócony kanał zamyka się po jego wyjściu.
+// Pdeathsig kończy go także wtedy, gdy ajazz nagle zginie: init uruchomi ajazz i jego pomocników na nowo.
 func spawn(ctx context.Context, name string, args ...string) (<-chan struct{}, error) {
 	c := exec.CommandContext(ctx, name, args...)
 	c.Cancel = func() error { return c.Process.Signal(syscall.SIGTERM) }
 	c.WaitDelay = 3 * time.Second
+	c.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGTERM}
 	c.Stdout, c.Stderr = os.Stdout, os.Stderr
 	if err := c.Start(); err != nil {
 		return nil, err
@@ -320,7 +345,7 @@ func (m *Manager) client(parent context.Context, iface string, c Creds, fresh bo
 		return err
 	}
 	ctx, cancel := context.WithCancel(parent)
-	m.set(func(s *Status) { s.Mode, s.SSID, s.IP, s.Password = "connecting", c.SSID, "", "" })
+	m.noWifi(c.SSID, "")
 	sup, err := m.supplicant(ctx, iface, conf)
 	if err != nil {
 		cancel()
@@ -386,13 +411,14 @@ func (m *Manager) client(parent context.Context, iface string, c Creds, fresh bo
 				saved = true
 				limit = 3 * time.Minute
 			}
-			if m.Status().IP != ip {
-				m.set(func(s *Status) { s.Mode, s.SSID, s.IP, s.Error = "online", c.SSID, ip, "" })
-			}
+			m.set(func(s *Status) { s.Mode, s.SSID, s.IP, s.Error = "online", c.SSID, ip, "" })
 			continue
 		}
-		if m.Status().Mode == "online" {
-			m.set(func(s *Status) { s.Mode, s.IP = "connecting", "" })
+		if m.wiredIP() != "" && saved {
+			down = time.Now() // z kablem własna sieć jest zbędna, a Wi-Fi może wrócić w każdej chwili
+			m.noWifi(c.SSID, reason)
+		} else {
+			m.noWifi(c.SSID, "")
 		}
 		if time.Since(down) > limit || fresh && !saved && strings.Contains(reason, "nieprawidłowe") {
 			return errors.New(reason)
@@ -406,12 +432,22 @@ func (m *Manager) dhcp(ctx context.Context, iface string) (<-chan struct{}, erro
 
 // wired obsługuje kartę sieciową USB, jeśli jest podłączona.
 func (m *Manager) wired(ctx context.Context) {
-	busy := map[string]bool{}
+	type job struct {
+		stop context.CancelFunc
+		done <-chan struct{}
+	}
+	cards, jobs := map[string]bool{}, map[string]job{}
 	for ; ctx.Err() == nil; wait(ctx, 3*time.Second) {
+		for n := range cards { // wyjęta karta może wrócić pod tą samą nazwą
+			if _, err := os.Stat("/sys/class/net/" + n); err != nil {
+				log.Printf("sieć: karta przewodowa %s zniknęła", n)
+				delete(cards, n)
+			}
+		}
 		list, _ := filepath.Glob("/sys/class/net/*")
 		for _, p := range list {
 			n := filepath.Base(p)
-			if n == "lo" || busy[n] {
+			if n == "lo" || cards[n] {
 				continue
 			}
 			if _, err := os.Stat(p + "/phy80211"); err == nil {
@@ -420,17 +456,44 @@ func (m *Manager) wired(ctx context.Context) {
 			if _, err := os.Stat(p + "/device"); err != nil {
 				continue
 			}
-			busy[n] = true
+			cards[n] = true
 			log.Printf("sieć: karta przewodowa %s", n)
 			if err := run("ip", "link", "set", n, "up"); err != nil {
 				log.Print(err)
 			}
-			if _, err := m.dhcp(ctx, n); err != nil {
-				log.Print(err)
+		}
+		for n, j := range jobs {
+			b, _ := os.ReadFile("/sys/class/net/" + n + "/carrier")
+			ended := false
+			select {
+			case <-j.done:
+				ended = true
+			default:
+			}
+			if ended || !cards[n] || strings.TrimSpace(string(b)) != "1" {
+				j.stop()
+				<-j.done
+				delete(jobs, n)
+				if cards[n] { // bez kabla adres i trasa są nieaktualne
+					_ = run("ip", "addr", "flush", "dev", n)
+				}
 			}
 		}
 		ip := ""
-		for n := range busy {
+		for n := range cards {
+			if b, _ := os.ReadFile("/sys/class/net/" + n + "/carrier"); strings.TrimSpace(string(b)) != "1" {
+				continue
+			}
+			if _, ok := jobs[n]; !ok {
+				c, stop := context.WithCancel(ctx)
+				done, err := m.dhcp(c, n)
+				if err != nil {
+					stop()
+					log.Print(err)
+					continue
+				}
+				jobs[n] = job{stop, done}
+			}
 			ip = cmp.Or(ip, ipv4(n))
 		}
 		m.mu.Lock()
@@ -488,20 +551,21 @@ func (m *Manager) setup(parent context.Context, iface string, limit time.Duratio
 	go captiveDNS(ctx)
 	m.set(func(s *Status) { s.Mode, s.SSID, s.IP, s.Password = "setup", APName, APIP, pass })
 	log.Printf("sieć: czekam na konfigurację w sieci %s, hasło %s", APName, pass)
-	var timeout <-chan time.Time
-	if limit > 0 {
-		t := time.NewTimer(limit)
-		defer t.Stop()
-		timeout = t.C
-	}
-	select {
-	case c := <-m.submit:
-		wait(ctx, time.Second) // telefon musi zdążyć dostać odpowiedź
-		m.set(func(s *Status) { s.Error = "" })
-		return c, true
-	case <-timeout:
-	case <-sup:
-	case <-ctx.Done():
+	for start := time.Now(); limit == 0 || time.Since(start) < limit; {
+		select {
+		case c := <-m.submit:
+			wait(ctx, time.Second) // telefon musi zdążyć dostać odpowiedź
+			m.set(func(s *Status) { s.Error = "" })
+			return c, true
+		case <-sup:
+			return Creds{}, false
+		case <-ctx.Done():
+			return Creds{}, false
+		case <-time.After(3 * time.Second):
+			if m.wiredIP() != "" { // ktoś podłączył kabel
+				return Creds{}, false
+			}
+		}
 	}
 	return Creds{}, false
 }

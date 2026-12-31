@@ -21,6 +21,9 @@ type Entity struct {
 	Levels  []Level  `json:"levels,omitempty"`
 }
 
+// Time to jednostka poziomu liczonego w sekundach.
+const Time = "time"
+
 type Choice struct {
 	ID    string `json:"id"`
 	Label string `json:"label"`
@@ -32,11 +35,15 @@ type Level struct {
 	Label string  `json:"label"`
 	Value float64 `json:"value"`
 	Min   float64 `json:"min,omitempty"`
-	Max   float64 `json:"max,omitempty"` // 0 oznacza zakres 0–100%
-	Unit  string  `json:"unit,omitempty"`
+	Max   float64 `json:"max,omitempty"`  // 0 oznacza zakres 0–100%
+	Unit  string  `json:"unit,omitempty"` // „time” oznacza sekundy, np. miejsce w utworze
+	At    int64   `json:"at,omitempty"`   // czas odczytu w ms; ustawiony, gdy wartość sama rośnie co sekundę
 }
 
 func (l *Level) bounds() (lo, hi float64, unit string) {
+	if l != nil && l.Unit == Time {
+		return 0, l.Max, Time
+	}
 	if l == nil || l.Max <= l.Min {
 		return 0, 100, "%"
 	}

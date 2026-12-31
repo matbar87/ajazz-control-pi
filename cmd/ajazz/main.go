@@ -112,6 +112,7 @@ func run(data, bootDir string, port int, pi bool, logs *ring) error {
 			}
 		}}
 
+	engine.Dismiss = srv.Dismiss
 	go engine.Run(ctx)
 	go panels(ctx, engine)
 	if pi {

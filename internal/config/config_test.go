@@ -81,3 +81,26 @@ func TestValidate(t *testing.T) {
 		}
 	}
 }
+
+// Usunięte działanie przycisku lub pokrętła nie wraca po ponownym uruchomieniu.
+func TestRemovedDefaults(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Get().Rounds[0] == nil || s.Get().Knobs[2] == nil {
+		t.Fatal("brak ustawień pierwszego uruchomienia")
+	}
+	if err := s.Update(func(c *Config) error {
+		c.Knobs[2] = &Control{Turn: &Turn{Entity: "sonos:x", Level: "volume"}}
+		c.Rounds[0], c.Rounds[1] = &Control{}, nil
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	s, _ = Open(dir)
+	if c := s.Get(); c.Knobs[2].Press != nil || c.Knobs[2].Turn.Step != 0 || c.Rounds[0].Press != nil || c.Rounds[1] != nil || c.Rounds[2] == nil {
+		t.Errorf("wróciły ustawienia domyślne: %+v %+v", c.Knobs[2], c.Rounds)
+	}
+}

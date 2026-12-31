@@ -183,7 +183,7 @@ ZONES = {"RINCON_A": ("127.0.0.21", "Salon"), "RINCON_B": ("127.0.0.22", "Kuchni
 COORD = {"RINCON_A": "RINCON_A", "RINCON_B": "RINCON_A", "RINCON_C": "RINCON_C"}
 def sonos():
     for u, (ip, name) in ZONES.items():
-        STATE[u] = {"volume": 32, "mute": 0, "state": "PLAYING" if u == "RINCON_A" else "STOPPED", "title": "Żółta łódź & <inne>", "uri": ""}
+        STATE[u] = {"volume": 32, "mute": 0, "state": "PLAYING" if u == "RINCON_A" else "STOPPED", "title": "Żółta łódź & <inne>", "uri": "", "pos": 10, "len": 180}
         class HD(Web):
             uid = u
             def do_GET(self):
@@ -195,14 +195,15 @@ def sonos():
                 args = {e.tag: e.text or "" for e in ET.fromstring(b)[0][0]}
                 out, md = {}, f'<DIDL-Lite xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/" xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/"><item id="-1" parentID="-1"><dc:title>{esc(s["title"])}</dc:title></item></DIDL-Lite>'
                 if a not in ("GetVolume", "GetMute", "GetTransportInfo", "GetPositionInfo", "GetZoneGroupState", "Browse"): note("sonos", self.uid, a, json.dumps(args, ensure_ascii=False))
-                if a in ("Play", "Pause", "Next", "Previous") and COORD[self.uid] != self.uid:
+                if a in ("Play", "Pause", "Next", "Previous", "Seek") and COORD[self.uid] != self.uid:
                     return self.reply('<s:Envelope><s:Body><s:Fault><detail><UPnPError><errorCode>800</errorCode></UPnPError></detail></s:Fault></s:Body></s:Envelope>', 500)
                 if a == "GetVolume": out["CurrentVolume"] = s["volume"]
                 elif a == "SetVolume": s["volume"] = int(args["DesiredVolume"])
                 elif a == "GetMute": out["CurrentMute"] = s["mute"]
                 elif a == "SetMute": s["mute"] = int(args["DesiredMute"])
                 elif a == "GetTransportInfo": out = {"CurrentTransportState": s["state"], "CurrentTransportStatus": "OK", "CurrentSpeed": 1}
-                elif a == "GetPositionInfo": out = {"Track": 1, "TrackDuration": "0:03:00", "TrackMetaData": md, "TrackURI": s["uri"], "RelTime": "0:00:10"}
+                elif a == "GetPositionInfo": out = {"Track": 1, "TrackDuration": f"0:{s['len'] // 60:02}:{s['len'] % 60:02}", "TrackMetaData": md, "TrackURI": s["uri"], "RelTime": f"0:{s['pos'] // 60:02}:{s['pos'] % 60:02}"}
+                elif a == "Seek": assert args["Unit"] == "REL_TIME"; h, mi, se = map(int, args["Target"].split(":")); s["pos"] = h * 3600 + mi * 60 + se
                 elif a == "Play": s["state"] = "PLAYING"
                 elif a == "Pause": s["state"] = "PAUSED_PLAYBACK"
                 elif a == "SetAVTransportURI": s["uri"] = args["CurrentURI"]
@@ -266,11 +267,12 @@ class Cast:
                     self.send(f, "receiver-0", m.source_id, "receiver", self.rstatus(rid))
                 elif ns == "media":
                     if t == "LOAD":
-                        self.n += 1; s["media"] = {"mediaSessionId": self.n, "playerState": "PLAYING", "media": j["media"], "volume": {"level": 1}, "supportedMediaCommands": 15}
+                        self.n += 1; s["media"] = {"mediaSessionId": self.n, "playerState": "PLAYING", "currentTime": 0, "media": {**j["media"], **({"duration": 600.5} if j["media"]["contentType"].startswith("video/") else {})}, "volume": {"level": 1}, "supportedMediaCommands": 15}
                         import urllib.request
                         try: s["fetched"] = len(urllib.request.urlopen(j["media"]["contentId"], timeout=5).read())
                         except Exception as e: s["fetched"] = repr(e)
                     elif t in ("PLAY", "PAUSE"): s["media"]["playerState"] = "PLAYING" if t == "PLAY" else "PAUSED"
+                    elif t == "SEEK": s["media"]["currentTime"] = j["currentTime"]
                     self.send(f, self.tid(), m.source_id, "media", self.mstatus(rid))
         except Exception as e: note("cast błąd", repr(e))
         finally: self.clients.remove(f); f.close()
@@ -278,7 +280,7 @@ class Cast:
 
 # ---- serwery w internecie ----
 CLOUD = ("cid123", "tajne456")
-SP = STATE["spotify"] = {"playing": True, "volume": 40, "liked": False, "device": True, "track": "Pierwszy", "refresh": "R1"}
+SP = STATE["spotify"] = {"playing": True, "volume": 40, "liked": False, "device": True, "track": "Pierwszy", "refresh": "R1", "pos": 60000, "down": False}
 class Internet(Web):
     def do_GET(self):
         host, u = self.headers["Host"], urllib.parse.urlparse(self.path); q = dict(urllib.parse.parse_qsl(u.query))
@@ -340,6 +342,7 @@ class Internet(Web):
         r = self.mi_call(host.split("api.")[0].rstrip(".") or "cn", path, json.loads(data))
         self.reply(base64.b64encode(rc4(json.dumps({"code": 0, "message": "ok", "result": r}).encode())))
     def mi_call(self, region, path, a):
+        if region == MI.get("broken") and "device_list" in path: raise ConnectionError("awaria regionu")
         if path in ("/home/device_list",): return {"list": [{k: v for k, v in d.items() if k != "v"} for d in MI["devices"][:2]] if region == "de" else []}
         if path == "/v2/homeroom/gethome": return {"homelist": [{"id": "55", "uid": 777, "name": "Dom"}] if region == "de" else []}
         if path == "/v2/home/home_device_list": return {"device_info": [{k: v for k, v in d.items() if k != "v"} for d in MI["devices"][1:]]}
@@ -352,9 +355,10 @@ class Internet(Web):
         if self.headers["Authorization"] != "Bearer A": return self.reply({"error": {"status": 401, "message": "bad token"}}, 401)
         p = u.path[3:]; uri = "spotify:track:" + SP["track"]
         if m != "GET": note("spotify", m, p, u.query, b)
+        if SP["down"]: return self.reply({"error": {"status": 502, "message": "awaria"}}, 502)
         if p == "/me/player" and m == "GET":
             if not SP["device"]: return self.reply(b"", 204)
-            return self.reply({"device": {"id": "D1", "name": "Laptop", "is_restricted": False, "supports_volume": True, "volume_percent": SP["volume"]}, "is_playing": SP["playing"], "context": None, "item": {"name": SP["track"], "uri": uri, "artists": [{"name": "Zespół"}]}})
+            return self.reply({"device": {"id": "D1", "name": "Laptop", "is_restricted": False, "supports_volume": True, "volume_percent": SP["volume"]}, "is_playing": SP["playing"], "progress_ms": SP["pos"], "context": None, "item": {"duration_ms": 200000, "name": SP["track"], "uri": uri, "artists": [{"name": "Zespół"}]}})
         if p == "/me/library/contains": return self.reply([SP["liked"]])
         if p == "/me/library": assert q["uris"] == uri; SP["liked"] = m == "PUT"; return self.reply(b"")
         if p == "/me/playlists": return self.reply({"items": [{"id": "p1", "name": "Do gotowania", "uri": "spotify:playlist:p1"}, None]})
@@ -363,6 +367,7 @@ class Internet(Web):
         if p == "/me/player/play": SP["playing"] = SP["device"] = True
         elif p == "/me/player/pause": SP["playing"] = False
         elif p == "/me/player/next": SP["track"] = "Drugi"
+        elif p == "/me/player/seek": SP["pos"] = int(q["position_ms"])
         elif p == "/me/player/volume": SP["volume"] = int(q["volume_percent"])
         else: return self.reply({"error": {"status": 404}}, 404)
         self.reply(b"", 204)
@@ -396,13 +401,14 @@ class Gree:
         while True:
             b, to = self.s.recvfrom(4096); m = json.loads(b)
             if not self.st["up"]: continue
+            if self.st.get("reset"): self.key = self.st.pop("reset")
             if m["t"] == "scan": self.send(to, {"t": "dev", "cid": self.mac, "bc": "gree", "brand": "gree", "mac": self.mac, "name": "Sypialnia" if self.v == 1 else "", "ver": "V1.1.13"}, 1, True); continue
             if ("tag" in m) != (self.v == 2): continue
             common = m["i"] == 1
             try: p = (CipherV1 if self.v == 1 else CipherV2)(*([] if common else [self.key.encode()])).decrypt(m["pack"], m.get("tag"))
             except Exception as e: note("gree zły pakiet", repr(e)); continue
             if p["mac"] != self.mac or m["tcid"] != self.mac: note("gree zły mac", p); continue
-            if p["t"] == "bind": note("gree bind", self.v); self.send(to, {"t": "bindok", "mac": self.mac, "key": self.key, "r": 200}, 1, True)
+            if p["t"] == "bind": note("gree bind", self.v); self.st["bound"] = True; self.send(to, {"t": "bindok", "mac": self.mac, "key": self.key, "r": 200}, 1, True)
             elif p["t"] == "status": self.send(to, {"t": "dat", "mac": self.mac, "r": 200, "cols": p["cols"], "dat": [self.st.get(c, 0) for c in p["cols"]]}, 0, False)
             elif p["t"] == "cmd":
                 note("gree cmd", json.dumps(dict(zip(p["opt"], p["p"]))))

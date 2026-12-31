@@ -24,6 +24,7 @@ type Scanner struct {
 	next int
 	subs map[int]func(Advert)
 	stop chan struct{}
+	done chan struct{} // zamyka się, gdy ostatni nasłuch naprawdę się skończył
 }
 
 // Listen dodaje odbiorcę. Pierwszy uruchamia Bluetooth, odejście ostatniego kończy nasłuch.
@@ -37,8 +38,15 @@ func (s *Scanner) Listen(f func(Advert)) (stop func()) {
 	s.next++
 	s.subs[id] = f
 	if s.stop == nil {
-		s.stop = make(chan struct{})
-		go s.run(s.stop)
+		before := s.done
+		s.stop, s.done = make(chan struct{}), make(chan struct{})
+		go func(stop, done chan struct{}) {
+			defer close(done)
+			if before != nil {
+				<-before // poprzedni nasłuch na koniec wyłącza odbiornik
+			}
+			s.run(stop)
+		}(s.stop, s.done)
 	}
 	return func() {
 		s.mu.Lock()
@@ -51,10 +59,12 @@ func (s *Scanner) Listen(f func(Advert)) (stop func()) {
 	}
 }
 
+var receive = scan // podmieniane w testach
+
 func (s *Scanner) run(stop chan struct{}) {
 	var last string
 	for {
-		err := scan(stop, s.Packet)
+		err := receive(stop, s.Packet)
 		if err != nil && err.Error() != last {
 			last = err.Error()
 			log.Printf("Bluetooth: %v", err)
