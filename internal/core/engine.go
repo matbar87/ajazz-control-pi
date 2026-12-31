@@ -58,7 +58,8 @@ type Engine struct {
 	alert       *Looks // przypomnienie z modułu; znika po naciśnięciu czegokolwiek
 	alertEnd    time.Time
 	asleep      bool
-	saver       bool // widać wygaszacz
+	dial        *dial // ustawianie czasu minutnika
+	saver       bool  // widać wygaszacz
 	lastInput   time.Time
 	swallow     map[string]bool // naciśnięcia, które tylko obudziły panel
 	holds       map[string]*hold
@@ -388,6 +389,9 @@ func (e *Engine) current(now time.Time) Looks {
 	if e.edit != nil {
 		return e.editLooks(now)
 	}
+	if e.dial != nil {
+		return e.dialLooks()
+	}
 	if e.overlay != nil && now.Before(e.overEnd) {
 		if e.card != nil {
 			return e.cardLooks()
@@ -490,7 +494,7 @@ func (e *Engine) sleep() {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if !e.asleep && e.takeover == nil {
-		e.asleep = true
+		e.asleep, e.dial = true, nil
 		e.touch()
 	}
 }
@@ -531,8 +535,12 @@ func (e *Engine) Run(ctx context.Context) {
 			if e.edit != nil && now.Sub(e.lastInput) > editIdle {
 				e.stopEdit()
 			}
+			if e.dial != nil && now.Sub(e.lastInput) > dialIdle {
+				e.dial = nil
+				e.touch()
+			}
 			idle := e.pcfg.SleepMin > 0 && now.Sub(e.lastInput) > time.Duration(e.pcfg.SleepMin)*time.Minute
-			if !idle && !e.saver && !e.asleep && e.edit == nil && e.pcfg.SaverMin > 0 && now.Sub(e.lastInput) > time.Duration(e.pcfg.SaverMin)*time.Minute {
+			if !idle && !e.saver && !e.asleep && e.edit == nil && e.dial == nil && e.pcfg.SaverMin > 0 && now.Sub(e.lastInput) > time.Duration(e.pcfg.SaverMin)*time.Minute {
 				e.saver = true
 				e.touch()
 			}
@@ -717,6 +725,11 @@ func (e *Engine) Input(ev panel.Event) {
 		e.mu.Unlock()
 		return
 	}
+	if e.dial != nil {
+		e.dialInput(ev)
+		e.mu.Unlock()
+		return
+	}
 	pg := &e.layout.Pages[e.page]
 	var press, long *config.Action
 	key := -1
@@ -799,7 +812,7 @@ func (e *Engine) runFor(a config.Action, page string, key int) {
 		if key == -1 { // przycisk i pokrętło nie mają ekranu, a po minutniku trzeba widzieć, co się teraz ustawia
 			e.mu.Lock()
 			defer e.mu.Unlock()
-			if x, ok := e.entity(a.Entity); ok && x.Kind == "timer" {
+			if x, ok := e.entity(a.Entity); ok && x.Kind == "timer" && e.dial == nil {
 				e.show(Looks{{State: "info", Icon: x.Icon, Label: x.Name}, {State: cmp.Or(x.State, "info"), Big: cmp.Or(x.Big, "0:00"), Label: e.entities[a.Entity].Label}})
 				e.touch()
 			}
@@ -848,7 +861,7 @@ func (e *Engine) goTo(i int) {
 	}
 	n := len(e.layout.Pages)
 	e.page = ((i % n) + n) % n
-	e.overlay = nil
+	e.overlay, e.dial = nil, nil
 	e.dropBrowse()
 	e.failed = [config.Keys]time.Time{}
 	e.touch()
@@ -879,6 +892,10 @@ func (e *Engine) do(a config.Action, depth int) error {
 			time.Sleep(5 * time.Millisecond)
 			e.mu.Lock()
 		}
+	}
+	if a.Do == "step" && e.dials(a.Entity) {
+		defer e.mu.Unlock()
+		return e.openDial(a.Entity)
 	}
 	p := e.providers[module]
 	if a.Do == "next" || a.Do == "prev" || strings.HasPrefix(a.Do, "play") || strings.HasPrefix(a.Do, "pick:") {
@@ -944,7 +961,7 @@ func (e *Engine) doCore(id string, a config.Action, depth int) error {
 				return errors.New("na panelu trwa ustawianie klawiszy")
 			}
 			e.wake()
-			e.saver, e.overlay = true, nil
+			e.saver, e.overlay, e.dial = true, nil, nil
 			e.touch()
 			return nil
 		}
@@ -1071,6 +1088,12 @@ func (e *Engine) turn(knob int, t config.Turn, delta int) {
 	}
 	x, ok := e.entity(t.Entity)
 	if !ok || x.State == "offline" {
+		return
+	}
+	if t.Level == "set" && e.dials(t.Entity) {
+		if e.openDial(t.Entity) == nil {
+			e.dial.turn(delta)
+		}
 		return
 	}
 	l := x.level(t.Level)

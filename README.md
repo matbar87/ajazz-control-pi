@@ -55,6 +55,8 @@ hasło awaryjne jest w pliku `HASLO.txt` na karcie.
   oraz w nocy zmienisz w „Układ”, „Wygaszacz”. Naciśnięcie czegokolwiek wraca na ostatnią stronę.
 - **Ustawianie na samym panelu:** przytrzymaj środkowy okrągły przycisk przez 2 sekundy. Dużym pokrętłem wybierasz
   klawisz, naciśnięciem go otwierasz, a potem pokrętłami dobierasz moduł, urządzenie i polecenie.
+- **Własny minutnik:** naciśnij jego klawisz, pokrętłem ustaw minuty, naciśnij pokrętło, ustaw sekundy i naciśnij jeszcze raz.
+  Naciśnięcie klawisza w trakcie odliczania zatrzymuje je.
 - **Sceny** wykonują kilka poleceń naraz.
 - **Kopia ustawień** zapisuje się do pliku. Są w niej też klucze urządzeń, więc przechowuj ją jak hasło.
 

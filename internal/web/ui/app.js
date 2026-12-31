@@ -582,7 +582,7 @@ function knobPresets() {
   const out = [], act = (e, d) => (e.actions || []).some(a => a.id === d) ? { entity: e.id, do: d } : undefined;
   for (const e of ents.filter(x => MODULE(x.id) !== 'core')) {
     const level = id => (e.levels || []).some(l => l.id === id), play = act(e, 'toggle');
-    if (e.kind === 'timer' && level('set')) out.push([`${e.name}: obrót ustawia minuty, naciśnięcie sekundy, kolejne start`, { entity: e.id, level: 'set', step: 1 }, act(e, 'step')]);
+    if (e.kind === 'timer' && level('set')) out.push([`${e.name}: obrót lub naciśnięcie otwiera ustawianie czasu`, { entity: e.id, level: 'set', step: 1 }, act(e, 'step')]);
     if (level('volume')) out.push([`${e.name}: głośność` + (act(e, 'mute') ? ', naciśnięcie wycisza' : ''), { entity: e.id, level: 'volume', step: 2 }, act(e, 'mute') || play]);
     for (const l of e.lists || []) out.push([`${e.name}: ${l.label.toLowerCase()} z okładką, naciśnięcie włącza lub wstrzymuje`, { entity: e.id, level: 'list:' + l.id, step: 0 }, play]);
     if (e.kind === 'cover') continue;

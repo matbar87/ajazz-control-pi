@@ -695,38 +695,43 @@ func TestKnobTimer(t *testing.T) {
 	r := newRig(t)
 	const id = "timer:own"
 	r.until("start", func() bool { return r.ent(id).Big == "5:00" })
-	if l := r.ent(id).Levels[0]; l.Label != "Minuty" || l.Step != 1 {
-		t.Errorf("%+v", l)
+	knob := func(delta int) {
+		if delta == 0 {
+			r.e.Input(panel.Event{Kind: panel.Knob, Index: 1, Down: true})
+			r.e.Input(panel.Event{Kind: panel.Knob, Index: 1})
+			return
+		}
+		r.e.Input(panel.Event{Kind: panel.Turn, Index: 1, Delta: delta})
 	}
-	r.do(id, "level:set", "0")
-	r.do(id, "step", "")
-	if x := r.ent(id); x.Label != "Sekundy" || x.Levels[0].Max != 59 {
-		t.Errorf("sekundy: %+v", x)
+	r.do(id, "step", "") // naciśnięcie klawisza oddaje pokrętła minutnikowi
+	knob(-3)
+	knob(0)
+	knob(30)
+	if l := r.e.View().Looks; l[1].Big != "2" || l[2].Big != "30" || !l[2].Frame {
+		t.Errorf("ustawianie: %+v", l)
 	}
-	r.do(id, "level:set", "0")
-	r.do(id, "step", "") // zero nie uruchamia odliczania
-	if x := r.ent(id); x.State != "info" || x.Levels[0].Label != "Minuty" {
-		t.Errorf("zero: %+v", x)
-	}
-	r.do(id, "level:set", "2")
-	r.do(id, "step", "")
-	r.do(id, "level:set", "30")
-	r.do(id, "step", "")
-	if x := r.ent(id); x.State != "on" || x.Big != "2:30" {
+	knob(0)
+	r.until("odliczanie", func() bool { return r.ent(id).State == "on" })
+	if x := r.ent(id); x.Big != "2:30" {
 		t.Errorf("odliczanie: %+v", x)
 	}
 	r.do(id, "level:set", "4") // obrót w trakcie dodaje minuty
 	if x := r.ent(id); !strings.HasPrefix(x.Big, "4:") {
 		t.Errorf("dodane minuty: %+v", x)
 	}
-	r.do(id, "step", "")
-	if x := r.ent(id); x.State != "info" || x.Big != "2:30" {
+	r.do(id, "step", "") // w trakcie zatrzymuje
+	if x := r.ent(id); x.State != "info" || x.Big != "2:30" || r.e.View().Looks[3].Label == "Anuluj" {
 		t.Errorf("zatrzymany: %+v", x)
 	}
-	r.do(id, "level:set", "0")
-	r.do(id, "step", "")
-	r.do(id, "level:set", "1")
-	r.do(id, "step", "")
+	r.do("timer:t.Herbata", "step", "")
+	if l := r.e.View().Looks; l[0].Label != "Herbata" || l[1].Big != "3" {
+		t.Errorf("inny czas gotowego minutnika: %+v", l)
+	}
+	knob(1)
+	knob(0)
+	knob(0)
+	r.until("herbata", func() bool { return r.ent("timer:t.Herbata").Big == "4:00" })
+	r.do(id, "start", "1")
 	r.until("koniec", func() bool { return r.ent(id).State == "info" })
 	if !r.alerted("Własny minutnik") {
 		t.Error("brak powiadomienia")

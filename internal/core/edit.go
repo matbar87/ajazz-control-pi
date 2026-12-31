@@ -63,7 +63,7 @@ func (e *Engine) startEdit() {
 		return
 	}
 	e.dropBrowse()
-	e.overlay, e.follow, e.saver = nil, nil, false
+	e.overlay, e.follow, e.dial, e.saver = nil, nil, nil, false
 	e.wake()
 	e.edit = &editor{help: true}
 	e.touch()

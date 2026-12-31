@@ -751,3 +751,78 @@ func TestSaver(t *testing.T) {
 		t.Errorf("obrót podczas wygaszacza: %+v", v)
 	}
 }
+
+func TestDial(t *testing.T) {
+	e, m, _ := setup(t, true)
+	set := func(state string) {
+		e.SetEntities("m", []Entity{{ID: "min", Name: "Minutnik", Kind: "timer", State: state, Icon: "timer", Big: "5:00", Dial: 300,
+			Actions: []Choice{{"step", "Ustaw"}}, Levels: []Level{{ID: "set", Label: "Minuty", Value: 5, Max: 180, Step: 1}}}})
+	}
+	set("info")
+	if err := e.Cfg.Update(func(c *config.Config) error {
+		c.Pages[0].Keys[4] = &config.Key{Entity: "m:min", Press: &config.Action{Entity: "m:min", Do: "step"}}
+		c.Pages[0].Knobs[2] = &config.Control{Turn: &config.Turn{Entity: "m:min", Level: "set"}, Press: &config.Action{Entity: "m:min", Do: "step"}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	e.Reload()
+	turn := func(k, d int) { e.Input(panel.Event{Kind: panel.Turn, Index: k, Delta: d}) }
+	open := func() bool { return e.View().Looks[3].Label == "Anuluj" }
+	key := func() { t.Helper(); e.press(panel.Key, 4, 0); until(t, "ustawianie", open) }
+	looks := func(min, sec string, secs bool) {
+		t.Helper()
+		if l := e.View().Looks; l[1].Big != min || l[2].Big != sec || l[1].Frame == secs || l[2].Frame != secs {
+			t.Errorf("%s:%s, jest %+v", min, sec, l)
+		}
+	}
+	key()
+	looks("5", "00", false)
+	turn(big, 2) // duże pokrętło nie zmienia teraz jasności lampy
+	looks("7", "00", false)
+	e.press(panel.Knob, big, 0)
+	turn(big, -15)
+	looks("7", "45", true)
+	e.press(panel.Knob, big, 0)
+	expect(t, m, "min start465")
+	if open() {
+		t.Error("ustawianie nie zamknęło się po starcie")
+	}
+
+	key() // rezygnacja klawiszem i okrągłym przyciskiem niczego nie uruchamia i nie zmienia strony
+	e.press(panel.Key, 3, 0)
+	key()
+	e.press(panel.Round, 2, 0)
+	if v := e.View(); open() || v.Page != "dom" || len(m.take()) != 0 {
+		t.Errorf("rezygnacja: %+v", v)
+	}
+	key()
+	turn(left, -9) // zero wraca do minut zamiast uruchamiać
+	e.press(panel.Key, 5, 0)
+	looks("0", "00", false)
+	e.press(panel.Key, 2, 0)
+	turn(right, 1)
+	looks("0", "01", true)
+	e.press(panel.Key, 5, 0)
+	expect(t, m, "min start1")
+
+	turn(right, 1) // przypisane pokrętło też otwiera ustawianie
+	looks("6", "00", false)
+	e.mu.Lock()
+	e.lastInput = time.Now().Add(-dialIdle - time.Second)
+	e.mu.Unlock()
+	until(t, "porzucone ustawianie", func() bool { return !open() })
+	e.mu.Lock()
+	e.saver = false
+	e.mu.Unlock()
+	key()
+	if err := e.Do(config.Action{Entity: "core:panel", Do: "saver"}); err != nil || open() || !e.View().Saver {
+		t.Errorf("wygaszacz podczas ustawiania: %v", err)
+	}
+	set("on") // w trakcie odliczania naciśnięcie trafia do modułu
+	e.mu.Lock()
+	e.saver = false
+	e.mu.Unlock()
+	e.press(panel.Key, 4, 0)
+	expect(t, m, "min step")
+}

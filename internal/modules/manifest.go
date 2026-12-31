@@ -11,7 +11,7 @@ import (
 )
 
 // APIVersion to wersja funkcji dostępnych dla modułów.
-const APIVersion = 4
+const APIVersion = 5
 
 // Field to pole formularza w ustawieniach modułu.
 type Field struct {
