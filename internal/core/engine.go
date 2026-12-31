@@ -779,9 +779,11 @@ func (e *Engine) turn(t config.Turn, delta int) {
 	if j := e.jobs[key]; j != nil && time.Now().Before(j.expires) {
 		v = j.target
 	}
-	v = math.Round(min(max(v+float64(delta)*step, 0), 100))
+	lo, hi, unit := l.bounds()
+	step = max(math.Round(step*(hi-lo)/100), 1) // krok jest procentem zakresu
+	v = math.Round(min(max(v+float64(delta)*step, lo), hi))
 	if !t.Quiet {
-		pct := strconv.Itoa(int(v)) + "%"
+		pct := strconv.Itoa(int(v)) + unit
 		icon := x.Icon
 		o := Looks{
 			{State: "info", Icon: icon, Label: x.Name}, {State: "info", Big: pct, Label: strings.ToLower(l.Label)}, {State: "empty"}}
@@ -789,7 +791,7 @@ func (e *Engine) turn(t config.Turn, delta int) {
 			o[0].Label, o[1].Label = "Panel", "jasność"
 		}
 		for i := range 3 {
-			o[3+i] = render.Look{State: "empty", Bar: &render.Bar{Fill: min(max(v/100*3-float64(i), 0), 1)}}
+			o[3+i] = render.Look{State: "empty", Bar: &render.Bar{Fill: min(max((v-lo)/(hi-lo)*3-float64(i), 0), 1)}}
 		}
 		for i := range o {
 			o[i].Theme = e.pcfg.Theme
@@ -832,7 +834,11 @@ func (e *Engine) queueLevel(key, entity, level string, v float64) {
 }
 
 func (e *Engine) setLevel(entity, level string, v float64) error {
-	v = min(max(v, 0), 100)
+	e.mu.Lock()
+	x := e.entities[entity]
+	lo, hi, _ := x.level(level).bounds()
+	e.mu.Unlock()
+	v = min(max(v, lo), hi)
 	module, id, _ := strings.Cut(entity, ":")
 	if module == "core" {
 		e.mu.Lock()

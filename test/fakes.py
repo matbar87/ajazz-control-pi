@@ -15,6 +15,9 @@ from tinytuya.core import header as H
 from tinytuya.core.udp_helper import udpkey
 from pychromecast.generated import cast_channel_pb2 as pb
 from zeroconf import ServiceInfo, Zeroconf
+from Crypto.Cipher import ARC4
+from miio.protocol import Message, Utils
+from greeclimate.cipher import CipherV1, CipherV2
 
 STATE = {"calls": []}
 LOCK = threading.RLock()
@@ -288,6 +291,12 @@ class Internet(Web):
             return self.reply({"timezone": "Europe/Warsaw", "current": {"time": "2026-12-31T13:00", "temperature_2m": -4.4, "apparent_temperature": -9.6, "relative_humidity_2m": 81, "weather_code": 71, "wind_speed_10m": 17.8},
                 "daily": {"time": [f"2026-12-31"] + [f"2027-01-0{i}" for i in range(1, n)], "weather_code": [71, 3, 0, 61, 95, 45], "temperature_2m_max": [-1.2, 0.3, 2, 5.5, 6, 1], "temperature_2m_min": [-8, -6, -3, 0, 1, -1], "precipitation_probability_max": [70, 10, 0, 90, 60, 20]}})
         if host == "api.spotify.com": return self.spotify("GET", u, q)
+        if host.endswith((".mi.com", ".xiaomi.com")): return self.mi_login(host, u, q)
+        if host == "miot-spec.org":
+            note("miot-spec", self.path)
+            if u.path.endswith("/instances"): return self.reply('{"instances":[{"status":"released","model":"inny.model.x","version":1,"type":"urn:x","ts":1},{"status":"released","model":"isa.camera.hlc7","version":1,"type":"urn:miot-spec-v2:device:camera:0000A01C:isa-hlc7:1","ts":1580719442}]}')
+            if q.get("type") == "urn:miot-spec-v2:device:camera:0000A01C:isa-hlc7:1": return self.reply(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "kamera.json"), "rb").read())
+        if host == "calendar.google.com" and STATE["ics"]["body"]: return self.reply(STATE["ics"]["body"], ctype="text/calendar")
         self.reply({"error": "?"}, 404)
     def do_POST(self):
         host, u = self.headers["Host"], urllib.parse.urlparse(self.path); q = dict(urllib.parse.parse_qsl(u.query)); b = self.body().decode()
@@ -299,7 +308,46 @@ class Internet(Web):
             elif f["refresh_token"] != SP["refresh"]: return self.reply({"error": "invalid_grant"}, 400)
             return self.reply({"access_token": "A", "token_type": "Bearer", "expires_in": 3600, "refresh_token": SP["refresh"]})
         if host == "api.spotify.com": return self.spotify(self.command, u, q, b)
+        if host.endswith("api.io.mi.com"): return self.mi_api(host, u, dict(urllib.parse.parse_qsl(b)) or q)
         self.reply({"error": "?"}, 404)
+    # ---- Xiaomi: konto i chmura ----
+    def mi_login(self, host, u, q):
+        ck = dict(x.split("=", 1) for x in (self.headers["Cookie"] or "").split("; ") if "=" in x)
+        ok = {"code": 0, "ssecurity": base64.b64encode(MI["ssec"]).decode(), "userId": 777, "cUserId": "c777", "passToken": "PASS", "location": "https://sts.api.io.mi.com/sts?d=1"}
+        js = lambda o: self.reply(b"&&&START&&&" + json.dumps(o).encode(), ctype="text/html")
+        if u.path == "/longPolling/loginUrl": return js({"qr": "https://account.xiaomi.com/pass/qr/login?x", "loginUrl": "https://account.xiaomi.com/longPolling/login?ticket=lp_1", "lp": "https://c3.lp.account.xiaomi.com/lp/s?k=1", "timeout": 300, "code": 0})
+        if u.path == "/lp/s":
+            for _ in range(50):
+                if MI["scanned"]: return js(ok)
+                time.sleep(.1)
+            return self.reply({"code": 1}, 408)
+        if u.path == "/pass/serviceLogin":
+            note("xiaomi renew", ck.get("passToken"))
+            return js(ok if ck.get("passToken") == "PASS" and MI["session"] else {"code": 70016, "_sign": "x", "location": "https://account.xiaomi.com/x"})
+        if host == "sts.api.io.mi.com":
+            MI["n"] += 1; MI["token"] = f"ST/{MI['n']}+x=="
+            self.send_response(200); self.send_header("Set-Cookie", f"serviceToken={MI['token']}; Domain=.mi.com; Path=/"); self.send_header("Content-Length", "2"); self.end_headers(); return self.wfile.write(b"ok")
+        self.reply({}, 404)
+    def mi_api(self, host, u, f):
+        ck = dict(x.split("=", 1) for x in self.headers["Cookie"].split("; "))
+        if ck["serviceToken"].strip('"') != MI["token"] or f["ssecurity"] != base64.b64encode(MI["ssec"]).decode(): return self.reply({"code": 3, "message": "auth err"}, 401)
+        signed = hashlib.sha256(MI["ssec"] + base64.b64decode(f["_nonce"])).digest()
+        def rc4(b): c = ARC4.new(signed); c.encrypt(bytes(1024)); return c.encrypt(b)
+        path = u.path.removeprefix("/app"); b64 = base64.b64encode(signed).decode()
+        sha = lambda d: base64.b64encode(hashlib.sha1("&".join(["POST", path] + [f"{k}={v}" for k, v in d.items()] + [b64]).encode()).digest()).decode()
+        data = rc4(base64.b64decode(f["data"])).decode()
+        if rc4(base64.b64decode(f["rc4_hash__"])).decode() != sha({"data": data}) or f["signature"] != sha({"data": f["data"], "rc4_hash__": f["rc4_hash__"]}): note("xiaomi zły podpis"); return self.reply({"code": 2, "message": "invalid signature"})
+        r = self.mi_call(host.split("api.")[0].rstrip(".") or "cn", path, json.loads(data))
+        self.reply(base64.b64encode(rc4(json.dumps({"code": 0, "message": "ok", "result": r}).encode())))
+    def mi_call(self, region, path, a):
+        if path in ("/home/device_list",): return {"list": [{k: v for k, v in d.items() if k != "v"} for d in MI["devices"][:2]] if region == "de" else []}
+        if path == "/v2/homeroom/gethome": return {"homelist": [{"id": "55", "uid": 777, "name": "Dom"}] if region == "de" else []}
+        if path == "/v2/home/home_device_list": return {"device_info": [{k: v for k, v in d.items() if k != "v"} for d in MI["devices"][1:]]}
+        if path == "/v2/device/blt_get_beaconkey": return {"beaconkey": "e9ea895fac7cca6d30532432a516f3a8"}
+        out = []
+        for p in a["params"] if isinstance(a["params"], list) else [a["params"]]:
+            d = next(x for x in MI["devices"] if x["did"] == p["did"]); note("xiaomi chmura", path, json.dumps(p)); out.append(mi_exec(d, path.split("miotspec/")[1].replace("prop/", ""), p))
+        return out[0] if path.endswith("action") else out
     def spotify(self, m, u, q, b=""):
         if self.headers["Authorization"] != "Bearer A": return self.reply({"error": {"status": 401, "message": "bad token"}}, 401)
         p = u.path[3:]; uri = "spotify:track:" + SP["track"]
@@ -329,8 +377,82 @@ class Internet(Web):
         self.reply({"success": True, "result": {"devices": page, "has_more": page is not devs[2:] and len(page) == 2 and "last_row_key" not in u.query, "last_row_key": "abc=="}})
 
 
+# ---- Klimatyzator Sinclair (Gree) ----
+STATE["ics"] = {"body": ""}
+
+
+class Gree:
+    """Szyfry pochodzą z biblioteki greeclimate, zachowanie z jej opisu protokołu."""
+    def __init__(self, ip, mac, v):
+        self.mac, self.v, self.key = mac, v, ("%016x" % (int(mac, 16) * 77))[:16]
+        self.st = STATE[mac] = {"Pow": 0, "Mod": 1, "SetTem": 24, "TemUn": 0, "TemSen": 61 if v == 1 else 23, "WdSpd": 0, "Quiet": 0, "Tur": 0, "Lig": 1, "SwUpDn": 0, "SwhSlp": 0, "Blo": 0, "SvSt": 0, "Health": 0, "up": True, "drop": 0}
+        self.s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); self.s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); self.s.bind((ip, 7000))
+        threading.Thread(target=self.run, daemon=True).start()
+    def send(self, to, pack, i, common):
+        c = (CipherV1 if self.v == 1 else CipherV2)(*([] if common else [self.key.encode()]))
+        p, tag = c.encrypt(pack)
+        self.s.sendto(json.dumps({"t": "pack", "i": i, "uid": 0, "cid": self.mac, "tcid": "app", "pack": p, **({"tag": tag} if tag else {})}).encode(), to)
+    def run(self):
+        while True:
+            b, to = self.s.recvfrom(4096); m = json.loads(b)
+            if not self.st["up"]: continue
+            if m["t"] == "scan": self.send(to, {"t": "dev", "cid": self.mac, "bc": "gree", "brand": "gree", "mac": self.mac, "name": "Sypialnia" if self.v == 1 else "", "ver": "V1.1.13"}, 1, True); continue
+            if ("tag" in m) != (self.v == 2): continue
+            common = m["i"] == 1
+            try: p = (CipherV1 if self.v == 1 else CipherV2)(*([] if common else [self.key.encode()])).decrypt(m["pack"], m.get("tag"))
+            except Exception as e: note("gree zły pakiet", repr(e)); continue
+            if p["mac"] != self.mac or m["tcid"] != self.mac: note("gree zły mac", p); continue
+            if p["t"] == "bind": note("gree bind", self.v); self.send(to, {"t": "bindok", "mac": self.mac, "key": self.key, "r": 200}, 1, True)
+            elif p["t"] == "status": self.send(to, {"t": "dat", "mac": self.mac, "r": 200, "cols": p["cols"], "dat": [self.st.get(c, 0) for c in p["cols"]]}, 0, False)
+            elif p["t"] == "cmd":
+                note("gree cmd", json.dumps(dict(zip(p["opt"], p["p"]))))
+                if self.st["drop"]: self.st["drop"] -= 1; continue
+                self.st.update(zip(p["opt"], p["p"])); self.send(to, {"t": "res", "mac": self.mac, "r": 200, "opt": p["opt"], "p": p["p"], "val": p["p"]}, 0, False)
+
+
+# ---- Xiaomi: urządzenia ----
+MI = STATE["mi"] = {"scanned": False, "session": True, "n": 0, "token": "", "ssec": b"0123456789abcdef", "local": True, "devices": [
+    {"did": "111", "name": "Odkurzacz", "model": "viomi.vacuum.v19", "token": "00112233445566778899aabbccddeeff", "localip": "127.0.0.61", "mac": "11:22:33:44:55:66", "isOnline": True, "v": {"2.1": 4, "2.2": 0, "2.19": 1, "3.1": 88}},
+    {"did": "222", "name": "Kamera", "model": "isa.camera.hlc7", "token": "ff112233445566778899aabbccddeeff", "localip": "127.0.0.62", "mac": "11:22:33:44:55:77", "isOnline": True, "v": {"2.1": True, "3.1": True, "5.1": False}},
+    {"did": "blt.3.1abc", "name": "Czujnik", "model": "miaomiaoce.sensor_ht.t2", "token": "", "localip": "", "mac": "A4:C1:38:02:83:F4", "isOnline": True, "v": {"2.1": -3.4, "2.2": 51.0, "3.1": 90}}]}
+
+
+def mi_exec(d, what, p):
+    v = d["v"]
+    if what == "action":
+        new = {(2, 1): 5, (2, 2): 1, (2, 3): 2, (2, 4): 3, (8, 2): None}[(p["siid"], p["aiid"])]
+        if new is not None: v["2.1"] = new
+        return {"code": 0, "did": p["did"], "siid": p["siid"], "aiid": p["aiid"], "out": []}
+    k, r = f"{p['siid']}.{p['piid']}", {"did": p["did"], "siid": p["siid"], "piid": p["piid"]}
+    if k not in v: return {**r, "code": -704040003}
+    if what in ("set", "set_properties"): v[k] = p["value"]; return {**r, "code": 0}
+    return {**r, "value": v[k], "code": 0, "updateTime": int(time.time())}
+
+
+class MiIO:
+    """Koduje i dekoduje biblioteka python-miio."""
+    def __init__(self, d):
+        self.d, self.token, self.id = d, bytes.fromhex(d["token"]), bytes.fromhex("0a0b0c0d")
+        self.s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); self.s.bind((d["localip"], 54321)); self.t0 = time.time()
+        threading.Thread(target=self.run, daemon=True).start()
+    def run(self):
+        while True:
+            b, to = self.s.recvfrom(4096); ts = int(time.time() - self.t0) + 5000
+            if not MI["local"]: continue
+            if len(b) == 32: self.s.sendto(bytes.fromhex("2131002000000000") + self.id + struct.pack(">I", ts) + b"\xff" * 16, to); continue
+            try: m = Message.parse(b, token=self.token)
+            except Exception as e: note("miio zły pakiet", repr(e)[:200]); continue
+            q, sent = m.data.value, struct.unpack(">I", b[12:16])[0]
+            if b[8:12] != self.id or not ts - 5 <= sent <= ts + 5: note("miio zły czas", sent, ts); continue
+            note("miio", q["method"], json.dumps(q["params"]))
+            r = mi_exec(self.d, "action", q["params"]) if q["method"] == "action" else [mi_exec(self.d, q["method"], p) for p in q["params"]]
+            body = Utils.encrypt(json.dumps({"id": q["id"], "result": r}).encode() + b"\0", self.token)
+            head = struct.pack(">HHI", 0x2131, len(body) + 32, 0) + self.id + struct.pack(">I", ts)
+            self.s.sendto(head + Utils.md5(head + self.token + body) + body, to)
+
+
 class Control(Web):
-    def do_GET(self): self.reply({**STATE})
+    def do_GET(self): self.reply(json.dumps(STATE, default=str))
     def do_POST(self):
         for k, v in json.loads(self.body()).items():
             if k in TUYA:
@@ -338,6 +460,8 @@ class Control(Web):
                     TUYA[k].up = v["up"]
                     if not v["up"]: [s["c"].shutdown(2) for s in list(TUYA[k].conns)]
                 else: TUYA[k].change(v)
+            elif k == "mi" and "v" in v:
+                for did, new in v["v"].items(): next(d for d in MI["devices"] if d["did"] == did)["v"].update(new)
             elif k == "calls": STATE["calls"].clear()
             else: STATE[k].update(v)
         self.reply({})
@@ -352,6 +476,8 @@ if __name__ == "__main__":
     Sonoff(zc, "127.0.0.31", "1000aaaa01", SONOFF_KEY, {"switch": "off", "startup": "off", "rssi": -50})
     Sonoff(zc, "127.0.0.32", "1000bbbb02", "", {"switches": [{"switch": "on", "outlet": 0}, {"switch": "off", "outlet": 1}]})
     Cast(zc, "127.0.0.41", tls)
+    MiIO(MI["devices"][0])
+    Gree("127.0.0.51", "f4911e0a3f2a", 1); Gree("127.0.0.52", "f4911e0a77bb", 2)
     serve("127.0.0.1", 9443, Internet, tls); serve("127.0.0.1", 9900, Control)
     print("gotowe", flush=True)
     threading.Event().wait()

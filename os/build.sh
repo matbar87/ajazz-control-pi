@@ -16,14 +16,15 @@ clone() { # katalog url wersja
   git -C "$1" remote add origin "$2" 2>/dev/null || true
   git -C "$1" fetch -q --depth 1 --filter=blob:none origin "$3"
 }
-FW=${FIRMWARE_GIT:-$B/firmware} WF=${WIFI_GIT:-$B/wifi-firmware}
+FW=${FIRMWARE_GIT:-$B/firmware} WF=${WIFI_GIT:-$B/wifi-firmware} BF=${BT_GIT:-$B/bt-firmware}
 os/deps.sh >"$B/deps.log" 2>&1 &
 deps=$!
 clone "$FW" https://github.com/raspberrypi/firmware.git "$RPI_FIRMWARE_REV" & c1=$!
 clone "$WF" https://github.com/RPi-Distro/firmware-nonfree.git "$WIFI_FIRMWARE_REV" & c2=$!
+clone "$BF" https://github.com/RPi-Distro/bluez-firmware.git "$BT_FIRMWARE_REV" & c3=$!
 CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=6 go build -trimpath \
   -ldflags "-s -w -X main.version=$VERSION -X main.built=$SOURCE_DATE_EPOCH" -o "$B/ajazz-arm" ./cmd/ajazz & go=$!
-wait $c1; wait $c2; wait $go; wait $deps || { cat "$B/deps.log"; exit 1; }
+wait $c1; wait $c2; wait $c3; wait $go; wait $deps || { cat "$B/deps.log"; exit 1; }
 fw() { git -C "$FW" show "$RPI_FIRMWARE_REV:$1"; }
 
 # --- system w pamięci ---
@@ -39,16 +40,22 @@ MODULES="brcmfmac-wcc brcmfmac-cyw brcmfmac-bca brcmfmac cdc_ether rndis_host r8
 for v in "$KERNEL_VERSION+" "$KERNEL_VERSION-v7+"; do
   m=$R/lib/modules/$v; mkdir -p "$m"
   fw "modules/$v/modules.dep" >"$B/modules.dep"
-  python3 -I os/moduly.py "$B/modules.dep" $MODULES >"$B/lista"
-  : >"$m/kolejnosc"
-  while read -r p; do
-    n=$(basename "$p" .xz)
-    fw "modules/$v/$p" | xz -d >"$m/$n"
-    echo "$n" >>"$m/kolejnosc"
-  done <"$B/lista"
+  unpack() { # lista modułów w kolejności ładowania
+    : >"$m/$1"
+    while read -r p; do
+      n=$(basename "$p" .xz)
+      [ -e "$m/$n" ] || fw "modules/$v/$p" | xz -d >"$m/$n"
+      echo "$n" >>"$m/$1"
+    done <"$B/lista"
+  }
+  python3 -I os/moduly.py "$B/modules.dep" $MODULES >"$B/lista"; unpack kolejnosc
+  python3 -I os/moduly.py "$B/modules.dep" hci_uart >"$B/lista"; unpack bluetooth # ładowane dopiero, gdy moduł o to poprosi
 done
 
 python3 -I os/wifi.py "$WF" "$WIFI_FIRMWARE_REV" "$R/lib/firmware/brcm"
+bt() { git -C "$BF" show "$BT_FIRMWARE_REV:debian/firmware/$1" >"$R/lib/firmware/brcm/$2.hcd"; }
+bt broadcom/BCM43430A1.hcd BCM43430A1; bt broadcom/BCM43430B0.hcd BCM43430B0
+bt synaptics/SYN43430A1.hcd BCM43430A1.raspberrypi,model-zero-2-w; bt synaptics/SYN43430B0.hcd BCM43430B0.raspberrypi,model-zero-2-w
 
 find "$R" -exec touch -hd "@$SOURCE_DATE_EPOCH" {} +
 (cd "$R" && find . | LC_ALL=C sort | cpio -o -H newc -R 0:0 --reproducible --quiet | gzip -9n) >"$B/initramfs"

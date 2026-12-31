@@ -26,11 +26,21 @@ type Choice struct {
 	Label string `json:"label"`
 }
 
-// Level to wartość 0–100, którą można kręcić.
+// Level to wartość, którą można kręcić: 0–100% albo we własnym zakresie, np. 16–30°.
 type Level struct {
 	ID    string  `json:"id"`
 	Label string  `json:"label"`
 	Value float64 `json:"value"`
+	Min   float64 `json:"min,omitempty"`
+	Max   float64 `json:"max,omitempty"` // 0 oznacza zakres 0–100%
+	Unit  string  `json:"unit,omitempty"`
+}
+
+func (l *Level) bounds() (lo, hi float64, unit string) {
+	if l == nil || l.Max <= l.Min {
+		return 0, 100, "%"
+	}
+	return l.Min, l.Max, l.Unit
 }
 
 func (e *Entity) level(id string) *Level {

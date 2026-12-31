@@ -241,6 +241,11 @@ function entitySelect(value, onchange, filter, empty) {
     Object.keys(groups).sort((a, b) => (a === 'Panel') - (b === 'Panel') || a.localeCompare(b, 'pl')).map(g => h('optgroup', { label: g }, groups[g].map(e =>
       h('option', { value: e.id, selected: e.id === value }, e.kind === 'page' ? 'Strona ' + e.name : e.name + (e.detail === 'playlista' ? ' (playlista)' : ''))))));
 }
+// Zakres poziomu: zwykle 0–100%, a na przykład temperatura klimatyzatora 16–30°.
+function range(entity, id) {
+  const l = ((byId[entity] || {}).levels || []).find(x => x.id === id) || {};
+  return l.max > (l.min || 0) ? { min: l.min || 0, max: l.max, unit: l.unit || '', mid: String(Math.round(((l.min || 0) + l.max) / 2)) } : { min: 0, max: 100, unit: '%', mid: '50' };
+}
 // Wybór polecenia: urządzenie, a potem co ma zrobić.
 function actionEditor(label, value, set, prefer) {
   const can = e => (e.actions || []).length || (e.levels || []).some(l => l.id !== '@page');
@@ -248,14 +253,15 @@ function actionEditor(label, value, set, prefer) {
   const pickEntity = id => {
     if (!id) return set(undefined);
     const x = byId[id];
-    set({ entity: id, do: x.actions && x.actions.length ? x.actions[0].id : 'level:' + x.levels[0].id, value: x.actions && x.actions.length ? undefined : '50' });
+    set({ entity: id, do: x.actions && x.actions.length ? x.actions[0].id : 'level:' + x.levels[0].id, value: x.actions && x.actions.length ? undefined : range(id, x.levels[0].id).mid });
   };
   const kids = [entitySelect(value ? value.entity : '', pickEntity, can, 'Nic')];
   if (value && e) {
     const list = (e.actions || []).map(a => [a.id, a.label]).concat((e.levels || []).filter(l => l.id !== '@page').map(l => ['level:' + l.id, 'Ustaw: ' + l.label.toLowerCase()]));
     if (!list.some(o => o[0] === value.do)) list.unshift([value.do, value.do]);
-    kids.push(select(list, value.do, v => set({ ...value, do: v, value: v.startsWith('level:') ? value.value || '50' : undefined })));
-    if (value.do.startsWith('level:')) kids.push(h('input', { type: 'number', min: 0, max: 100, value: value.value || '50', 'aria-label': 'Poziom w procentach', onchange: x => set({ ...value, value: x.target.value }) }));
+    kids.push(select(list, value.do, v => set({ ...value, do: v, value: v.startsWith('level:') ? range(value.entity, v.slice(6)).mid : undefined })));
+    const rg = range(value.entity, value.do.slice(6));
+    if (value.do.startsWith('level:')) kids.push(h('input', { type: 'number', min: rg.min, max: rg.max, value: value.value || rg.mid, 'aria-label': `Poziom od ${rg.min} do ${rg.max}${rg.unit}`, onchange: x => set({ ...value, value: x.target.value }) }));
   }
   return h('div.f', { role: 'group', 'aria-label': label }, h('span', null, label), kids,
     !value && prefer && h('button.btn.small', { type: 'button', onclick: () => pickEntity(prefer) }, 'Steruj tym urządzeniem'));
@@ -382,7 +388,7 @@ function knobForm() {
   const out = h('span', null, `Zmiana na jeden ząbek: ${t ? t.step || 2 : 2}%`);
   return [h('h2', null, KNOBS[sel.i]), nameField(c, put, knobName({ ...c, name: '' })),
     field('Obrót', select(list, cur, v => { const [entity, level] = v.split('\n'); set(v ? { entity, level, step: t ? t.step : 2 } : undefined); })),
-    t && t.level !== '@page' && [h('label.f', null, out, h('input', { type: 'range', min: 1, max: 10, value: t.step || 2, oninput: e => { out.textContent = `Zmiana na jeden ząbek: ${e.target.value}%`; }, onchange: e => set({ ...t, step: +e.target.value }) })),
+    t && t.level !== '@page' && [range(t.entity, t.level).unit === '%' && h('label.f', null, out, h('input', { type: 'range', min: 1, max: 10, value: t.step || 2, oninput: e => { out.textContent = `Zmiana na jeden ząbek: ${e.target.value}%`; }, onchange: e => set({ ...t, step: +e.target.value }) })),
       h('label.check', null, h('input', { type: 'checkbox', checked: !t.quiet, onchange: e => set({ ...t, quiet: !e.target.checked }) }), 'Pokaż poziom na klawiszach podczas kręcenia')],
     actionEditor('Naciśnięcie', c.press, v => change(() => { c.press = v; put(); }), t && byId[t.entity] && (byId[t.entity].actions || []).length ? t.entity : null),
     scope];
@@ -467,7 +473,7 @@ function drawShop() {
     const status = () => { const x = mods.find(y => y.id === m.id); state.textContent = x && x.enabled ? x.status : ''; state.className = x && x.enabled && !x.ok ? 'err' : 'dim'; };
     status();
     put(aside, h('div', null, h('h2', null, m.name), h('span.dim', null, 'Wersja ' + m.version)), state, h('p', null, m.about || m.description),
-      h('div', null, h('h3', null, 'Ten moduł może'), h('ul', { style: 'margin:6px 0 0;padding-left:20px' }, m.permissions.lan && h('li', null, 'łączyć się z urządzeniami w sieci domowej'), HTTP(m.permissions).map(x => h('li', null, 'łączyć się z ' + x)), !m.permissions.lan && !HTTP(m.permissions).length && h('li', null, 'działać bez dostępu do sieci'))),
+      h('div', null, h('h3', null, 'Ten moduł może'), h('ul', { style: 'margin:6px 0 0;padding-left:20px' }, m.permissions.lan && h('li', null, 'łączyć się z urządzeniami w sieci domowej'), m.permissions.ble && h('li', null, 'odbierać dane czujników Bluetooth'), HTTP(m.permissions).map(x => h('li', null, 'łączyć się z ' + x)), !m.permissions.lan && !HTTP(m.permissions).length && h('li', null, 'działać bez dostępu do sieci'))),
       m.needs && h('div', null, h('h3', null, 'Czego potrzebuje'), h('p', null, m.needs)),
       m.away ? act('Zainstaluj', 'main', async () => { await api('POST', 'store/' + m.id, {}); await refresh(); detail(); toast('Zainstalowano ' + m.name); })
         : m.enabled ? [

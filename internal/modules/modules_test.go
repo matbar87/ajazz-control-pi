@@ -4,12 +4,14 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -25,6 +27,9 @@ type rig struct {
 	t *testing.T
 	e *core.Engine
 	m *Manager
+
+	mu     sync.Mutex
+	alerts []string
 }
 
 func newRig(t *testing.T) *rig {
@@ -71,9 +76,23 @@ func newRig(t *testing.T) *rig {
 	if err != nil {
 		t.Fatal(err)
 	}
+	r := &rig{t: t, e: e, m: m}
 	m.Init(pkgs)
+	show := m.Host.Alert
+	m.Host.Alert = func(a core.Alert) {
+		show(a)
+		r.mu.Lock()
+		r.alerts = append(r.alerts, a.Text)
+		r.mu.Unlock()
+	}
 	t.Cleanup(func() { m.StopAll(); cancel(); srv.Close() })
-	return &rig{t, e, m}
+	return r
+}
+
+func (r *rig) alerted(text string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Contains(r.alerts, text)
 }
 
 func (r *rig) ent(id string) core.Entity {
@@ -361,4 +380,150 @@ func TestSpotify(t *testing.T) {
 	if b, _ := json.Marshal(r.m.List()); strings.Contains(string(b), "R1") {
 		t.Error("token wyciekł do konfiguratora")
 	}
+}
+
+func TestSinclair(t *testing.T) {
+	r := newRig(t)
+	const a, b = "sinclair:f4911e0a3f2a", "sinclair:f4911e0a77bb"
+	idle := obj{"Pow": 0, "Mod": 1, "SetTem": 24, "WdSpd": 0, "Quiet": 0, "up": true, "drop": 0}
+	fake(t, obj{"f4911e0a3f2a": idle, "f4911e0a77bb": idle})
+	if err := r.m.Configure("sinclair", obj{"ip": "127.0.0.51, 127.0.0.52", "names": "77bb = Salon"}); err != nil {
+		t.Fatal(err)
+	}
+	r.until("oba klimatyzatory", func() bool { return r.ent(a).State == "off" && r.ent(b).State == "off" })
+	if x := r.ent(a); x.Name != "Sypialnia" || x.Status != "Wyłączony, w pokoju 21°" || r.ent(a+".room").Big != "21°" || r.ent(b+".room").Big != "23°" || r.ent(b).Name != "Salon" {
+		t.Errorf("odczyt: %+v %+v", x, r.ent(b))
+	}
+	for i, id := range []string{a, b} {
+		mac := []string{"f4911e0a3f2a", "f4911e0a77bb"}[i]
+		r.do(id, "mode:heat", "")
+		r.do(id, "level:temp", "27")
+		r.do(id, "level:temp", "99") // poza zakresem
+		if x := r.ent(id); x.State != "on" || x.Big != "30°" || !strings.HasPrefix(x.Status, "Grzeje do 30°") {
+			t.Errorf("po poleceniach: %+v", x)
+		}
+		if s := fake(t, nil)[mac]; s["SetTem"] != 30.0 || s["Mod"] != 4.0 || s["Pow"] != 1.0 {
+			t.Errorf("urządzenie: %v", s)
+		}
+	}
+	fake(t, obj{"f4911e0a77bb": obj{"drop": 1}}) // zgubiony pakiet
+	r.do(b, "cooler", "")
+	fake(t, obj{"f4911e0a3f2a": obj{"Pow": 0}}) // pilot
+	r.until("zmiana pilotem", func() bool { return r.ent(a).State == "off" && r.ent(b).Big == "29°" })
+	fake(t, obj{"f4911e0a3f2a": obj{"up": false}})
+	r.fails(a, "on", "nie odpowiada")
+	fake(t, obj{"f4911e0a3f2a": obj{"up": true}})
+}
+
+func TestTimer(t *testing.T) {
+	r := newRig(t)
+	if err := r.m.Configure("timer", obj{"timers": "Herbata = 0,02\nzły\nMakaron = 9", "zones": "Tokio = Asia/Tokyo\nNigdzie = X/Y"}); err != nil {
+		t.Fatal(err)
+	}
+	r.until("start", func() bool { return r.ent("timer:stopwatch").State == "off" })
+	if x := r.ent("timer:t1"); x.Name != "Makaron" || x.Status != "Gotowy" {
+		t.Errorf("minutnik: %+v", x)
+	}
+	if want := time.Now().UTC().Add(9 * time.Hour).Format("15:04"); r.ent("timer:z0").Big != strings.TrimPrefix(want, "0") && r.ent("timer:z0").Big != want {
+		t.Errorf("Tokio: %q, powinno być %q", r.ent("timer:z0").Big, want)
+	}
+	r.do("timer:stopwatch", "cycle", "")
+	r.do("timer:t0", "toggle", "")
+	r.until("sekunda", func() bool { return r.ent("timer:stopwatch").Big == "0:01" })
+	r.do("timer:stopwatch", "cycle", "")
+	if r.ent("timer:stopwatch").State != "info" {
+		t.Error("stoper się nie zatrzymał")
+	}
+	r.do("timer:stopwatch", "cycle", "")
+	if x := r.ent("timer:stopwatch"); x.State != "off" || x.Big != "" {
+		t.Errorf("po wyzerowaniu: %+v", x)
+	}
+	r.until("koniec minutnika", func() bool { return r.ent("timer:t0").State == "off" })
+	if !r.alerted("Herbata") {
+		t.Error("brak powiadomienia na panelu")
+	}
+	r.do("timer:t1", "pause", "")
+	r.do("timer:t1", "plus", "")
+	r.do("timer:t1", "pause", "")
+	if x := r.ent("timer:t1"); x.State != "info" || x.Big != "10:00" {
+		t.Errorf("pauza: %+v", x)
+	}
+}
+
+func TestCalendar(t *testing.T) {
+	r := newRig(t)
+	at := time.Now().Add(5 * time.Minute).UTC()
+	fake(t, obj{"ics": obj{"body": "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:1\r\nDTSTART:" + at.Format("20060102T150405Z") + "\r\nDURATION:PT1H\r\nSUMMARY:Dentysta\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"}})
+	if err := r.m.Configure("calendar", obj{"url1": "https://calendar.google.com/calendar/ical/x/basic.ics"}); err != nil {
+		t.Fatal(err)
+	}
+	r.until("wydarzenie", func() bool { return r.ent("calendar:next").Label == "Dentysta" })
+	if !r.alerted("Dentysta") {
+		t.Error("brak przypomnienia")
+	}
+	fake(t, obj{"ics": obj{"body": ""}})
+	if err := r.m.Configure("calendar", obj{"url1": "https://calendar.google.com/zly"}); err != nil {
+		t.Fatal(err)
+	}
+	r.until("zły adres", func() bool {
+		return slices.ContainsFunc(r.m.List(), func(i Info) bool { return i.ID == "calendar" && strings.Contains(i.Status, "nieprawidłowy") })
+	})
+}
+
+func TestXiaomi(t *testing.T) {
+	r := newRig(t)
+	const vac, cam, temp, hum = "xiaomi:111", "xiaomi:222", "xiaomi:blt.3.1abc.t", "xiaomi:blt.3.1abc.h"
+	fake(t, obj{"mi": obj{"scanned": false, "session": true, "local": true}})
+	fake(t, obj{"mi": obj{"v": obj{"111": obj{"2.1": 4, "2.19": 1, "3.1": 88}, "222": obj{"2.1": true, "5.1": false}}}})
+	if err := r.m.Configure("xiaomi", obj{}); err != nil {
+		t.Fatal(err)
+	}
+	r.fails(vac, "start", "niedostępne")
+	x, err := r.m.Setup("xiaomi", "login", nil)
+	if err != nil || !strings.Contains(fmt.Sprint(x), "longPolling/login?ticket=lp_1") {
+		t.Fatalf("logowanie: %v %v", x, err)
+	}
+	fake(t, obj{"mi": obj{"scanned": true}})
+	r.until("urządzenia", func() bool { return r.ent(vac).State == "off" && r.ent(cam).State == "on" && r.ent(temp).Big != "" })
+	if v := r.ent(vac); v.Status != "Ładuje się, bateria 88%" || v.Link != "Lokalnie" || r.ent(vac+".b").Big != "88%" {
+		t.Errorf("odkurzacz: %+v", v)
+	}
+	if c := r.ent(cam); c.Status != "Nagrywa i czuwa" || c.Link != "Przez internet" || len(c.Actions) != 5 {
+		t.Errorf("kamera: %+v", c)
+	}
+	if r.ent(temp).Big != "−3,4°" || r.ent(hum).Big != "51%" || !strings.HasSuffix(r.ent(temp).Status, "bateria 90%") {
+		t.Errorf("czujnik: %+v %+v", r.ent(temp), r.ent(hum))
+	}
+	r.do(vac, "toggle", "")
+	r.until("sprząta", func() bool { return strings.HasPrefix(r.ent(vac).Status, "Sprząta, bateria") })
+	r.do(vac, "fan", "")
+	r.do(vac, "toggle", "")
+	r.until("pauza", func() bool { return strings.HasPrefix(r.ent(vac).Status, "Pauza") })
+	if !called(t, `miio set_properties [{"did": "111", "siid": 2, "piid": 19, "value": 2}]`) {
+		t.Error("moc ssania nie poszła siecią domową")
+	}
+	r.do(cam, "toggle", "")
+	r.do(cam, "motion", "")
+	if c := r.ent(cam); c.State != "off" || c.Status != "Uśpiona" {
+		t.Errorf("uśpiona kamera: %+v", c)
+	}
+	// Prawdziwy komunikat czujnika z testów biblioteki xiaomi-ble: 46,7% wilgotności.
+	adv := "\x04\x3e\x22\x02\x01\x00\x00\xf4\x83\x02\x38\xc1\xa4\x16\x15\x16\x95\xfe" + "XX[\x05P\xf4\x83\x028\xc1\xa4\x95\xefXv<&\x00\x00\x97\xe2\xab\xb5"
+	b := []byte(adv)
+	b[13], b[14] = byte(len(b)-14), byte(len(b)-15)
+	r.m.Host.BLE.Packet(append(b, 0xC4))
+	r.until("Bluetooth", func() bool { return r.ent(hum).Big == "47%" && r.ent(hum).Link == "Bluetooth" })
+	// Klucz dostępu wygasa, a sieć domowa milknie: moduł odnawia klucz i przechodzi na chmurę.
+	fake(t, obj{"mi": obj{"token": "stary", "local": false}})
+	r.do(vac, "dock", "")
+	r.until("wraca przez chmurę", func() bool { x := r.ent(vac); return strings.HasPrefix(x.Status, "Wraca do stacji") && x.Link == "Przez internet" })
+	if !called(t, "xiaomi renew PASS") || called(t, "xiaomi zły podpis") || called(t, "miio zły") {
+		t.Error("odnawianie klucza albo podpisy są złe")
+	}
+	fake(t, obj{"mi": obj{"token": "stary", "session": false}})
+	r.fails(cam, "on", "Zaloguj się ponownie")
+	if _, err := r.m.Setup("xiaomi", "logout", nil); err != nil {
+		t.Fatal(err)
+	}
+	fake(t, obj{"mi": obj{"local": true}})
 }

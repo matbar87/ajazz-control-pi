@@ -1,0 +1,356 @@
+// Urządzenia Xiaomi opisuje MIoT-Spec: właściwość ma adres [siid, piid], a czynność [siid, aiid].
+// Polecenia idą najpierw siecią domową (miIO, UDP 54321), a gdy to się nie uda, przez chmurę.
+const REGIONS = ['de', 'cn', 'sg', 'us', 'ru', 'i2'], ACCOUNT = 'https://account.xiaomi.com';
+const query = o => Object.keys(o).map(k => encodeURIComponent(k) + '=' + encodeURIComponent(o[k])).join('&');
+const unwrap = s => JSON.parse(s.replace('&&&START&&&', ''));
+const now = () => Date.now();
+
+let auth = store.get('auth');           // {userId, cUserId, passToken, ssecurity, token}
+let devices = store.get('devices') || []; // [{did, name, model, region, token, ip, key, map, online}]
+const maps = store.get('maps') || {};   // model → {prop: {nazwa: [siid, piid]}, act: {...}, list: {...}}
+const state = {};                       // did → {v: {nazwa: wartość}, seen, ble, miss}
+const local = {};                       // did → {id, ts, at, dead}
+let failed = '', login = 0;
+
+// ---- opisy modeli wbudowane, żeby najczęstsze urządzenia działały bez pobierania ----
+const MAPS = {
+  'miaomiaoce.sensor_ht.t2': { prop: { temperature: [2, 1], humidity: [2, 2], battery: [3, 1] }, act: {}, list: {} },
+  'viomi.vacuum.v19': {
+    prop: { status: [2, 1], fault: [2, 2], fan: [2, 19], battery: [3, 1] },
+    act: { start: [2, 1], stop: [2, 2], pause: [2, 3], dock: [2, 4], find: [8, 2] },
+    list: { status: [[0, 'Sleep'], [1, 'Idle'], [2, 'Paused'], [3, 'Go Charging'], [4, 'Charging'], [5, 'Sweeping'], [6, 'Sweeping And Mopping'], [7, 'Mopping']], fan: [[0, 'Silent'], [1, 'Basic'], [2, 'Medium'], [3, 'Strong']] }
+  }
+};
+function readSpec(spec) { // MIoT-Spec → nasza mapa
+  const m = { prop: {}, act: {}, list: {} }, word = t => t.split(':')[3];
+  const services = spec.services || [], vacuum = services.some(s => word(s.type) === 'vacuum'), camera = services.some(s => word(s.type) === 'camera-control');
+  const put = (name, s, p) => { if (!m.prop[name]) { m.prop[name] = [s.iid, p.iid]; if (p['value-list']) m.list[name] = p['value-list'].map(x => [x.value, x.description]); if (p['value-range']) m.list[name + 'Range'] = p['value-range']; } };
+  for (const s of services) {
+    const sn = word(s.type);
+    if (sn === 'device-information') continue;
+    for (const p of s.properties || []) {
+      const pn = word(p.type), rd = p.access.includes('read'), rw = rd && p.access.includes('write');
+      if (rd && pn === 'temperature') put('temperature', s, p);
+      else if (rd && pn === 'relative-humidity') put('humidity', s, p);
+      else if (rd && pn === 'battery-level') put('battery', s, p);
+      else if (vacuum && sn === 'vacuum' && pn === 'status') put('status', s, p);
+      else if (vacuum && sn === 'vacuum' && pn === 'fault') put('fault', s, p);
+      else if (vacuum && rw && (pn === 'suction-level' || pn === 'fan-level' || sn === 'vacuum' && pn === 'mode')) put('fan', s, p);
+      else if (camera && sn === 'indicator-light' && pn === 'on') put('led', s, p);
+      else if (camera && rw && sn === 'motion-detection' && pn === 'motion-detection') put('motion', s, p);
+      else if (rw && pn === 'on' && !vacuum && (!camera || sn === 'camera-control')) put('on', s, p);
+      else if (rw && pn === 'brightness' && sn === 'light') put('brightness', s, p);
+    }
+    for (const a of s.actions || []) {
+      const an = word(a.type), id = [s.iid, a.iid];
+      if (a.in && a.in.length) continue;
+      const k = { 'start-sweep': 'start', 'stop-sweeping': 'stop', pause: 'pause', 'pause-sweeping': 'pause', 'start-charge': 'dock', 'find-device': 'find', position: 'find', identify: 'find' }[an];
+      if (k && vacuum && !m.act[k]) m.act[k] = id;
+    }
+  }
+  return m;
+}
+async function mapFor(d) {
+  if (MAPS[d.model]) return MAPS[d.model];
+  if (maps[d.model]) return maps[d.model];
+  const get = async u => { const r = await http({ url: 'https://miot-spec.org/miot-spec-v2/' + u, timeout: 40000 }); if (r.status !== 200) throw new Error('Serwer opisów odpowiedział ' + r.status); return r.body; };
+  try {
+    let urn = d.urn;
+    if (!urn) { // spis wszystkich modeli jest duży, więc szukamy w tekście
+      const s = await get('instances?status=released'), at = s.indexOf(`"model":"${d.model}"`);
+      if (at < 0) throw new Error('nieznany model ' + d.model);
+      urn = (/"type":"([^"]+)"/.exec(s.slice(s.lastIndexOf('{', at), s.indexOf('}', at))) || [])[1];
+    }
+    maps[d.model] = readSpec(JSON.parse(await get('instance?type=' + encodeURIComponent(urn))));
+    store.set('maps', maps);
+    return maps[d.model];
+  } catch (e) { log(d.model + ':', e.message); return /\.camera\./.test(d.model) ? { prop: { on: [2, 1] }, act: {}, list: {} } : null; }
+}
+
+// ---- chmura ----
+async function cloud(region, path, data, again) {
+  if (!auth) throw new Error('Najpierw zaloguj się do Xiaomi');
+  const api = path.startsWith('/') ? path : '/' + path, sec = bytes.fromB64(auth.ssecurity);
+  const nonce = bytes.concat(crypto.random(8), bytes.u32(Math.floor(now() / 60000)));
+  const key = crypto.sha256(bytes.concat(sec, nonce)), signed = bytes.b64(key);
+  const p = { data: JSON.stringify(data) };
+  const sign = () => bytes.b64(crypto.sha1('POST&' + api + '&' + Object.keys(p).map(k => k + '=' + p[k]).join('&') + '&' + signed));
+  p.rc4_hash__ = sign();
+  for (const k in p) p[k] = bytes.b64(crypto.rc4(key, p[k], 1024));
+  p.signature = sign(); p.ssecurity = auth.ssecurity; p._nonce = bytes.b64(nonce);
+  const r = await http({
+    method: 'POST', url: `https://${region === 'cn' ? '' : region + '.'}api.io.mi.com/app${api}`, body: query(p), timeout: 20000,
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'Android-7.1.1-1.0.0-ONEPLUS A3010-136-ABCDEFABCDEF APP/xiaomi.smarthome APPV/62830', 'x-xiaomi-protocal-flag-cli': 'PROTOCAL-HTTP2', 'MIOT-ENCRYPT-ALGORITHM': 'ENCRYPT-RC4', 'Accept-Encoding': 'identity',
+      Cookie: `userId=${auth.userId}; yetAnotherServiceToken=${auth.token}; serviceToken=${auth.token}; locale=pl_PL; timezone=GMT+01:00; is_daylight=0; dst_offset=0; channel=MI_APP_STORE` }
+  });
+  let j;
+  try { j = JSON.parse(r.body); } catch (e) { try { j = JSON.parse(bytes.text(crypto.rc4(key, bytes.fromB64(r.body.trim()), 1024))); } catch (x) { throw new Error('Chmura Xiaomi odpowiedziała błędem ' + r.status); } }
+  if (r.status === 401 || j.code === 2 || j.code === 3 || /auth err|invalid signature|SERVICETOKEN_EXPIRED/i.test(j.message || '')) {
+    if (again) throw new Error('Logowanie wygasło. Zaloguj się ponownie');
+    await renew();
+    return cloud(region, path, data, true);
+  }
+  if (j.code) throw new Error('Chmura Xiaomi: ' + (j.message || j.code));
+  return j.result;
+}
+async function finish(j) { // wynik logowania → klucz dostępu do urządzeń
+  const r = await http({ url: j.location, timeout: 20000 });
+  if (r.status !== 200 || !r.cookies.serviceToken) throw new Error('Xiaomi nie wydało klucza dostępu');
+  auth = { userId: j.userId, cUserId: j.cUserId, passToken: j.passToken, ssecurity: j.ssecurity, token: r.cookies.serviceToken };
+  store.set('auth', auth);
+}
+let renewing = null;
+const renew = () => renewing = renewing || (async () => {
+  const r = await http({ url: ACCOUNT + '/pass/serviceLogin?sid=xiaomiio&_json=true', headers: { Cookie: `userId=${auth.userId}; passToken=${auth.passToken}` } });
+  const j = unwrap(r.body);
+  if (!j.ssecurity || !j.location) { auth = null; store.set('auth', null); throw new Error('Logowanie wygasło. Zaloguj się ponownie'); }
+  await finish(Object.assign({ userId: auth.userId, cUserId: auth.cUserId, passToken: auth.passToken }, j));
+})().finally(() => { renewing = null; });
+
+async function loadDevices() {
+  const found = {};
+  let error = null, answered = false;
+  await Promise.all(REGIONS.map(async region => {
+    const add = d => { if (d && d.did && !/^(lumi|group)\./.test(d.did)) found[d.did] = Object.assign(found[d.did] || {}, { did: String(d.did), name: d.name, model: d.model, region, token: d.token, ip: d.localip, mac: String(d.mac || '').toLowerCase().replace(/:/g, ''), online: d.isOnline !== false, urn: d.spec_type }); };
+    try {
+      ((await cloud(region, 'home/device_list', { getVirtualModel: false, getHuamiDevices: 1, get_split_device: false, support_smart_home: true })).list || []).forEach(add);
+      answered = true;
+      const homes = await cloud(region, 'v2/homeroom/gethome', { fg: true, fetch_share: true, fetch_share_dev: true, limit: 300, app_ver: 7 });
+      for (const h of homes.homelist || []) ((await cloud(region, 'v2/home/home_device_list', { home_owner: h.uid || +auth.userId, home_id: +h.id, limit: 200, get_split_device: true, support_smart_home: true })).device_info || []).forEach(add);
+    } catch (e) { error = e; if (region === 'de' || region === 'cn') log(region + ':', e.message); }
+  }));
+  if (!answered) throw error || new Error('Chmura Xiaomi nie odpowiada');
+  const out = Object.values(found);
+  for (const d of out) {
+    const old = devices.find(x => x.did === d.did) || {};
+    d.key = old.key; d.map = await mapFor(d);
+    if (/^blt\./.test(d.did) && !d.key) try { d.key = (await cloud(d.region, 'v2/device/blt_get_beaconkey', { did: d.did, pdid: 1 })).beaconkey; } catch (e) { log('klucz czujnika:', e.message); }
+  }
+  devices = out.filter(d => d.map && Object.keys(d.map.prop).length);
+  store.set('devices', devices);
+}
+
+// ---- miIO w sieci domowej ----
+let sock = null, seq = Math.floor(now() / 1000) % 1000000;
+const calls = {}; // id polecenia → odpowiedź
+const HELLO = bytes.fromHex('21310020' + 'f'.repeat(56));
+function onUDP(b, ip) {
+  if (b.length < 32 || b[0] !== 0x21 || b[1] !== 0x31) return;
+  const d = devices.find(x => x.ip === ip && x.token);
+  if (!d) return;
+  const l = local[d.did] = local[d.did] || {};
+  if (b.length === 32) { l.id = b.slice(8, 12); l.ts = bytes.readU32(b, 12); l.at = now(); if (l.hello) l.hello(); return; }
+  const token = bytes.fromHex(d.token), key = crypto.md5(token), iv = crypto.md5(bytes.concat(key, token));
+  if (!bytes.equal(crypto.md5(bytes.concat(b.slice(0, 16), token, b.slice(32))), b.slice(16, 32))) return;
+  try {
+    const j = JSON.parse(bytes.text(crypto.cbcDecrypt(key, iv, b.slice(32))).replace(/\0+$/, ''));
+    if (calls[j.id]) calls[j.id](j);
+  } catch (e) { log('miIO:', e.message); }
+}
+const waitFor = (ms, arm) => new Promise((ok, no) => { const t = setTimeout(() => no(new Error('brak odpowiedzi')), ms); arm(x => { clearTimeout(t); ok(x); }); });
+async function lan(d, method, params) {
+  const l = local[d.did] = local[d.did] || {};
+  if (!sock || !d.ip || !/^[0-9a-f]{32}$/i.test(d.token || '') || l.dead > now()) throw new Error('niedostępne lokalnie');
+  try {
+    if (!l.id || now() - l.at > 60000) await waitFor(1500, ok => { l.hello = ok; sock.send(HELLO, d.ip, 54321); });
+    const token = bytes.fromHex(d.token), key = crypto.md5(token), iv = crypto.md5(bytes.concat(key, token));
+    for (let n = 0; ; n++) {
+      const id = seq = seq % 9999999 + 1;
+      const body = crypto.cbcEncrypt(key, iv, JSON.stringify({ id, method, params }) + '\0'), len = body.length + 32;
+      const head = bytes.concat([0x21, 0x31, len >> 8, len & 255, 0, 0, 0, 0], l.id, bytes.u32(l.ts + Math.floor((now() - l.at) / 1000) + 1));
+      try {
+        const j = await waitFor(1500, ok => { calls[id] = ok; sock.send(bytes.concat(head, crypto.md5(bytes.concat(head, token, body)), body), d.ip, 54321); });
+        l.fails = 0;
+        if (j.error) throw Object.assign(new Error('Urządzenie odmówiło: ' + (j.error.message || j.error.code)), { said: true });
+        return j.result;
+      } catch (e) { if (e.said || n) throw e; } finally { delete calls[id]; }
+    }
+  } catch (e) {
+    if (!e.said && (l.fails = (l.fails || 0) + 1) >= 2) { l.dead = now() + 600000; l.fails = 0; l.id = null; }
+    throw e;
+  }
+}
+
+// ---- odczyt i polecenia ----
+const st = did => state[did] = state[did] || { v: {}, hold: {}, seen: 0, ble: 0 };
+const good = r => r && (r.code === 0 || r.code === undefined) && r.value !== undefined;
+function take(d, list, via) {
+  const s = st(d.did), names = Object.keys(d.map.prop);
+  let any = false;
+  for (const r of list || []) {
+    const n = names.find(k => d.map.prop[k][0] === r.siid && d.map.prop[k][1] === r.piid);
+    if (!n || !good(r)) continue;
+    any = true;
+    if (!(s.hold[n] > now()) && !(s.ble > now() - 1800000 && (n === 'temperature' || n === 'humidity'))) s.v[n] = r.value;
+  }
+  if (any) { s.seen = now(); s.via = via; }
+  return any;
+}
+const reads = d => Object.values(d.map.prop).map(p => ({ did: d.did, siid: p[0], piid: p[1] }));
+const isVac = d => !!(d.map.act.start || d.map.prop.status);
+async function poll(which) {
+  const rest = [];
+  await Promise.all(devices.filter(which).map(async d => {
+    try { if (!take(d, await lan(d, 'get_properties', reads(d)), 'lan')) rest.push(d); } catch (e) { rest.push(d); }
+  }));
+  if (!auth) return publish();
+  for (const region of new Set(rest.map(d => d.region))) {
+    const some = rest.filter(d => d.region === region), all = some.flatMap(reads);
+    try {
+      for (let i = 0; i < all.length; i += 60) {
+        const got = await cloud(region, 'miotspec/prop/get', { params: all.slice(i, i + 60) });
+        for (const d of some) take(d, (got || []).filter(x => String(x.did) === d.did), 'cloud');
+      }
+      failed = '';
+    } catch (e) { failed = String(e.message || e); }
+  }
+  publish();
+}
+async function either(d, method, path, one, params) { // jedno polecenie dwiema drogami
+  let r, said = null;
+  try { r = await lan(d, method, one); } catch (e) { said = e.said ? e : null; }
+  if (r === undefined) { if (said && !auth) throw said; r = await cloud(d.region, 'miotspec/' + path, { params }); }
+  const x = Array.isArray(r) ? r[0] : r;
+  if (x && x.code < 0) throw new Error(x.code === -704042011 || x.code === -9999 ? 'Urządzenie jest niedostępne' : 'Urządzenie odmówiło, błąd ' + x.code);
+}
+async function set(d, name, value) {
+  const [siid, piid] = d.map.prop[name], p = [{ did: d.did, siid, piid, value }];
+  await either(d, 'set_properties', 'prop/set', p, p);
+  const s = st(d.did); s.v[name] = value; s.hold[name] = now() + 6000; publish();
+}
+async function act(d, name) {
+  const a = d.map.act[name];
+  if (!a) throw new Error('To urządzenie tego nie potrafi');
+  const p = { did: d.did, siid: a[0], aiid: a[1], in: [] };
+  await either(d, 'action', 'action', p, p);
+}
+
+// ---- czujniki przez Bluetooth (MiBeacon) ----
+function onBeacon(mac, b, rssi) {
+  if (b.length < 5) return;
+  const d = devices.find(x => x.mac === mac && x.key !== undefined);
+  if (!d) return;
+  const fc = b[0] | b[1] << 8, macIn = fc & 0x10;
+  let i = 5 + (macIn ? 6 : 0);
+  if (!(fc & 0x40)) return; // bez danych
+  if (fc & 0x20) i += b[i] & 0x20 ? 3 : 1;
+  let p = b.slice(i);
+  if (fc & 8) {
+    if (!d.key || b.length < i + 8) return;
+    const n = b.length, addr = bytes.fromHex(mac).reverse();
+    try { p = crypto.ccmDecrypt(bytes.fromHex(d.key), bytes.concat(addr, b.slice(2, 5), b.slice(n - 7, n - 4)), bytes.concat(b.slice(i, n - 7), b.slice(n - 4)), bytes.from([0x11]), 4); } catch (e) { return; }
+  }
+  const s = st(d.did);
+  for (let k = 0; k + 3 <= p.length; k += 3 + p[k + 2]) {
+    const id = p[k] | p[k + 1] << 8, x = p.slice(k + 3, k + 3 + p[k + 2]), u = x[0] | x[1] << 8;
+    if (x.length < p[k + 2]) break;
+    if (id === 0x1004 || id === 0x100D) s.v.temperature = (u << 16 >> 16) / 10;
+    if (id === 0x1006) s.v.humidity = u / 10;
+    if (id === 0x100D) s.v.humidity = (x[2] | x[3] << 8) / 10;
+    if (id === 0x100A) s.v.battery = x[0];
+    if ([0x1004, 0x1006, 0x100A, 0x100D].includes(id)) { s.seen = s.ble = now(); s.via = 'ble'; }
+  }
+  publish();
+}
+
+// ---- co widać na panelu ----
+const FAULTS = { 501: 'zablokowane koła', 502: 'słaba bateria', 503: 'brak pojemnika na kurz', 508: 'nierówna podłoga', 509: 'czujnik krawędzi', 510: 'czujnik zderzenia', 511: 'nie wrócił do stacji', 512: 'nie wrócił do stacji', 513: 'nie może przejechać', 514: 'utknął', 515: 'błąd ładowania', 521: 'brak zbiornika wody', 522: 'brak mopa', 525: 'mało wody', 528: 'brak pojemnika na kurz' };
+const VACUUM = [[/sweep.*mop/i, 'Sprząta i mopuje', 'on'], [/pause/i, 'Pauza', 'info'], [/go ?charging|back|return/i, 'Wraca do stacji', 'info'], [/charg/i, 'Ładuje się', 'off'], [/mopping/i, 'Mopuje', 'on'], [/sweep|clean/i, 'Sprząta', 'on'], [/error|fault/i, 'Błąd', 'info']];
+const FANS = [[/silent|quiet/i, 'cicha'], [/basic|standard/i, 'zwykła'], [/medium/i, 'średnia'], [/strong|turbo|max/i, 'mocna']];
+const word = (d, name) => ((d.map.list[name] || []).find(x => x[0] === st(d.did).v[name]) || [])[1] || '';
+const vacState = d => { const w = word(d, 'status'); return w ? VACUUM.find(x => x[0].test(w)) || [0, 'Czeka', 'off'] : [0, 'Czeka', 'off']; };
+const shown = v => String(Math.round(v * 10) / 10).replace('.', ',').replace('-', '−');
+const alive = (d, s) => s.seen > now() - (d.map.prop.temperature && !isVac(d) ? 5400000 : 300000);
+
+function publish() {
+  const out = [], TG = [{ id: 'toggle', label: 'Przełącz' }, { id: 'on', label: 'Włącz' }, { id: 'off', label: 'Wyłącz' }];
+  let ok = 0;
+  for (const d of devices) {
+    const s = st(d.did), v = s.v, up = alive(d, s), m = d.map;
+    if (up) ok++;
+    const base = { name: d.name, link: up ? { lan: 'Lokalnie', ble: 'Bluetooth', cloud: 'Przez internet' }[s.via] : 'Brak połączenia' }, off = { state: 'offline', status: 'Brak odpowiedzi', big: '' };
+    const add = (id, x) => out.push(Object.assign({ id }, base, x, up ? {} : off));
+    const bat = v.battery !== undefined ? `bateria ${v.battery}%` : '';
+    if (isVac(d)) {
+      const [, text, on] = vacState(d), bad = v.fault >= 500 && v.fault < 600 && on !== 'on' ? FAULTS[v.fault] || 'błąd ' + v.fault : '', fan = (FANS.find(x => x[0].test(word(d, 'fan'))) || [])[1];
+      add(d.did, { kind: 'vacuum', detail: 'odkurzacz', icon: 'vacuum', state: on, status: [bad ? 'Uwaga: ' + bad : text, bat, on === 'on' && fan ? 'moc ' + fan : ''].filter(Boolean).join(', '),
+        actions: [{ id: 'toggle', label: 'Sprzątaj lub wstrzymaj' }, { id: 'start', label: 'Sprzątaj' }, { id: 'pause', label: 'Wstrzymaj' }, { id: 'dock', label: 'Wróć do stacji' }].concat(m.act.find ? [{ id: 'find', label: 'Odezwij się' }] : [], m.prop.fan ? [{ id: 'fan', label: 'Następna moc ssania' }] : []) });
+      if (v.battery !== undefined) add(d.did + '.b', { name: d.name + ': bateria', label: d.name, kind: 'value', icon: 'power', detail: 'odczyt', state: 'info', big: v.battery + '%', status: `Bateria ${v.battery}%` });
+      continue;
+    }
+    if (m.prop.on) {
+      const cam = /\.camera\./.test(d.model), on = !!v.on;
+      add(d.did, { kind: cam ? 'camera' : m.prop.brightness ? 'light' : 'switch', detail: cam ? 'kamera' : m.prop.brightness ? 'lampa' : 'urządzenie', icon: cam ? 'camera' : m.prop.brightness ? 'lamp' : 'power', state: on ? 'on' : 'off', status: cam ? on ? 'Nagrywa i czuwa' : 'Uśpiona' : on ? 'Włączone' : 'Wyłączone',
+        actions: (cam ? [{ id: 'toggle', label: 'Obudź lub uśpij' }, { id: 'on', label: 'Obudź' }, { id: 'off', label: 'Uśpij' }] : TG).concat(m.prop.motion ? [{ id: 'motion', label: 'Wykrywanie ruchu' }] : [], m.prop.led ? [{ id: 'led', label: 'Dioda' }] : []),
+        levels: m.prop.brightness ? [{ id: 'brightness', label: 'Jasność', value: v.brightness || 0 }] : [] });
+    }
+    if (m.prop.temperature) add(d.did + '.t', { name: d.name + ': temperatura', label: d.name, kind: 'value', icon: 'thermometer', detail: 'odczyt', state: 'info', big: v.temperature === undefined ? '' : shown(v.temperature) + '°', status: v.temperature === undefined ? 'Czeka na odczyt' : [shown(v.temperature) + '°C', bat].filter(Boolean).join(', ') });
+    if (m.prop.humidity) add(d.did + '.h', { name: d.name + ': wilgotność', label: d.name, kind: 'value', icon: 'drop', detail: 'odczyt', state: 'info', big: v.humidity === undefined ? '' : Math.round(v.humidity) + '%', status: v.humidity === undefined ? 'Czeka na odczyt' : [shown(v.humidity) + '% wilgotności', bat].filter(Boolean).join(', ') });
+  }
+  entities.set(out);
+  if (login > now()) return status('Czekam, aż zalogujesz się na stronie Xiaomi', false);
+  if (!auth) return status(failed || 'Zaloguj się do Xiaomi', false);
+  status(failed || (devices.length ? `Połączone urządzenia: ${ok} z ${devices.length}` : 'Na koncie nie ma urządzeń, które potrafię obsłużyć'), !failed && ok > 0);
+}
+
+async function refresh() {
+  if (!auth) return publish();
+  try { await loadDevices(); failed = ''; } catch (e) { failed = String(e.message || e); }
+  await poll(() => true);
+}
+async function awaitLogin(j, mine) {
+  while (now() < mine && login === mine) {
+    let r; try { r = await http({ url: j.lp, timeout: 55000 }); } catch (e) { await sleep(1000); continue; }
+    if (login !== mine) return;
+    if (r.status !== 200) { await sleep(1000); continue; }
+    login = 0;
+    try { await finish(unwrap(r.body)); failed = ''; } catch (e) { failed = String(e.message || e); return publish(); }
+    return refresh();
+  }
+  if (login === mine) { login = 0; failed = 'Logowanie nie zostało dokończone'; publish(); }
+}
+
+module.exports = {
+  start() {
+    sock = net.udp(0, onUDP);
+    if (settings.ble !== false) ble.listen(0xFE95, onBeacon);
+    publish(); refresh();
+    let n = 0;
+    setInterval(() => { n++; poll(d => isVac(d) && vacState(d)[2] === 'on' || n % 3 === 0 && (!d.map.prop.temperature || isVac(d)) || n % 12 === 0); }, 10000);
+    setInterval(refresh, 6 * 3600000);
+  },
+  async action(eid, what) {
+    const d = devices.find(x => x.did === eid);
+    if (!d) throw new Error('Urządzenie jest niedostępne');
+    const v = st(d.did).v;
+    if (isVac(d)) {
+      const on = vacState(d)[2] === 'on';
+      if (what === 'fan') {
+        const l = d.map.list.fan || [];
+        if (!l.length) throw new Error('To urządzenie tego nie potrafi');
+        await set(d, 'fan', l[(l.findIndex(x => x[0] === v.fan) + 1) % l.length][0]);
+      } else await act(d, what === 'toggle' ? on ? d.map.act.pause ? 'pause' : 'stop' : 'start' : what);
+      if (what !== 'find') for (const t of [1500, 5000]) setTimeout(() => poll(x => x === d), t);
+      return;
+    }
+    if (what === 'motion' || what === 'led') return set(d, what, !v[what]);
+    if (!d.map.prop.on) throw new Error('To urządzenie tylko podaje odczyt');
+    await set(d, 'on', what === 'toggle' ? !v.on : what === 'on');
+  },
+  level(eid, id, value) {
+    const d = devices.find(x => x.did === eid);
+    if (!d || !d.map.prop[id]) throw new Error('Urządzenie jest niedostępne');
+    const [lo, hi] = d.map.list[id + 'Range'] || [1, 100];
+    return set(d, id, Math.max(lo, Math.round(lo + (hi - lo) * value / 100)));
+  },
+  async setup(step) {
+    if (step === 'logout') { auth = null; devices = []; login = 0; failed = ''; for (const k of ['auth', 'devices']) store.set(k, null); publish(); return { message: 'Wylogowano. Klucze zostały usunięte z panelu.' }; }
+    if (step === 'refresh') { if (!auth) throw new Error('Najpierw zaloguj się do Xiaomi'); await loadDevices(); poll(() => true); return { message: `Znalezione urządzenia: ${devices.length}` }; }
+    const r = await http({ url: ACCOUNT + '/longPolling/loginUrl?' + query({ _qrsize: 480, qs: '%3Fsid%3Dxiaomiio%26_json%3Dtrue', callback: 'https://sts.api.io.mi.com/sts', _hasLogo: 'false', sid: 'xiaomiio', serviceParam: '', _locale: 'pl_PL', _dc: now() }) });
+    const j = r.status === 200 ? unwrap(r.body) : {};
+    if (!j.loginUrl || !j.lp) throw new Error('Xiaomi nie otworzyło logowania, spróbuj za chwilę');
+    login = now() + Math.min(j.timeout || 300, 600) * 1000;
+    awaitLogin(j, login); publish();
+    return { open: j.loginUrl, message: 'Zaloguj się w nowej karcie. Po zalogowaniu urządzenia pojawią się tu same.' };
+  }
+};

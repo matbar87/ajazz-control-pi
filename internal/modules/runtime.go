@@ -31,6 +31,7 @@ import (
 
 	"github.com/dop251/goja"
 
+	"github.com/matbar87/ajazz-control-pi/internal/ble"
 	"github.com/matbar87/ajazz-control-pi/internal/core"
 	"github.com/matbar87/ajazz-control-pi/internal/mdns"
 	"github.com/matbar87/ajazz-control-pi/internal/render"
@@ -43,7 +44,7 @@ var prelude = sync.OnceValue(func() *goja.Program { return goja.MustCompile("pre
 
 const (
 	jobLimit  = 10 * time.Second // najdłuższy nieprzerwany czas pracy kodu modułu
-	bodyLimit = 4 << 20
+	bodyLimit = 12 << 20
 	maxConns  = 64
 )
 
@@ -51,6 +52,7 @@ const (
 type Host struct {
 	Client   *http.Client
 	MDNS     *mdns.Server
+	BLE      *ble.Scanner
 	Entities func(module string, list []core.Entity)
 	Status   func(module, text string, ok bool)
 	Load     func(module string) map[string]any
@@ -398,9 +400,12 @@ func (r *Runtime) bind(settings map[string]any) {
 				return nil, simplify(err)
 			}
 			defer resp.Body.Close()
-			b, err := io.ReadAll(io.LimitReader(resp.Body, bodyLimit))
+			b, err := io.ReadAll(io.LimitReader(resp.Body, bodyLimit+1))
 			if err != nil {
 				return nil, simplify(err)
+			}
+			if len(b) > bodyLimit {
+				return nil, errors.New("odpowiedź serwera jest za duża")
 			}
 			h := map[string]string{}
 			for k := range resp.Header {
@@ -415,6 +420,18 @@ func (r *Runtime) bind(settings map[string]any) {
 			}, nil
 		})
 	})
+	set("ble", map[string]any{"listen": func(uuid int, fn goja.Callable) func() {
+		if !r.pkg.Manifest.Permissions.BLE {
+			r.throw(errors.New("moduł nie ma zgody na odbiór Bluetooth"))
+		}
+		stop := r.host.BLE.Listen(func(a ble.Advert) {
+			if int(a.UUID) == uuid {
+				r.post(func() { r.emit(fn, a.Addr, a.Data, a.RSSI) })
+			}
+		})
+		context.AfterFunc(r.ctx, stop)
+		return stop
+	}})
 	set("net", map[string]any{"tcp": r.tcp, "udp": r.udp, "mdns": func(typ string, fn goja.Callable) func() {
 		r.throw(r.needLAN())
 		stop := r.host.MDNS.Browse(typ, func(s mdns.Service) { r.post(func() { r.emit(fn, s) }) })

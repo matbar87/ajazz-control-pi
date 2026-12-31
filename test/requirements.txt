@@ -4,3 +4,7 @@ soco
 zeroconf
 pycryptodome
 cryptography
+greeclimate
+icalendar
+recurring-ical-events
+python-miio
