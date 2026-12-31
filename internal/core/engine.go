@@ -32,32 +32,43 @@ type Looks [config.Keys]render.Look
 type Engine struct {
 	Cfg     *config.Store
 	Dismiss func() // naciśnięcie czegokolwiek, gdy panel jest zajęty komunikatem
+	// Picture zwraca nazwę pobranej okładki albo pusty tekst i zaczyna ją pobierać; potem trzeba wywołać Touch.
+	Picture func(module, url string) string
+	Title   func(module string) string // nazwa modułu dla użytkownika
 
-	mu        sync.Mutex
-	layout    config.Layout
-	pcfg      config.Panel
-	names     map[string]string // własne nazwy urządzeń
-	loc       *time.Location
-	page      int
-	entities  map[string]Entity
-	providers map[string]Provider
-	jobs      map[string]*levelJob
-	overlay   *Looks
-	overEnd   time.Time
-	failed    [config.Keys]time.Time
-	takeover  *Looks
-	alert     *Looks // przypomnienie z modułu; znika po naciśnięciu czegokolwiek
-	alertEnd  time.Time
-	asleep    bool
-	lastInput time.Time
-	swallow   map[string]bool // naciśnięcia, które tylko obudziły panel
-	holds     map[string]*hold
-	stepped   [config.Knobs]struct { // ostatni ząbek pokrętła, które wykonuje polecenia
+	mu          sync.Mutex
+	layout      config.Layout
+	pcfg        config.Panel
+	names       map[string]string // własne nazwy urządzeń
+	loc         *time.Location
+	page        int
+	entities    map[string]Entity
+	providers   map[string]Provider
+	jobs        map[string]*levelJob
+	overlay     *Looks
+	overEnd     time.Time
+	card        *card   // okładka na nakładce
+	browse      *browse // przeglądanie listy pokrętłem
+	edit        *editor // ustawianie klawiszy z samego panelu
+	lastPlaying string  // okładka tego, co grało ostatnio
+	layoutRev   int     // rośnie, gdy układ zmienił się na panelu
+	follow      *follow // czekanie na okładkę następnego utworu
+	failed      [config.Keys]time.Time
+	takeover    *Looks
+	alert       *Looks // przypomnienie z modułu; znika po naciśnięciu czegokolwiek
+	alertEnd    time.Time
+	asleep      bool
+	saver       bool // widać wygaszacz
+	lastInput   time.Time
+	swallow     map[string]bool // naciśnięcia, które tylko obudziły panel
+	holds       map[string]*hold
+	stepped     [config.Knobs]struct { // ostatni ząbek pokrętła, które wykonuje polecenia
 		at  time.Time
 		dir int
 	}
 	dev     *panel.Panel
 	shown   *Looks // co jest teraz na panelu; nil = trzeba wysłać wszystko
+	lit     int    // ostatnio wysłana jasność
 	wipe    bool   // zmienił się rozmiar obrazków, więc trzeba zmazać resztki starych
 	version int
 	subs    map[chan struct{}]bool
@@ -105,7 +116,10 @@ func (e *Engine) Reload() {
 	if e.bright != nil {
 		c.Panel.Brightness = e.pcfg.Brightness
 	}
-	bright := e.pcfg.Brightness != c.Panel.Brightness
+	var keys [config.Keys]*config.Key
+	if e.edit != nil {
+		keys = e.editPage().Keys
+	}
 	format := e.pcfg.ImageSize != c.Panel.ImageSize || !samePtr(e.pcfg.Rotate, c.Panel.Rotate)
 	e.layout, e.pcfg, e.names, e.loc, e.page = c.Layout, c.Panel, c.Names, loc, 0
 	for i, p := range e.layout.Pages {
@@ -113,16 +127,27 @@ func (e *Engine) Reload() {
 			e.page = i
 		}
 	}
+	e.relayout(id, keys)
 	if format {
 		e.shown, e.wipe = nil, true
 	}
 	e.refreshCore()
-	dev, asleep := e.dev, e.asleep
 	e.touch()
 	e.mu.Unlock()
-	if bright && dev != nil && !asleep {
-		_ = dev.SetBrightness(c.Panel.Brightness)
+}
+
+// glow to jasność na teraz; wygaszacz ma własną, w nocy słabszą. Wymaga trzymania mu.
+func (e *Engine) glow() int {
+	switch {
+	case e.asleep:
+		return 0
+	case e.saver && e.takeover == nil && e.alert == nil && e.overlay == nil && e.edit == nil:
+		if e.pcfg.Night(time.Now().In(e.loc).Hour()) {
+			return e.pcfg.SaverNight
+		}
+		return e.pcfg.SaverDay
 	}
+	return e.pcfg.Brightness
 }
 
 func samePtr(a, b *int) bool { return a == b || a != nil && b != nil && *a == *b }
@@ -163,13 +188,17 @@ func (e *Engine) refreshCore() {
 		Actions: []Choice{{"next", "Następna strona"}, {"prev", "Poprzednia strona"}, {"home", "Pierwsza strona"}},
 		Levels:  []Level{{ID: "@page", Label: "Przełączanie stron"}}})
 	add(Entity{ID: "panel", Name: "Panel", Kind: "panel", State: "info", Icon: "sun", Label: "Jasność",
-		Actions: []Choice{{"sleep", "Wygaś ekrany"}},
+		Actions: []Choice{{"sleep", "Wygaś ekrany"}, {"saver", "Włącz wygaszacz"}, {"setup", "Ustaw klawisze na panelu"}},
 		Levels:  []Level{brightness(e.pcfg.Brightness)}})
 	add(Entity{ID: "lights", Name: "Zgaś światła", Kind: "scene", State: "info", Icon: "power",
 		Actions: []Choice{{"run", "Zgaś wszystkie lampy"}}})
 	now := time.Now().In(e.loc)
-	add(Entity{ID: "clock", Name: "Zegar", Kind: "value", State: "info", Icon: "clock", Big: now.Format("15:04"),
-		Label: []string{"niedziela", "poniedz.", "wtorek", "środa", "czwartek", "piątek", "sobota"}[now.Weekday()]})
+	day := []string{"niedziela", "poniedz.", "wtorek", "środa", "czwartek", "piątek", "sobota"}[now.Weekday()]
+	add(Entity{ID: "clock", Name: "Zegar", Kind: "value", State: "info", Icon: "clock", Big: now.Format("15:04"), Label: day})
+	add(Entity{ID: "date", Name: "Data", Kind: "value", State: "info", Icon: "calendar", Big: now.Format("2.01"), Label: day})
+	add(Entity{ID: "hour", Name: "Godzina", Kind: "value", State: "info", Icon: "clock", Big: now.Format("15"), Label: "godzina"})
+	add(Entity{ID: "minute", Name: "Minuty", Kind: "value", State: "info", Icon: "clock", Big: now.Format("04"), Label: "minuty"})
+	add(Entity{ID: "playing", Name: "Co teraz gra", Kind: "cover", State: "off", Icon: "note", Label: "Cisza", Actions: coverActions}) // resztę dopisuje entity
 	for i, p := range e.layout.Pages {
 		icon := "next"
 		if i == 0 {
@@ -212,6 +241,7 @@ func (e *Engine) replace(module string, list []Entity) {
 		}
 	}
 	changed := len(old) != len(list)
+	defer e.followed(module)
 	for _, x := range list {
 		x.ID = module + ":" + x.ID
 		changed = changed || !same(old[x.ID], x)
@@ -226,6 +256,10 @@ func (e *Engine) replace(module string, list []Entity) {
 func same(a, b Entity) bool {
 	return a.ID == b.ID && a.Name == b.Name && a.Kind == b.Kind && a.Detail == b.Detail && a.Link == b.Link &&
 		a.State == b.State && a.Status == b.Status && a.Icon == b.Icon && a.Big == b.Big && a.Label == b.Label && a.Color == b.Color && a.Plays == b.Plays && a.Media == b.Media &&
+		(a.Card == b.Card || a.Card != nil && b.Card != nil && *a.Card == *b.Card) &&
+		slices.EqualFunc(a.Lists, b.Lists, func(x, y List) bool {
+			return x.ID == y.ID && x.Label == y.Label && x.At == y.At && slices.Equal(x.Items, y.Items)
+		}) &&
 		slices.Equal(a.Actions, b.Actions) && slices.EqualFunc(a.Levels, b.Levels, func(x, y Level) bool {
 		if x.Unit == Time && y.Unit == Time {
 			x.Value, x.At = y.Value, y.At
@@ -237,6 +271,11 @@ func same(a, b Entity) bool {
 // entity zwraca urządzenie z nazwą nadaną przez użytkownika.
 func (e *Engine) entity(id string) (Entity, bool) {
 	x, ok := e.entities[id]
+	if id == playing {
+		if y, found := e.playing(); found {
+			x.State, x.Label, x.Status, x.Card = y.State, y.Label, y.Status, y.Card
+		}
+	}
 	if n := e.names[id]; ok && n != "" {
 		x.Orig, x.Name, x.Label = x.Name, n, ""
 	}
@@ -250,6 +289,13 @@ func (e *Engine) Entities() []Entity {
 	out := make([]Entity, 0, len(e.entities))
 	for id := range e.entities {
 		x, _ := e.entity(id)
+		if x.Card != nil {
+			x.Cover = e.picture(id, x.Card.Art)
+		}
+		x.Lists = slices.Clone(x.Lists)
+		for i := range x.Lists { // konfiguratorowi wystarczy, że lista jest
+			x.Lists[i].Items = nil
+		}
 		out = append(out, x)
 	}
 	slices.SortFunc(out, func(a, b Entity) int {
@@ -288,6 +334,11 @@ func (e *Engine) resolve(k *config.Key, state string) render.Look {
 	}
 	if l.State == "off" || l.State == "offline" {
 		l.Big = ""
+	}
+	if x.Kind == "cover" && x.Card != nil && l.State != "offline" {
+		if n := e.picture(k.Entity, x.Card.Art); n != "" {
+			l.Icon, l.Big, l.Full = n, "", true
+		}
 	}
 	if o, ok := k.Looks[l.State]; ok {
 		if o.Icon != "" {
@@ -334,10 +385,19 @@ func (e *Engine) current(now time.Time) Looks {
 		}
 		return l
 	}
+	if e.edit != nil {
+		return e.editLooks(now)
+	}
 	if e.overlay != nil && now.Before(e.overEnd) {
+		if e.card != nil {
+			return e.cardLooks()
+		}
 		return *e.overlay
 	}
 	e.overlay = nil
+	if e.saver {
+		return e.saverLooks()
+	}
 	var out Looks
 	for i, k := range e.layout.Pages[e.page].Keys {
 		out[i] = e.resolve(k, "")
@@ -357,12 +417,15 @@ type View struct {
 	Hold     bool   `json:"hold"`  // panel wykrywa przytrzymanie
 	Asleep   bool   `json:"asleep"`
 	Takeover bool   `json:"takeover"`
+	Saver    bool   `json:"saver,omitempty"`
+	Editing  bool   `json:"editing,omitempty"` // trwa ustawianie na panelu
+	Layout   int    `json:"layout"`            // zmienia się, gdy układ zapisano na panelu
 }
 
 func (e *Engine) View() View {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	v := View{Version: e.version, Page: e.layout.Pages[e.page].ID, Looks: e.current(time.Now()), Asleep: e.asleep, Takeover: e.takeover != nil}
+	v := View{Version: e.version, Page: e.layout.Pages[e.page].ID, Looks: e.current(time.Now()), Asleep: e.asleep, Takeover: e.takeover != nil, Saver: e.saver, Editing: e.edit != nil, Layout: e.layoutRev}
 	if v.Takeover {
 		v.Looks = Looks{} // kod dostępu nie może trafić do przeglądarki
 	}
@@ -420,11 +483,7 @@ func (e *Engine) Alert(a Alert) {
 func (e *Engine) Wake() {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.lastInput = time.Now()
-	if e.asleep {
-		e.asleep, e.shown = false, nil
-		e.touch()
-	}
+	e.wake()
 }
 
 func (e *Engine) sleep() {
@@ -469,7 +528,14 @@ func (e *Engine) Run(ctx context.Context) {
 				}
 				e.touch() // miganie
 			}
+			if e.edit != nil && now.Sub(e.lastInput) > editIdle {
+				e.stopEdit()
+			}
 			idle := e.pcfg.SleepMin > 0 && now.Sub(e.lastInput) > time.Duration(e.pcfg.SleepMin)*time.Minute
+			if !idle && !e.saver && !e.asleep && e.edit == nil && e.pcfg.SaverMin > 0 && now.Sub(e.lastInput) > time.Duration(e.pcfg.SaverMin)*time.Minute {
+				e.saver = true
+				e.touch()
+			}
 			e.mu.Unlock()
 			if idle {
 				e.sleep()
@@ -489,7 +555,9 @@ func (e *Engine) draw() {
 		return
 	}
 	want, had := e.current(time.Now()), e.shown
-	wasAsleep := had == nil
+	bright := e.glow() // po e.current, które sprząta stare nakładki
+	light := had == nil || bright != e.lit
+	e.lit = bright
 	if asleep {
 		want = Looks{}
 		for i := range want {
@@ -503,7 +571,6 @@ func (e *Engine) draw() {
 	if e.pcfg.Rotate != nil {
 		f.Rotate = *e.pcfg.Rotate
 	}
-	bright := e.pcfg.Brightness
 	wipe := e.wipe
 	e.shown, e.wipe = &want, false
 	e.mu.Unlock()
@@ -527,9 +594,7 @@ func (e *Engine) draw() {
 	if len(images) > 0 {
 		err = errors.Join(err, dev.Show(images))
 	}
-	if asleep {
-		err = errors.Join(err, dev.SetBrightness(0))
-	} else if wasAsleep {
+	if light {
 		err = errors.Join(err, dev.SetBrightness(bright))
 	}
 	if err != nil {
@@ -611,6 +676,15 @@ func (e *Engine) Input(ev panel.Event) {
 		e.mu.Unlock()
 		return
 	}
+	if e.saver && !e.asleep && down {
+		e.saver = false // obrót od razu działa, np. zmienia głośność, a naciśnięcie tylko odsłania stronę
+		e.touch()
+		if ev.Kind != panel.Turn {
+			e.swallow[id] = true
+			e.mu.Unlock()
+			return
+		}
+	}
 	if e.asleep && down {
 		acts := e.pcfg.WakeActs
 		if !acts && ev.Kind != panel.Turn {
@@ -634,13 +708,18 @@ func (e *Engine) Input(ev panel.Event) {
 	if !release {
 		clear(e.swallow) // puszczenie i tak nie nadejdzie
 	}
-	pg := &e.layout.Pages[e.page]
-	var press, long *config.Action
-	key := -1
 	if ev.Kind == panel.Turn && ev.Delta == 0 {
 		e.mu.Unlock()
 		return
 	}
+	if e.edit != nil {
+		e.editInput(ev)
+		e.mu.Unlock()
+		return
+	}
+	pg := &e.layout.Pages[e.page]
+	var press, long *config.Action
+	key := -1
 	switch ev.Kind {
 	case panel.Key:
 		if k := pg.Keys[ev.Index]; k != nil {
@@ -651,6 +730,12 @@ func (e *Engine) Input(ev panel.Event) {
 			press, long = c.Press, c.Hold
 		}
 	case panel.Knob, panel.Turn:
+		if b := e.browse; ev.Kind == panel.Knob && b != nil && !b.picked && b.knob == ev.Index {
+			e.pick(b) // naciśnięcie zatwierdza to, co widać
+			e.swallow[id] = release
+			e.mu.Unlock()
+			return
+		}
 		if c := pick(pg.Knobs[ev.Index], e.layout.Knobs[ev.Index]); c != nil {
 			press, long = c.Press, c.Hold
 			if ev.Kind == panel.Turn {
@@ -671,18 +756,25 @@ func (e *Engine) Input(ev panel.Event) {
 			go e.runFor(*a, page, key)
 		}
 	}
-	if !release || long == nil {
+	// Długie przytrzymanie środkowego przycisku otwiera ustawianie, o ile użytkownik nie dał mu innego zadania.
+	setup := long == nil && ev.Kind == panel.Round && ev.Index == big
+	if !release || long == nil && !setup {
 		run(press)
 	} else {
-		h := &hold{tap: func() { run(press) }}
-		h.timer = time.AfterFunc(holdTime, func() {
+		h, wait := &hold{tap: func() { run(press) }}, holdTime
+		if setup {
+			wait = editHold
+		}
+		h.timer = time.AfterFunc(wait, func() {
 			e.mu.Lock()
 			defer e.mu.Unlock()
 			if e.holds[id] != h {
 				return
 			}
 			delete(e.holds, id)
-			if e.takeover == nil {
+			if setup {
+				e.startEdit()
+			} else if e.takeover == nil {
 				run(long)
 			}
 		})
@@ -738,13 +830,26 @@ func (e *Engine) show(o Looks) {
 	for i := range o {
 		o[i].Theme, o[i].State = e.pcfg.Theme, cmp.Or(o[i].State, "empty")
 	}
-	e.overlay, e.overEnd = &o, time.Now().Add(overlayTime)
+	e.overlay, e.overEnd, e.card = &o, time.Now().Add(overlayTime), nil
+}
+
+// wake budzi panel, jakby ktoś go dotknął; wymaga trzymania mu.
+func (e *Engine) wake() {
+	e.lastInput = time.Now()
+	if e.asleep {
+		e.asleep, e.saver, e.shown = false, false, nil // po obudzeniu od razu widać stronę
+		e.touch()
+	}
 }
 
 func (e *Engine) goTo(i int) {
+	if e.edit != nil {
+		e.stopEdit()
+	}
 	n := len(e.layout.Pages)
 	e.page = ((i % n) + n) % n
 	e.overlay = nil
+	e.dropBrowse()
 	e.failed = [config.Keys]time.Time{}
 	e.touch()
 }
@@ -756,6 +861,9 @@ func (e *Engine) do(a config.Action, depth int) error {
 	module, id, _ := strings.Cut(a.Entity, ":")
 	if module == "core" {
 		return e.doCore(id, a, depth)
+	}
+	if a.Do == "@cover" {
+		return e.showCover(a.Entity)
 	}
 	if lv, ok := strings.CutPrefix(a.Do, "level:"); ok {
 		v, err := strconv.ParseFloat(strings.Replace(a.Value, ",", ".", 1), 64)
@@ -773,7 +881,7 @@ func (e *Engine) do(a config.Action, depth int) error {
 		}
 	}
 	p := e.providers[module]
-	if a.Do == "next" || a.Do == "prev" || strings.HasPrefix(a.Do, "play") {
+	if a.Do == "next" || a.Do == "prev" || strings.HasPrefix(a.Do, "play") || strings.HasPrefix(a.Do, "pick:") {
 		for key, j := range e.jobs { // nowy utwór zaczyna się od początku, także w innych głośnikach grupy
 			if strings.HasPrefix(key, module+":") && strings.HasSuffix(key, "/position") {
 				j.dead = true
@@ -829,11 +937,42 @@ func (e *Engine) doCore(id string, a config.Action, depth int) error {
 			e.sleep()
 			return nil
 		}
+		if a.Do == "saver" {
+			e.mu.Lock()
+			defer e.mu.Unlock()
+			if e.edit != nil {
+				return errors.New("na panelu trwa ustawianie klawiszy")
+			}
+			e.wake()
+			e.saver, e.overlay = true, nil
+			e.touch()
+			return nil
+		}
+		if a.Do == "setup" {
+			e.mu.Lock()
+			defer e.mu.Unlock()
+			if e.takeover != nil {
+				return errors.New("panel pokazuje teraz coś innego")
+			}
+			e.startEdit()
+			return nil
+		}
 		v, err := strconv.ParseFloat(a.Value, 64)
 		if err != nil {
 			return err
 		}
 		return e.setLevel("core:panel", "brightness", v)
+	case "playing":
+		e.mu.Lock()
+		x, ok := e.playing()
+		if !ok { // nic nie gra: wznów to, co grało ostatnio
+			x, ok = e.entities[e.lastPlaying]
+		}
+		e.mu.Unlock()
+		if !ok {
+			return errors.New("nic teraz nie gra")
+		}
+		return e.do(config.Action{Entity: x.ID, Do: a.Do, Value: a.Value}, depth)
 	case "scene":
 		if depth > 3 {
 			return errors.New("sceny wywołują się nawzajem")
@@ -902,6 +1041,9 @@ func (e *Engine) step(knob int, t config.Turn, delta int) {
 			icon, label = "back", "Poprzedni"
 		}
 		e.show(Looks{{State: "info", Icon: x.Icon, Label: x.Name}, {State: "info", Icon: icon, Label: label}})
+		if x.Card != nil && (a.Do == "next" || a.Do == "prev") {
+			e.follow = &follow{a.Entity, *x.Card, time.Now().Add(5 * time.Second)}
+		}
 		e.touch()
 	}
 	from := -1
@@ -921,6 +1063,10 @@ func (e *Engine) turn(knob int, t config.Turn, delta int) {
 		return
 	case "@do":
 		e.step(knob, t, delta)
+		return
+	}
+	if id, ok := strings.CutPrefix(t.Level, "list:"); ok {
+		e.scroll(knob, t.Entity, id, delta)
 		return
 	}
 	x, ok := e.entity(t.Entity)
@@ -1050,12 +1196,9 @@ func (e *Engine) setLevel(entity, level string, v float64) error {
 			x.Levels = []Level{brightness(int(v))}
 			e.entities["core:panel"] = x
 		}
-		dev, asleep := e.dev, e.asleep
+		e.touch()
 		e.mu.Unlock()
 		e.saveBrightness(int(v))
-		if dev != nil && !asleep {
-			return dev.SetBrightness(int(v))
-		}
 		return nil
 	}
 	e.mu.Lock()

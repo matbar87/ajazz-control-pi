@@ -7,7 +7,7 @@ const now = () => Date.now();
 
 let auth = store.get('auth');           // {userId, cUserId, passToken, ssecurity, token}
 let devices = store.get('devices') || []; // [{did, name, model, region, token, ip, key, map, online}]
-const maps = store.get('maps') || {};   // model → {prop: {nazwa: [siid, piid]}, act: {...}, list: {...}}
+const maps = store.get('maps2') || {};   // model → {prop: {nazwa: [siid, piid]}, act: {...}, list: {...}}
 const state = {};                       // did → {v: {nazwa: wartość}, seen, ble, miss}
 const local = {};                       // did → {id, ts, at, dead}
 let failed = '', login = 0;
@@ -37,7 +37,7 @@ function readSpec(spec) { // MIoT-Spec → nasza mapa
       else if (vacuum && sn === 'vacuum' && pn === 'fault') put('fault', s, p);
       else if (vacuum && rw && (pn === 'suction-level' || pn === 'fan-level' || sn === 'vacuum' && pn === 'mode')) put('fan', s, p);
       else if (camera && sn === 'indicator-light' && pn === 'on') put('led', s, p);
-      else if (camera && rw && sn === 'motion-detection' && pn === 'motion-detection') put('motion', s, p);
+      else if (camera && rw && sn === 'motion-detection' && (pn === 'motion-detection' || pn === 'on')) put('motion', s, p);
       else if (rw && pn === 'on' && !vacuum && (!camera || sn === 'camera-control')) put('on', s, p);
       else if (rw && pn === 'brightness' && sn === 'light') put('brightness', s, p);
     }
@@ -63,7 +63,7 @@ async function mapFor(d) {
       urn = (/"type":"([^"]+)"/.exec(s.slice(s.lastIndexOf('{', at), s.indexOf('}', at))) || [])[1];
     }
     maps[d.model] = readSpec(JSON.parse(await get('instance?type=' + encodeURIComponent(urn))));
-    store.set('maps', maps);
+    store.set('maps2', maps);
     return maps[d.model];
   } catch (e) { if (!e.final) nomap = true; log(d.model + ':', e.message); return /\.camera\./.test(d.model) ? { prop: { on: [2, 1] }, act: {}, list: {} } : null; }
 }
@@ -293,9 +293,10 @@ function publish() {
     if (m.prop.on) {
       const cam = /\.camera\./.test(d.model), on = !!v.on;
       add(d.did, { kind: cam ? 'camera' : m.prop.brightness ? 'light' : 'switch', detail: cam ? 'kamera' : m.prop.brightness ? 'lampa' : 'urządzenie', icon: cam ? 'camera' : m.prop.brightness ? 'lamp' : 'power', state: on ? 'on' : 'off', status: cam ? on ? 'Nagrywa i czuwa' : 'Uśpiona' : on ? 'Włączone' : 'Wyłączone',
-        actions: (cam ? [{ id: 'toggle', label: 'Obudź lub uśpij' }, { id: 'on', label: 'Obudź' }, { id: 'off', label: 'Uśpij' }] : TG).concat(m.prop.motion ? [{ id: 'motion', label: 'Wykrywanie ruchu' }] : [], m.prop.led ? [{ id: 'led', label: 'Dioda' }] : []),
+        actions: (cam ? [{ id: 'toggle', label: 'Obudź lub uśpij' }, { id: 'on', label: 'Obudź' }, { id: 'off', label: 'Uśpij' }] : TG).concat(m.prop.motion ? [{ id: 'motion', label: 'Włącz lub wyłącz monitoring' }] : [], m.prop.led ? [{ id: 'led', label: 'Włącz lub wyłącz diodę' }] : []),
         levels: m.prop.brightness ? [{ id: 'brightness', label: 'Jasność', value: pct(m, v.brightness) }] : [] });
     }
+    if (m.prop.motion) add(d.did + '.m', { name: d.name + ': monitoring', label: 'Monitoring', kind: 'camera', detail: 'monitoring', icon: 'shield', state: v.motion ? 'on' : 'off', status: v.motion ? 'Monitoring włączony' : 'Monitoring wyłączony', actions: TG });
     if (m.prop.temperature) add(d.did + '.t', { name: d.name + ': temperatura', label: d.name, kind: 'value', icon: 'thermometer', detail: 'odczyt', state: 'info', big: v.temperature === undefined ? '' : shown(v.temperature) + '°', status: v.temperature === undefined ? 'Czeka na odczyt' : [shown(v.temperature) + '°C', bat].filter(Boolean).join(', ') });
     if (m.prop.humidity) add(d.did + '.h', { name: d.name + ': wilgotność', label: d.name, kind: 'value', icon: 'drop', detail: 'odczyt', state: 'info', big: v.humidity === undefined ? '' : Math.round(v.humidity) + '%', status: v.humidity === undefined ? 'Czeka na odczyt' : [shown(v.humidity) + '% wilgotności', bat].filter(Boolean).join(', ') });
   }
@@ -333,7 +334,7 @@ module.exports = {
     setInterval(() => { if (again || nomap && n % 60 < 6) refresh(); }, 60000);
   },
   async action(eid, what) {
-    const d = devices.find(x => x.did === eid);
+    const watch = /\.m$/.test(eid), d = devices.find(x => x.did === eid.replace(/\.m$/, ''));
     if (!d) throw new Error('Urządzenie jest niedostępne');
     const v = st(d.did).v;
     if (isVac(d)) {
@@ -346,6 +347,7 @@ module.exports = {
       if (what !== 'find') for (const t of [1500, 5000]) setTimeout(() => poll(x => x === d), t);
       return;
     }
+    if (watch) return set(d, 'motion', what === 'toggle' ? !v.motion : what === 'on');
     if (what === 'motion' || what === 'led') return set(d, what, !v[what]);
     if (!d.map.prop.on) throw new Error('To urządzenie tylko podaje odczyt');
     await set(d, 'on', what === 'toggle' ? !v.on : what === 'on');

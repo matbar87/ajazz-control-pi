@@ -33,6 +33,12 @@ def serve(ip, port, handler, tls=None):
     threading.Thread(target=s.serve_forever, daemon=True).start()
 
 
+def cover(rgb):
+    import io
+    from PIL import Image
+    im = Image.new("RGB", (300, 300), rgb); im.paste((250, 250, 250), (0, 0, 150, 150)); b = io.BytesIO(); im.save(b, "JPEG"); return b.getvalue()
+
+
 class Web(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     def log_message(self, *a): pass
@@ -184,17 +190,18 @@ ZONES = {"RINCON_A": ("127.0.0.21", "Salon"), "RINCON_B": ("127.0.0.22", "Kuchni
 COORD = {"RINCON_A": "RINCON_A", "RINCON_B": "RINCON_A", "RINCON_C": "RINCON_C"}
 def sonos():
     for u, (ip, name) in ZONES.items():
-        STATE[u] = {"volume": 32, "mute": 0, "state": "PLAYING" if u == "RINCON_A" else "STOPPED", "title": "Żółta łódź & <inne>", "uri": "", "pos": 10, "len": 180}
+        STATE[u] = {"volume": 32, "mute": 0, "state": "PLAYING" if u == "RINCON_A" else "STOPPED", "title": "Żółta łódź & <inne>", "uri": "x-rincon-queue:" + u + "#0" if u == "RINCON_A" else "", "pos": 10, "len": 180, "n": 2}
         class HD(Web):
             uid = u
             def do_GET(self):
+                if self.path.startswith("/getaa"): note("okladka", self.path); return self.reply(cover((200, 40, 40)), ctype="image/jpeg")
                 ip, name = ZONES[self.uid]
                 self.reply(f'<?xml version="1.0"?><root xmlns="urn:schemas-upnp-org:device-1-0"><device><deviceType>urn:schemas-upnp-org:device:ZonePlayer:1</deviceType><roomName>{esc(name)}</roomName><UDN>uuid:{self.uid}</UDN></device></root>', ctype="text/xml")
             def do_POST(self):
                 b = self.body().decode(); act = self.headers["SOAPACTION"].strip('"'); urn, a = act.split("#"); s = STATE[self.uid]
                 import xml.etree.ElementTree as ET
                 args = {e.tag: e.text or "" for e in ET.fromstring(b)[0][0]}
-                out, md = {}, f'<DIDL-Lite xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/" xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/"><item id="-1" parentID="-1"><dc:title>{esc(s["title"])}</dc:title></item></DIDL-Lite>'
+                out, md = {}, f'<DIDL-Lite xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/" xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/"><item id="-1" parentID="-1"><dc:title>{esc(s["title"])}</dc:title><dc:creator>Zespół</dc:creator><upnp:albumArtURI>/getaa?s=1&amp;u={s["n"]}</upnp:albumArtURI></item></DIDL-Lite>'
                 if a not in ("GetVolume", "GetMute", "GetTransportInfo", "GetPositionInfo", "GetMediaInfo", "GetZoneGroupState", "Browse"): note("sonos", self.uid, a, json.dumps(args, ensure_ascii=False))
                 if a in ("Play", "Pause", "Next", "Previous", "Seek") and COORD[self.uid] != self.uid:
                     return self.reply('<s:Envelope><s:Body><s:Fault><detail><UPnPError><errorCode>800</errorCode></UPnPError></detail></s:Fault></s:Body></s:Envelope>', 500)
@@ -203,7 +210,8 @@ def sonos():
                 elif a == "GetMute": out["CurrentMute"] = s["mute"]
                 elif a == "SetMute": s["mute"] = int(args["DesiredMute"])
                 elif a == "GetTransportInfo": out = {"CurrentTransportState": s["state"], "CurrentTransportStatus": "OK", "CurrentSpeed": 1}
-                elif a == "GetPositionInfo": out = {"Track": 1, "TrackDuration": f"0:{s['len'] // 60:02}:{s['len'] % 60:02}", "TrackMetaData": md, "TrackURI": s["uri"], "RelTime": f"0:{s['pos'] // 60:02}:{s['pos'] % 60:02}"}
+                elif a == "GetPositionInfo": out = {"Track": s["n"], "TrackDuration": f"0:{s['len'] // 60:02}:{s['len'] % 60:02}", "TrackMetaData": md, "TrackURI": s["uri"], "RelTime": f"0:{s['pos'] // 60:02}:{s['pos'] % 60:02}"}
+                elif a == "Seek" and args["Unit"] == "TRACK_NR": s["n"] = int(args["Target"]); s["title"] = f"Utwór {s['n']}"; s["pos"] = 0
                 elif a == "Seek": assert args["Unit"] == "REL_TIME"; h, mi, se = map(int, args["Target"].split(":")); s["pos"] = h * 3600 + mi * 60 + se
                 elif a == "Play": s["state"] = "PLAYING"
                 elif a == "Pause": s["state"] = "PAUSED_PLAYBACK"
@@ -213,8 +221,11 @@ def sonos():
                 elif a == "GetZoneGroupState":
                     g = "".join(f'<ZoneGroup Coordinator="{c}" ID="{c}:1">' + "".join(f'<ZoneGroupMember UUID="{m}" Location="http://{ZONES[m][0]}:1400/xml/device_description.xml" ZoneName="{esc(ZONES[m][1])}" BootSeq="1" SoftwareVersion="79.1"/>' for m in ZONES if COORD[m] == c) + "</ZoneGroup>" for c in dict.fromkeys(COORD.values()))
                     out["ZoneGroupState"] = f"<ZoneGroupState><ZoneGroups>{g}</ZoneGroups><VanishedDevices/></ZoneGroupState>"
+                elif a == "Browse" and args["ObjectID"] == "Q:0":
+                    lo = int(args["StartingIndex"]); ids = range(lo + 1, min(lo + int(args["RequestedCount"]), 12) + 1)
+                    out = {"Result": '<DIDL-Lite xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/">' + "".join(f'<item id="Q:0/{i}" parentID="Q:0"><res>x</res><upnp:albumArtURI>/getaa?s=1&amp;u={i}</upnp:albumArtURI><dc:title>Utwór {i}</dc:title><dc:creator>Zespół</dc:creator></item>' for i in ids) + "</DIDL-Lite>"}
                 elif a == "Browse":
-                    it = lambda n, t, u: f'<item id="FV:2/{n}" parentID="FV:2" restricted="false"><dc:title>{esc(t)}</dc:title><res protocolInfo="x">{esc(u)}</res><upnp:class>object.itemobject.item.sonos-favorite</upnp:class><r:type>instantPlay</r:type><r:resMD>{esc(md)}</r:resMD></item>'
+                    it = lambda n, t, u: f'<item id="FV:2/{n}" parentID="FV:2" restricted="false"><dc:title>{esc(t)}</dc:title><res protocolInfo="x">{esc(u)}</res><upnp:albumArtURI>http://i.scdn.co/image/fav{n}</upnp:albumArtURI><r:description>Album: Zespół</r:description><upnp:class>object.itemobject.item.sonos-favorite</upnp:class><r:type>instantPlay</r:type><r:resMD>{esc(md)}</r:resMD></item>'
                     out = {"Result": '<DIDL-Lite xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/" xmlns:r="urn:schemas-rinconnetworks-com:metadata-1-0/" xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/">' + it(1, "Radio Trójka", "x-sonosapi-stream:s1?sid=254&flags=32") + it(2, "Poranna playlista", "x-rincon-cpcontainer:1006206cspotify%3aplaylist%3aX") + "</DIDL-Lite>", "NumberReturned": 2, "TotalMatches": 2, "UpdateID": 1}
                 self.reply(f'<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:{a}Response xmlns:u="{urn}">' + "".join(f"<{k}>{esc(v)}</{k}>" for k, v in out.items()) + f"</u:{a}Response></s:Body></s:Envelope>", ctype="text/xml")
         serve(ip, 1400, HD)
@@ -283,7 +294,8 @@ class Cast:
 
 # ---- serwery w internecie ----
 CLOUD = ("cid123", "tajne456")
-SP = STATE["spotify"] = {"playing": True, "volume": 40, "liked": False, "device": True, "track": "Pierwszy", "refresh": "R1", "pos": 60000, "down": False}
+SP = STATE["spotify"] = {"playing": True, "volume": 40, "liked": False, "device": True, "track": "Pierwszy", "refresh": "R1", "pos": 60000, "down": False, "context": None}
+HON = STATE["hon"] = {"logins": 0, "token": "", "challenge": "", "conn": "CONNECTED", "when": 0, "par": {"machMode": 1, "prPhase": 0, "remainingTimeMM": 0, "delayTime": 0, "onOffStatus": 1}}
 HOSTS = {}  # serwery z dom.py
 class Internet(Web):
     def do_GET(self):
@@ -298,11 +310,13 @@ class Internet(Web):
             return self.reply({"timezone": "Europe/Warsaw", "current": {"time": "2026-12-31T13:00", "temperature_2m": -4.4, "apparent_temperature": -9.6, "relative_humidity_2m": 81, "weather_code": 71, "wind_speed_10m": 17.8},
                 "daily": {"time": [f"2026-12-31"] + [f"2027-01-0{i}" for i in range(1, n)], "weather_code": [71, 3, 0, 61, 95, 45], "temperature_2m_max": [-1.2, 0.3, 2, 5.5, 6, 1], "temperature_2m_min": [-8, -6, -3, 0, 1, -1], "precipitation_probability_max": [70, 10, 0, 90, 60, 20]}})
         if host == "api.spotify.com": return self.spotify("GET", u, q)
+        if host == "api-iot.he.services": return self.hon("GET", u, q)
         if host.endswith((".mi.com", ".xiaomi.com")): return self.mi_login(host, u, q)
         if host == "miot-spec.org":
             note("miot-spec", self.path)
             if u.path.endswith("/instances"): return self.reply('{"instances":[{"status":"released","model":"inny.model.x","version":1,"type":"urn:x","ts":1},{"status":"released","model":"isa.camera.hlc7","version":1,"type":"urn:miot-spec-v2:device:camera:0000A01C:isa-hlc7:1","ts":1580719442}]}')
             if q.get("type") == "urn:miot-spec-v2:device:camera:0000A01C:isa-hlc7:1": return self.reply(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "kamera.json"), "rb").read())
+        if host == "i.scdn.co": note("okladka", self.path); return self.reply(cover((30, 90, 200)), ctype="image/jpeg")
         if host == "calendar.google.com" and STATE["ics"]["body"]: return self.reply(STATE["ics"]["body"], ctype="text/calendar")
         self.reply({"error": "?"}, 404)
     def do_POST(self):
@@ -316,6 +330,7 @@ class Internet(Web):
             elif f["refresh_token"] != SP["refresh"]: return self.reply({"error": "invalid_grant"}, 400)
             return self.reply({"access_token": "A", "token_type": "Bearer", "expires_in": 3600, "refresh_token": SP["refresh"]})
         if host == "api.spotify.com": return self.spotify(self.command, u, q, b)
+        if host == "api-iot.he.services": return self.hon("POST", u, q, b)
         if host.endswith("api.io.mi.com"): return self.mi_api(host, u, dict(urllib.parse.parse_qsl(b)) or q)
         self.reply({"error": "?"}, 404)
     # ---- Xiaomi: konto i chmura ----
@@ -357,6 +372,7 @@ class Internet(Web):
         for p in a["params"] if isinstance(a["params"], list) else [a["params"]]:
             d = next(x for x in MI["devices"] if x["did"] == p["did"]); note("xiaomi chmura", path, json.dumps(p)); out.append(mi_exec(d, path.split("miotspec/")[1].replace("prop/", ""), p))
         return out[0] if path.endswith("action") else out
+    def song(self, t): return {"name": t, "uri": "spotify:track:" + t, "artists": [{"name": "Zespół"}], "album": {"images": [{"url": "https://i.scdn.co/image/" + urllib.parse.quote(t), "width": 300}]}}
     def spotify(self, m, u, q, b=""):
         if self.headers["Authorization"] != "Bearer A": return self.reply({"error": {"status": 401, "message": "bad token"}}, 401)
         p = u.path[3:]; uri = "spotify:track:" + SP["track"]
@@ -364,19 +380,42 @@ class Internet(Web):
         if SP["down"]: return self.reply({"error": {"status": 502, "message": "awaria"}}, 502)
         if p == "/me/player" and m == "GET":
             if not SP["device"]: return self.reply(b"", 204)
-            return self.reply({"device": {"id": "D1", "name": "Laptop", "is_restricted": False, "supports_volume": True, "volume_percent": SP["volume"]}, "is_playing": SP["playing"], "progress_ms": SP["pos"], "context": None, "item": {"duration_ms": 200000, "name": SP["track"], "uri": uri, "artists": [{"name": "Zespół"}]}})
+            return self.reply({"device": {"id": "D1", "name": "Laptop", "is_restricted": False, "supports_volume": True, "volume_percent": SP["volume"]}, "is_playing": SP["playing"], "progress_ms": SP["pos"], "context": SP["context"], "item": dict(self.song(SP["track"]), duration_ms=200000)})
+        if p == "/me/player/queue": note("spotify kolejka"); return self.reply({"currently_playing": None, "queue": [self.song(t) for t in ("Drugi", "Trzeci", "Czwarty", "Piąty")]})
+        if p == "/me/albums": return self.reply({"items": [{"album": {"uri": f"spotify:album:a{i}", "name": f"Płyta {i}", "artists": [{"name": "Zespół"}], "images": [{"url": f"https://i.scdn.co/image/a{i}", "width": 640}, {"url": f"https://i.scdn.co/image/b{i}", "width": 300}, {"url": f"https://i.scdn.co/image/c{i}", "width": 64}]}} for i in (1, 2, 3)]})
         if p == "/me/library/contains": return self.reply([SP["liked"]])
         if p == "/me/library": assert q["uris"] == uri; SP["liked"] = m == "PUT"; return self.reply(b"")
-        if p == "/me/playlists": return self.reply({"items": [{"id": "p1", "name": "Do gotowania", "uri": "spotify:playlist:p1"}, None]})
+        if p == "/me/playlists": return self.reply({"items": [{"id": "p1", "name": "Do gotowania", "uri": "spotify:playlist:p1", "images": None}, None]})
         if p == "/me/player/devices": return self.reply({"devices": [{"id": "S", "is_restricted": True}, {"id": "D1", "is_restricted": False}]})
         if p == "/me/player/play" and not SP["device"] and "device_id" not in q: return self.reply({"error": {"status": 404, "message": "x", "reason": "NO_ACTIVE_DEVICE"}}, 404)
-        if p == "/me/player/play": SP["playing"] = SP["device"] = True
+        if p == "/me/player/play":
+            SP["playing"] = SP["device"] = True; a = json.loads(b or "{}")
+            if "context_uri" in a: SP["context"] = {"uri": a["context_uri"]}
+            if "offset" in a: SP["track"] = a["offset"]["uri"].split(":")[-1]
         elif p == "/me/player/pause": SP["playing"] = False
         elif p == "/me/player/next": SP["track"] = "Drugi"
         elif p == "/me/player/seek": SP["pos"] = int(q["position_ms"])
         elif p == "/me/player/volume": SP["volume"] = int(q["volume_percent"])
         else: return self.reply({"error": {"status": 404}}, 404)
         self.reply(b"", 204)
+    # ---- hOn: logowanie z PKCE, lista urządzeń, stan ----
+    def hon(self, m, u, q, b=""):
+        if u.path == "/ciam/authorize":
+            note("hon login"); HON["logins"] += 1
+            if (q["username"], q["password"]) != ("ja@dom.pl", "ha&s=ło"): return self.reply({"message": "Unauthorized"}, 401)
+            HON["challenge"] = q["code_challenge"]; return self.reply({"session_id": "S1"})
+        if u.path == "/ciam/token":
+            f = json.loads(b); ch = base64.urlsafe_b64encode(hashlib.sha256(f["code_verifier"].encode()).digest()).decode().rstrip("=")
+            if f["session_id"] != "S1" or ch != HON["challenge"]: return self.reply({"message": "bad"}, 400)
+            HON["token"] = f"C{HON['logins']}"; return self.reply({"tokens": {"cognito_token": HON["token"], "id_token": "I", "refresh_token": "R"}})
+        if self.headers["cognito-token"] != HON["token"] or self.headers["id-token"] != "I": return self.reply({"message": "Unauthorized"}, 401)
+        if u.path == "/unified-api/v1/view/appliance-list":
+            return self.reply({"modules": {"applianceList": {"payload": {"appliances": [{"macAddress": "aa-bb-cc-00-11-22", "applianceTypeId": 1, "applianceTypeName": "WM", "nickName": "Pralka"}, {"macAddress": "x", "applianceTypeId": 9, "applianceTypeName": "AC"}, {"applianceTypeId": 1}]}}}})
+        if u.path == "/commands/v1/context":
+            assert q == {"macAddress": "aa-bb-cc-00-11-22", "applianceType": "WM", "category": "CYCLE"}
+            return self.reply({"payload": {"shadow": {"parameters": {k: {"parNewVal": str(v), "lastUpdate": "x"} for k, v in HON["par"].items()}}, "lastConnEvent": {"category": HON["conn"], "timestampEvent": HON["when"]},
+                "commandHistory": {"command": {"parameters": {"program": "hqd_cottons"}}}}})
+        self.reply({}, 404)
     def tuya(self, u):
         path = u.path + ("?" + u.query if u.query else ""); h = self.headers; tok = h.get("access_token", "")
         text = CLOUD[0] + tok + h["t"] + "GET\n" + hashlib.sha256(b"").hexdigest() + "\n\n" + path

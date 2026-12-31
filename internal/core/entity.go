@@ -22,6 +22,34 @@ type Entity struct {
 	Media   string   `json:"media,omitempty"` // adres takiego nagrania, dopóki gra
 	Actions []Choice `json:"actions,omitempty"`
 	Levels  []Level  `json:"levels,omitempty"`
+	Card    *Item    `json:"card,omitempty"`  // co teraz gra; kind „cover” pokazuje okładkę na klawiszu
+	Lists   []List   `json:"lists,omitempty"` // listy do przeglądania pokrętłem, np. utwory i albumy
+	Cover   string   `json:"cover,omitempty"` // pobrana okładka, wpisuje ją silnik
+}
+
+// Item to pozycja listy: utwór, album albo playlista.
+type Item struct {
+	ID     string `json:"id,omitempty"`
+	Name   string `json:"name"`
+	Detail string `json:"detail,omitempty"` // np. wykonawca
+	Art    string `json:"art,omitempty"`    // adres okładki
+}
+
+// List to lista, po której chodzi pokrętło. Wybraną pozycję moduł dostaje w poleceniu „pick:<id listy>”.
+type List struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+	At    int    `json:"at"` // numer pozycji, która gra; -1, gdy żadna z listy
+	Items []Item `json:"items,omitempty"`
+}
+
+func (x *Entity) list(id string) *List {
+	for i := range x.Lists {
+		if x.Lists[i].ID == id {
+			return &x.Lists[i]
+		}
+	}
+	return nil
 }
 
 // Time to jednostka poziomu liczonego w sekundach.

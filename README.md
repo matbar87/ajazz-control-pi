@@ -49,6 +49,12 @@ hasło awaryjne jest w pliku `HASLO.txt` na karcie.
 - **Pokrętła** są też przyciskami. Obrót zmienia głośność, jasność albo temperaturę, przewija utwór albo wykonuje dwa polecenia:
   jedno w lewo, drugie w prawo, na przykład poprzedni i następny utwór. Naciśnięcie i przytrzymanie robią, co wybierzesz.
   W „Gotowych zestawach” ustawisz jednym ruchem na przykład głośność z wyciszaniem na naciśnięcie.
+- **Okładki** z Sonos i Spotify: okładka tego, co gra, może być na klawiszu, a przy wybieraniu utworu lub albumu
+  pokrętłem zajmuje cztery klawisze, obok tytułu i wykonawcy.
+- **Wygaszacz** po minucie bez używania pokazuje datę, godzinę, pogodę i okładkę. Klawisze, czas i jasność w dzień
+  oraz w nocy zmienisz w „Układ”, „Wygaszacz”. Naciśnięcie czegokolwiek wraca na ostatnią stronę.
+- **Ustawianie na samym panelu:** przytrzymaj środkowy okrągły przycisk przez 2 sekundy. Dużym pokrętłem wybierasz
+  klawisz, naciśnięciem go otwierasz, a potem pokrętłami dobierasz moduł, urządzenie i polecenie.
 - **Sceny** wykonują kilka poleceń naraz.
 - **Kopia ustawień** zapisuje się do pliku. Są w niej też klucze urządzeń, więc przechowuj ją jak hasło.
 
@@ -64,7 +70,8 @@ hasło awaryjne jest w pliku `HASLO.txt` na karcie.
 | Kalendarz | Google i Outlook przez adres iCal | adresu iCal |
 | Klimatyzacja Sinclair | klimatyzatory z aplikacji Gree+ i EWPE Smart | klimatyzatora w domowym Wi-Fi |
 | Klimatyzacja NetHome Plus | Sinclair, Midea i inne z aplikacji NetHome Plus | konta NetHome Plus, tylko do pobrania klucza |
-| Xiaomi | odkurzacz, kamera, czujniki temperatury, gniazdka | konta Xiaomi |
+| Pralka hON | stan i czas do końca prania w urządzeniach Haier, Candy i Hoover | konta hON (e-mail i hasło) |
+| Xiaomi | odkurzacz, kamera (usypianie, monitoring), czujniki temperatury, gniazdka | konta Xiaomi |
 
 Ze sklepu:
 
@@ -89,6 +96,8 @@ Ze sklepu:
 - Google nie udostępnia listy urządzeń z Google Home, dlatego panel łączy się z urządzeniami bezpośrednio.
 - Urządzeń Tuya podłączonych przez bramkę Zigbee lub Bluetooth moduł Tuya nie obsługuje.
 - Moduł Sonoff steruje tylko w sieci domowej, więc urządzenie musi mieć w eWeLink włączone sterowanie LAN.
+- Moduł hON korzysta z nieoficjalnego połączenia z serwerem Haier, więc może przestać działać po zmianie po ich stronie.
+- Albumy Sonos to albumy z ulubionych w aplikacji Sonos, a albumy Spotify to zapisane w bibliotece.
 - Moduł Xiaomi nie pokazuje obrazu z kamery i nie wysyła odkurzacza do wybranych pokoi.
 - Starsza rewizja panelu (USB `0300:1001`–`1003`) nie zgłasza puszczenia klawisza, więc nie ma w niej akcji „po przytrzymaniu”.
 

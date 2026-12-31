@@ -60,9 +60,17 @@ const MODULE = id => id.split(':')[0];
 const modName = id => MODULE(id) === 'core' ? 'Panel' : (mods.find(m => m.id === MODULE(id)) || { name: MODULE(id) }).name;
 
 async function loadState() {
-  const s = await api('GET', 'state');
+  const s = await api('GET', 'state'), rev = view && view.layout;
+  if (layout && rev !== undefined && rev !== s.view.layout) await panelEdited();
   view = s.view; ents = s.entities; byId = Object.fromEntries(ents.map(e => [e.id, e]));
   for (const f of live) f();
+}
+// Klawisze zmieniono na samym panelu.
+async function panelEdited() {
+  cfg.layout = (await api('GET', 'config')).layout;
+  if (dirty) return toast('Klawisze zmieniono na panelu. Zapis w przeglądarce zastąpi te zmiany.', true);
+  layout = clone(cfg.layout);
+  setTimeout(() => { if (tab === 'uklad' && !dirty) draw(); });
 }
 let loading = false, again = false;
 async function onEvent() {
@@ -202,9 +210,11 @@ const ROUNDS = ['Lewy przycisk', 'Środkowy przycisk', 'Prawy przycisk'], KNOBS 
 
 function keyURL(k, state, size) {
   const e = byId[k.entity] || {};
-  return '/api/key.png?' + new URLSearchParams({ key: JSON.stringify(k), state: state || '', size: size || 184, v: [e.state, e.big, e.label, e.name, e.icon, cfg.panel.theme].join('|') });
+  return '/api/key.png?' + new URLSearchParams({ key: JSON.stringify(k), state: state || '', size: size || 184, v: [e.state, e.big, e.label, e.name, e.icon, e.cover, cfg.panel.theme].join('|') });
 }
-function control(kind, i) { const list = layout[kind], own = layout.pages[page][kind][i]; return own || list[i]; }
+const SAVER = -1; // numer wygaszacza wśród stron
+const pageAt = i => i === SAVER ? layout.saver : layout.pages[i];
+function control(kind, i) { const list = layout[kind], own = pageAt(page)[kind][i]; return own || list[i]; }
 // Własna nazwa przycisku albo to, co robi.
 const roundName = c => (c && c.name) || actionName(c && c.press) || 'Wolny';
 function actionName(a) {
@@ -221,7 +231,7 @@ function knobName(c) {
   if (c.name) return c.name;
   if (c.turn && c.turn.level === '@do') return track(c.turn) ? 'Utwory: ' + actionName(c.turn.right) : actionLabel(c.turn.right || c.turn.left) || 'Wolne';
   if (c.turn) {
-    const { entity, level } = c.turn, e = byId[entity], l = e && (e.levels || []).find(x => x.id === level);
+    const { entity, level } = c.turn, e = byId[entity], l = e && ((e.levels || []).find(x => x.id === level) || (e.lists || []).find(x => 'list:' + x.id === level));
     return level === '@page' ? 'Strony' : entity === 'core:panel' ? 'Jasność' : l ? `${l.label}: ${e.name}` : 'Niedostępne';
   }
   return actionName(c.press) || 'Wolne';
@@ -229,7 +239,7 @@ function knobName(c) {
 
 // Miejsce klawisza to para [strona, numer]. Kopia zastępuje to, co było w nowym miejscu, a przeniesienie zamienia klawisze.
 function moveKey([fp, fi], [tp, ti], copy) {
-  const from = layout.pages[fp], to = layout.pages[tp];
+  const from = pageAt(fp), to = pageAt(tp);
   if (!from || !to || !from.keys[fi] || fp === tp && fi === ti) return;
   change(() => {
     if (copy) to.keys[ti] = clone(from.keys[fi]);
@@ -245,7 +255,7 @@ const dragKey = i => ({
   ontouchmove: e => { if (drag && drag.on && e.cancelable) e.preventDefault(); } // inaczej strona przewijałaby się pod palcem
 });
 function startDrag(e, from) {
-  const d = drag = { from, on: false, x: e.clientX, y: e.clientY }, touch = e.pointerType !== 'mouse', x0 = d.x, y0 = d.y, src = keyURL(layout.pages[from[0]].keys[from[1]]);
+  const d = drag = { from, on: false, x: e.clientX, y: e.clientY }, touch = e.pointerType !== 'mouse', x0 = d.x, y0 = d.y, src = keyURL(pageAt(from[0]).keys[from[1]]);
   let ghost, over = null, turn, raf;
   const hold = touch && setTimeout(() => begin(), 350);
   const begin = () => {
@@ -285,8 +295,8 @@ function startDrag(e, from) {
     const n = +to.slice(1);
     if (to[0] === 'k') return moveKey(from, [page, n], copy);
     if (n === from[0]) return;
-    const free = layout.pages[n].keys.findIndex(k => !k);
-    if (free < 0) toast(`Na stronie ${layout.pages[n].name} nie ma wolnego klawisza`, true); else moveKey(from, [n, free], copy);
+    const free = pageAt(n).keys.findIndex(k => !k);
+    if (free < 0) toast(`Na stronie ${pageAt(n).name} nie ma wolnego klawisza`, true); else moveKey(from, [n, free], copy);
   };
   const cancel = ev => { if (ev.pointerId === e.pointerId) stop(); }, esc = ev => { if (ev.key === 'Escape') stop(); };
   const on = [['pointermove', move], ['pointerup', up], ['pointercancel', cancel], ['keydown', esc]];
@@ -300,7 +310,7 @@ function startDrag(e, from) {
   for (const [n, f] of on) window.addEventListener(n, f);
 }
 const keyName = k => k.label || (byId[k.entity] || k).name || 'bez nazwy';
-const spots = f => layout.pages.flatMap((p, n) => p.keys.map((k, i) => f(k, n, i) ? [n + '.' + i, `${p.name}, klawisz ${i + 1}: ${k ? keyName(k) : 'wolny'}`] : null)).filter(Boolean);
+const spots = f => layout.pages.map((p, n) => [p, n]).concat([[layout.saver, SAVER]]).flatMap(([p, n]) => p.keys.map((k, i) => f(k, n, i) ? [n + '.' + i, `${p.name}, klawisz ${i + 1}: ${k ? keyName(k) : 'wolny'}`] : null)).filter(Boolean);
 const spot = v => v.split('.').map(Number);
 // Wybór listą działa też na telefonie, gdzie nie da się przeciągać.
 function copyFrom() {
@@ -308,14 +318,14 @@ function copyFrom() {
   return list.length > 0 && field('Skopiuj gotowy klawisz', select([['', 'Wybierz klawisz']].concat(list), '', v => v && moveKey(spot(v), [page, sel.i], true)));
 }
 function moveForm() {
-  const list = spots((k, n, i) => !(n === page && i === sel.i)), free = (n, i) => !layout.pages[n].keys[i];
+  const list = spots((k, n, i) => !(n === page && i === sel.i)), free = (n, i) => !pageAt(n).keys[i];
   let to = (list.find(o => free(...spot(o[0])) && spot(o[0])[0] === page) || list.find(o => free(...spot(o[0]))) || list[0])[0];
   return h('details', null, h('summary', null, 'Przenieś lub skopiuj'), h('div.col', null, field('Dokąd', select(list, to, v => { to = v; }), 'Zajęty klawisz przy przenoszeniu zamieni się miejscem, a przy kopiowaniu zostanie zastąpiony.'),
     h('div.row', null, h('button.btn.small', { type: 'button', onclick: () => moveKey([page, sel.i], spot(to), false) }, 'Przenieś'), h('button.btn.small', { type: 'button', onclick: () => moveKey([page, sel.i], spot(to), true) }, 'Skopiuj')), copyFrom()));
 }
 
 function drawPanel() {
-  const pg = layout.pages[page], is = (t, i) => sel.t === t && sel.i === i ? 'sel' : '';
+  const pg = pageAt(page), is = (t, i) => sel.t === t && sel.i === i ? 'sel' : '';
   const pick = (t, i) => () => { sel = { t, i }; look = null; draw(); openSheet(); };
   const keys = pg.keys.map((k, i) => {
     const spot = { 'data-drop': 'k' + i };
@@ -330,6 +340,7 @@ function drawPanel() {
     return h('button.ctl', { type: 'button', class: big ? '' : 'wide', onclick: pick('n', i), title: `Obrót: ${name}${click ? '\nNaciśnięcie: ' + click : ''}`, 'aria-label': `${KNOBS[i]}: ${name}${click ? ', naciśnięcie: ' + click : ''}` },
       h('span.knob', { class: (big ? 'big ' : '') + is('n', i) }), h('span', null, c && c.name ? name : name.split(': ')[0]), click && h('span.click', null, click.split(' lub ')[0]));
   };
+  if (page === SAVER) return h('div.panel', null, h('div.lcd', null, h('div.keys', null, keys)));
   return h('div.panel', null,
     h('div.lcd', null, h('div.keys', null, keys), h('div.rounds', null, [0, 1, 2].map(i => {
       const c = control('rounds', i);
@@ -344,6 +355,7 @@ function drawSide() {
   return h('section.side', { 'aria-label': 'Strony i sceny' },
     h('div.pages', null, h('h2', null, 'Strony'),
       layout.pages.map((p, i) => h('button.item', { type: 'button', 'data-drop': 'p' + i, 'aria-pressed': String(i === page && !'st'.includes(sel.t)), onclick: () => { page = i; sel = { t: 'k', i: 0 }; look = null; draw(); } }, p.name)),
+      h('button.item', { type: 'button', 'data-drop': 'p' + SAVER, 'aria-pressed': String(page === SAVER && !'st'.includes(sel.t)), onclick: () => { page = SAVER; sel = { t: 'k', i: 0 }; look = null; draw(); } }, 'Wygaszacz'),
       h('button.add', { type: 'button', onclick: () => { change(() => { layout.pages.push(blankPage()); page = layout.pages.length - 1; sel = { t: 'p' }; }); openSheet(); } }, 'Dodaj stronę')),
     h('div.more', null, h('h2', null, 'Sceny'),
       (layout.scenes || []).map((s, i) => h('button.item', { type: 'button', 'aria-pressed': String(sel.t === 's' && sel.i === i), onclick: () => open({ t: 's', i }) }, s.name)),
@@ -351,17 +363,33 @@ function drawSide() {
       h('h2', null, 'Wygląd'), h('button.item', { type: 'button', 'aria-pressed': String(sel.t === 't'), onclick: () => open({ t: 't' }) }, 'Motyw ikon')));
 }
 function drawStage() {
-  const pg = layout.pages[page];
+  const pg = pageAt(page);
   return h('section.stage', { 'aria-label': 'Podgląd panelu' },
-    h('div.row.between', null, h('h1', null, 'Strona ' + pg.name), h('div.row', null,
+    h('div.row.between', null, h('h1', null, page === SAVER ? 'Wygaszacz ekranu' : 'Strona ' + pg.name), page === SAVER ? act('Pokaż na panelu', 'small', () => api('POST', 'do', { entity: 'core:panel', do: 'saver' }), { disabled: dirty, title: dirty ? 'Najpierw zapisz zmiany' : undefined }) : h('div.row', null,
       h('button.btn.small', { type: 'button', onclick: () => { sel = { t: 'p' }; draw(); openSheet(); } }, 'Nazwa i kolejność'),
       act('Pokaż na panelu', 'small', () => api('POST', 'do', { entity: 'core:page.' + pg.id, do: 'open' }), { disabled: dirty, title: dirty ? 'Najpierw zapisz zmiany' : undefined }))),
     h('div.scroll', null, drawPanel()),
-    h('p.dim', { style: 'text-align:center' }, touchy.matches ? 'Dotknij klawisza, przycisku albo pokrętła, aby je ustawić. Przytrzymaj klawisz, żeby przeciągnąć go w inne miejsce lub na inną stronę.'
+    page === SAVER && saverSettings(),
+    page !== SAVER && h('p.dim', { style: 'text-align:center' }, touchy.matches ? 'Dotknij klawisza, przycisku albo pokrętła, aby je ustawić. Przytrzymaj klawisz, żeby przeciągnąć go w inne miejsce lub na inną stronę.'
       : 'Kliknij klawisz, przycisk albo pokrętło, aby je ustawić. Klawisz możesz przeciągnąć w inne miejsce lub na nazwę strony, a z wciśniętym Ctrl skopiować.'));
+}
+// Działa od razu, bez „Zapisz na panelu”.
+function saverSettings() {
+  const p = cfg.panel, save = v => api('PUT', 'panel', v).then(() => Object.assign(p, v)).catch(x => toast(x.message, true));
+  const bar = (label, id) => {
+    const text = v => `${label}: ${v}%`, out = h('span', null, text(p[id]));
+    return h('label.f', null, out, h('input', { type: 'range', min: 1, max: 100, value: p[id], oninput: e => { out.textContent = text(e.target.value); }, onchange: e => save({ [id]: +e.target.value }) }));
+  };
+  const hour = (label, id) => field(label, select(Array.from({ length: 24 }, (_, i) => [i, i + ':00']), p[id], v => save({ [id]: +v })));
+  return h('div.saver.col', null,
+    h('p.dim', null, 'Naciśnięcie czegokolwiek tylko wyłącza wygaszacz i pokazuje ostatnio używaną stronę. Pokrętło działa od razu.'),
+    field('Włącz wygaszacz po', select([[1, 'minucie'], [2, '2 minutach'], [5, '5 minutach'], [10, '10 minutach'], [20, '20 minutach'], [0, 'nigdy']], p.saverMin, v => save({ saverMin: +v }))),
+    bar('Jasność w dzień', 'saverDay'), bar('Jasność w nocy', 'saverNight'),
+    h('div.row', null, hour('Noc od', 'nightFrom'), hour('Noc do', 'nightTo')));
 }
 function drawLayout() {
   page = Math.min(page, layout.pages.length - 1);
+  if (page === SAVER && 'rnp'.includes(sel.t)) sel = { t: 'k', i: 0 };
   const insp = { k: keyForm, r: roundForm, n: knobForm, p: pageForm, s: sceneForm, t: themeForm }[sel.t]();
   const save = act('Zapisz na panelu', 'main', saveLayout), undo = h('button.btn', { type: 'button', onclick: () => { if (confirm('Cofnąć wszystkie niezapisane zmiany?')) { layout = clone(cfg.layout); dirty = false; draw(); } } }, 'Cofnij zmiany');
   const foot = h('div.save', null, undo, save);
@@ -435,14 +463,14 @@ function colorRow(label, list, value, set) {
 const inkOn = c => { const n = parseInt(c.slice(1), 16); return 299 * (n >> 16) + 587 * (n >> 8 & 255) + 114 * (n & 255) > 140000 ? '#14181B' : '#FFFFFF'; };
 
 function keyForm() {
-  const pg = layout.pages[page], k = pg.keys[sel.i];
+  const pg = pageAt(page), k = pg.keys[sel.i];
   const choose = id => change(() => {
     if (!id) { pg.keys[sel.i] = null; return; }
     const e = byId[id];
     pg.keys[sel.i] = { entity: id, name: e.name, icon: e.icon, press: e.actions && e.actions.length ? { entity: id, do: e.actions[0].id } : undefined, looks: {} };
     look = null;
   });
-  const what = field('Pokazuje', entitySelect(k ? k.entity : '', choose, e => e.id !== 'core:nav' && e.id !== 'core:panel', 'Wolny klawisz'));
+  const what = field('Pokazuje', entitySelect(k ? k.entity : '', choose, e => e.id !== 'core:nav' && e.id !== 'core:panel' && (page !== SAVER || e.kind !== 'page'), 'Wolny klawisz'));
   if (!k) return [h('h2', null, 'Klawisz ' + (sel.i + 1)), what, copyFrom(), ents.some(e => MODULE(e.id) !== 'core') ? null : h('p.hint', null, 'Nie ma jeszcze żadnych urządzeń. Ustaw moduły w ', h('a', { href: '#sklep' }, 'Sklepie'), '.')];
   const e = byId[k.entity] || { state: 'offline', name: k.name };
   const states = DEVICE.includes(e.state) ? DEVICE : [e.state, 'offline'];
@@ -473,10 +501,10 @@ function keyForm() {
         h('button.btn.small.danger', { type: 'button', onclick: () => removeIcon(o.icon).catch(x => toast(x.message, true)) }, 'Usuń tę ikonę z panelu')],
       field('Tekst zamiast ikony', big))),
     moveForm(),
-    h('hr'),
-    actionEditor('Po naciśnięciu', k.press, v => change(() => { k.press = v; }), (e.actions || []).length ? k.entity : null),
-    holdEditor(k),
-    h('div.row', null, k.press && act('Wypróbuj', 'small', () => api('POST', 'do', k.press)), h('button.btn.small.danger', { type: 'button', onclick: () => choose('') }, 'Usuń z klawisza'))
+    page === SAVER ? h('p.hint', null, 'Pogody i okładki nie widać, dopóki moduł Pogoda nie ma miejscowości albo gdy nic nie gra.') : h('hr'),
+    page !== SAVER && actionEditor('Po naciśnięciu', k.press, v => change(() => { k.press = v; }), (e.actions || []).length ? k.entity : null),
+    page !== SAVER && holdEditor(k),
+    h('div.row', null, page !== SAVER && k.press && act('Wypróbuj', 'small', () => api('POST', 'do', k.press)), h('button.btn.small.danger', { type: 'button', onclick: () => choose('') }, 'Usuń z klawisza'))
   ];
 }
 let iconsOpen = false, sameIcon = true;
@@ -514,10 +542,10 @@ function uploadButton(done) {
   return h('div', null, h('button.btn.small', { type: 'button', onclick: () => input.click() }, 'Wgraj ikony'), input);
 }
 async function removeIcon(n) {
-  const used = layout.pages.flatMap(p => p.keys).filter(k => k && Object.values(k.looks || {}).some(l => l.icon === n)).length;
+  const all = layout.pages.concat(layout.saver), used = all.flatMap(p => p.keys).filter(k => k && Object.values(k.looks || {}).some(l => l.icon === n)).length;
   if (used > 1 && !confirm(`Tej ikony używa kilka klawiszy (${used}). Usunąć ją ze wszystkich?`)) return;
   cfg.custom = (await api('DELETE', 'icons/' + encodeURIComponent(n))).custom;
-  change(() => layout.pages.forEach(p => p.keys.forEach(k => k && Object.values(k.looks || {}).forEach(l => { if (l.icon === n) { delete l.icon; delete l.full; } }))));
+  change(() => all.forEach(p => p.keys.forEach(k => k && Object.values(k.looks || {}).forEach(l => { if (l.icon === n) { delete l.icon; delete l.full; } }))));
 }
 
 // Motyw działa od razu na wszystkich klawiszach.
@@ -533,7 +561,7 @@ function themeForm() {
 
 // Przycisk lub pokrętło może działać wszędzie albo tylko na jednej stronie.
 function scoped(kind) {
-  const pg = layout.pages[page], own = !!pg[kind][sel.i];
+  const pg = pageAt(page), own = !!pg[kind][sel.i];
   const c = pg[kind][sel.i] || layout[kind][sel.i] || {};
   const put = () => { if (own) pg[kind][sel.i] = c; else layout[kind][sel.i] = c; };
   const radio = (on, text, f) => h('label.check', null, h('input', { type: 'radio', name: 'zakres', checked: on, onchange: () => change(f) }), text);
@@ -546,6 +574,7 @@ const nameField = (c, put, auto) => field('Nazwa', h('input', { value: c.name ||
 function roundForm() {
   const { c, put, scope } = scoped('rounds');
   return [h('h2', null, ROUNDS[sel.i]), nameField(c, put, actionName(c.press)), actionEditor('Po naciśnięciu', c.press, v => change(() => { c.press = v; put(); })),
+    sel.i === 1 && !(c.hold) && view.hold && h('p.hint', null, 'Przytrzymany przez 2 sekundy otwiera ustawianie klawiszy na samym panelu.'),
     view.panel && !view.hold ? holdEditor(c) : actionEditor('Po przytrzymaniu', c.hold, v => change(() => { c.hold = v; put(); })), scope];
 }
 // Gotowe pary „obrót i naciśnięcie” dla wszystkiego, co gra.
@@ -555,6 +584,8 @@ function knobPresets() {
     const level = id => (e.levels || []).some(l => l.id === id), play = act(e, 'toggle');
     if (e.kind === 'timer' && level('set')) out.push([`${e.name}: obrót ustawia minuty, naciśnięcie sekundy, kolejne start`, { entity: e.id, level: 'set', step: 1 }, act(e, 'step')]);
     if (level('volume')) out.push([`${e.name}: głośność` + (act(e, 'mute') ? ', naciśnięcie wycisza' : ''), { entity: e.id, level: 'volume', step: 2 }, act(e, 'mute') || play]);
+    for (const l of e.lists || []) out.push([`${e.name}: ${l.label.toLowerCase()} z okładką, naciśnięcie włącza lub wstrzymuje`, { entity: e.id, level: 'list:' + l.id, step: 0 }, play]);
+    if (e.kind === 'cover') continue;
     if (act(e, 'next') && act(e, 'prev')) out.push([`${e.name}: poprzedni i następny utwór, naciśnięcie wstrzymuje`, { entity: '', level: '@do', step: 0, left: act(e, 'prev'), right: act(e, 'next') }, play]);
     if (level('position')) out.push([`${e.name}: przewijanie, naciśnięcie wstrzymuje`, { entity: e.id, level: 'position', step: 10 }, play]);
   }
@@ -566,7 +597,8 @@ function knobForm() {
   const set = v => change(() => { c.turn = v; put(); });
   const list = [['', 'Nic']].concat(
     ents.flatMap(e => (e.levels || []).map(l => [e.id + '\n' + l.id, l.id === '@page' ? 'Zmiana strony' : MODULE(e.id) === 'core' ? l.label : `${l.label}: ${e.name}`])),
-    ents.filter(e => ['next', 'prev'].every(d => (e.actions || []).some(a => a.id === d)) && MODULE(e.id) !== 'core').map(e => ['@track\n' + e.id, `Poprzedni i następny utwór: ${e.name}`]),
+    ents.flatMap(e => (e.lists || []).map(l => [e.id + '\nlist:' + l.id, `${l.label} z okładką: ${e.name}`])),
+    ents.filter(e => ['next', 'prev'].every(d => (e.actions || []).some(a => a.id === d)) && MODULE(e.id) !== 'core' && e.kind !== 'cover').map(e => ['@track\n' + e.id, `Poprzedni i następny utwór: ${e.name}`]),
     [['@do\n', 'Własne polecenia w lewo i w prawo']]);
   const cur = !t ? '' : simple ? '@track\n' + t.left.entity : t.level === '@do' ? '@do\n' : t.entity + '\n' + t.level;
   if (!list.some(o => o[0] === cur)) list.push([cur, 'Niedostępne: ' + (t.entity || t.left.entity)]);
@@ -580,14 +612,15 @@ function knobForm() {
     if (entity === '@do') return set({ entity: '', level: '@do', step: 0, left: t && t.left, right: t && t.right });
     set({ entity, level, step: range(entity, level).unit === 's' ? 10 : 2 });
   };
-  const near = t && (t.entity || (t.right || t.left || {}).entity);
+  const lists = !!t && t.level.startsWith('list:'), near = t && (t.entity || (t.right || t.left || {}).entity);
   return [h('h2', null, KNOBS[sel.i]),
     sets.length > 0 && field('Gotowe zestawy', select([['', 'Wybierz, aby ustawić obrót i naciśnięcie']].concat(sets.map((s, i) => [String(i), s[0]])), '', v => v && change(() => { ownTurn = ''; c.turn = clone(sets[v][1]); c.press = sets[v][2] && clone(sets[v][2]); put(); }))),
     nameField(c, put, knobName({ ...c, name: '' })),
     field('Obrót', select(list, cur, choose)),
     t && t.level === '@do' && !simple && [actionEditor('Obrót w lewo', t.left, v => set({ ...t, left: v })), actionEditor('Obrót w prawo', t.right, v => set({ ...t, right: v }))],
-    t && t.level !== '@page' && t.level !== '@do' && (time || range(t.entity, t.level).unit === '%') && h('label.f', null, out, h('input', { type: 'range', min: 1, max: time ? 60 : 10, value: step, oninput: e => { out.textContent = say(e.target.value); }, onchange: e => set({ ...t, step: +e.target.value }) })),
-    t && t.level !== '@page' && h('label.check', null, h('input', { type: 'checkbox', checked: !t.quiet, onchange: e => set({ ...t, quiet: !e.target.checked }) }), t.level === '@do' ? 'Pokaż zmianę na klawiszach' : 'Pokaż poziom na klawiszach podczas kręcenia'),
+    t && !lists && t.level !== '@page' && t.level !== '@do' && (time || range(t.entity, t.level).unit === '%') && h('label.f', null, out, h('input', { type: 'range', min: 1, max: time ? 60 : 10, value: step, oninput: e => { out.textContent = say(e.target.value); }, onchange: e => set({ ...t, step: +e.target.value }) })),
+    lists && h('p.hint', null, 'Kręcenie pokazuje okładki i nazwy na klawiszach. Wybrana pozycja włącza się po chwili bez ruchu albo od razu po naciśnięciu pokrętła.'),
+    t && !lists && t.level !== '@page' && h('label.check', null, h('input', { type: 'checkbox', checked: !t.quiet, onchange: e => set({ ...t, quiet: !e.target.checked }) }), t.level === '@do' ? 'Pokaż zmianę na klawiszach' : 'Pokaż poziom na klawiszach podczas kręcenia'),
     actionEditor('Naciśnięcie', c.press, v => change(() => { c.press = v; put(); }), near && byId[near] && (byId[near].actions || []).length ? near : null),
     view.panel && !view.hold ? null : actionEditor('Po przytrzymaniu', c.hold, v => change(() => { c.hold = v; put(); })),
     scope];
@@ -787,12 +820,15 @@ function drawSystem() {
   const p = cfg.panel, savePanel = async v => { await api('PUT', 'panel', v); Object.assign(p, v); };
   const quiet = f => e => f(e).catch(x => toast(x.message, true));
   const saveImage = v => savePanel(v).catch(x => toast(x.message, true));
-  const sizes = [[0, 'Dobierz automatycznie'], [60, '60 × 60'], [64, '64 × 64'], [72, '72 × 72, próbny'], [76, '76 × 76, próbny'], [80, '80 × 80, próbny'], [126, '126 × 126, próbny']];
+  const sizes = [[0, 'Dobierz automatycznie']].concat([60, 64, 68, 72, 76, 80, 84, 88, 96, 104, 112, 126].map(n => [n, `${n} × ${n} pikseli`]));
   const panelCard = h('section.card', null, h('h2', null, 'Panel'), h('p.dim', null, view.panel ? 'Podłączony: AKP03E, ' + view.panel : 'Panel nie jest podłączony.'),
     field('Jasność', h('input', { type: 'range', min: 5, max: 100, value: ((byId['core:panel'] || {}).levels || [{ value: p.brightness }])[0].value, onchange: quiet(e => savePanel({ brightness: +e.target.value })) })),
     field('Wygaś ekrany po', select([[5, '5 minutach'], [10, '10 minutach'], [30, '30 minutach'], [60, 'godzinie'], [0, 'nigdy']], p.sleepMin, v => savePanel({ sleepMin: +v }).catch(x => toast(x.message, true)))),
+    h('p.dim', null, 'Czas i jasność wygaszacza ustawisz w zakładce Układ, pod nazwą Wygaszacz.'),
+    act('Ustaw klawisze na samym panelu', 'small', () => api('POST', 'do', { entity: 'core:panel', do: 'setup' }), { disabled: !view.panel }),
+    h('p.dim', null, 'To samo otwiera przytrzymanie środkowego okrągłego przycisku przez 2 sekundy.'),
     field('Pierwsze naciśnięcie po wygaszeniu', select([['', 'Tylko budzi panel'], ['1', 'Budzi i działa']], p.wakeActs ? '1' : '', v => savePanel({ wakeActs: !!v }).catch(x => toast(x.message, true)))),
-    field('Wielkość obrazków na klawiszach', select(sizes, p.imageSize || 0, v => saveImage({ imageSize: +v })), 'Zmiana działa od razu. Rozmiarów próbnych producent nie opisuje. Jeśli obraz się rozsypie, wybierz 64 × 64, a w razie potrzeby odłącz i podłącz panel.'),
+    field('Wielkość obrazków na klawiszach', select(sizes, p.imageSize || 0, v => saveImage({ imageSize: +v })), 'Zmiana działa od razu. Producent używa 64 × 64. Jeśli przy innej wielkości obraz się rozsypie, wróć do niej, a w razie potrzeby odłącz i podłącz panel.'),
     field('Obrót obrazków', select([['', 'Dobierz automatycznie'], [0, 'Bez obrotu'], [90, '90°'], [180, '180°'], [270, '270°']], p.rotate ?? '', v => saveImage({ rotate: v === '' ? null : +v }))));
   const u = cfg.updates, saveUpd = v => { Object.assign(u, v); return api('PUT', 'updates', u); };
   const file = h('input', { type: 'file', accept: 'application/json', hidden: true, onchange: async e => {

@@ -29,6 +29,7 @@ type Manager struct {
 	op  sync.Mutex // jedna zmiana naraz
 	mu  sync.Mutex
 	mod map[string]*entry
+	art pictures
 }
 
 type entry struct {
@@ -91,6 +92,15 @@ func (m *Manager) Init(builtin []Package) {
 	m.Host.Status = m.setStatus
 	m.Host.Alert, m.Host.Zone = m.Engine.Alert, m.Engine.Zone
 	m.Host.Players = m
+	m.Engine.Picture = m.Picture
+	m.Engine.Title = func(id string) string {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if e := m.mod[id]; e != nil {
+			return e.pkg.Manifest.Name
+		}
+		return ""
+	}
 	if m.Host.BLE == nil {
 		m.Host.BLE = &ble.Scanner{}
 	}

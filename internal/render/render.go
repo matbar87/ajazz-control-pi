@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 
+	xdraw "golang.org/x/image/draw"
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/opentype"
 	"golang.org/x/image/font/sfnt"
@@ -34,7 +35,10 @@ type Look struct {
 	Tint  string `json:"tint,omitempty"` // kolor ikony albo dużego tekstu, gdy ma być inny niż napisu
 	Bar   *Bar   `json:"bar,omitempty"`
 	Theme string `json:"theme,omitempty"`
-	Full  bool   `json:"full,omitempty"` // własna ikona zajmuje cały klawisz
+	Full  bool   `json:"full,omitempty"`  // własna ikona zajmuje cały klawisz
+	Part  int    `json:"part,omitempty"`  // 1–4: ćwiartka obrazka rozłożonego na cztery klawisze
+	Text  string `json:"text,omitempty"`  // tekst w kilku wierszach zamiast ikony
+	Frame bool   `json:"frame,omitempty"` // ramka wokół klawisza wybranego podczas ustawiania
 }
 
 // Bar to wycinek paska poziomu, który zajmuje kilka klawiszy obok siebie.
@@ -123,6 +127,42 @@ func text(dst *image.RGBA, s string, bold bool, size, minSize, cx, baseline, max
 	d.DrawString(s)
 }
 
+// paragraph rysuje tekst w tylu wierszach, ile się zmieści, możliwie dużą czcionką.
+func paragraph(dst *image.RGBA, s string, size, minSize, cx, top, bottom, maxW float64, c color.Color) {
+	var lines []string
+	for ; ; size -= 1 {
+		size = max(size, minSize)
+		f := face(true, size)
+		wide := func(s string) bool { return font.MeasureString(f, s) > fixed.Int26_6(maxW*64) }
+		room, fits := max(int((bottom-top)/(size*1.12)), 1), true
+		lines = nil
+		for _, w := range strings.Fields(s) {
+			last := len(lines) - 1
+			switch {
+			case last >= 0 && !wide(lines[last]+" "+w):
+				lines[last] += " " + w
+			default:
+				lines = append(lines, w)
+				fits = fits && !wide(w)
+			}
+		}
+		if fits && len(lines) <= room {
+			break
+		}
+		if size == minSize {
+			if len(lines) > room { // reszta trafia do ostatniego wiersza, który text utnie
+				lines = append(lines[:room-1], strings.Join(lines[room-1:], " "))
+			}
+			break
+		}
+	}
+	h := size * 1.12
+	y := top + (bottom-top-h*float64(len(lines)))/2 + size*0.9
+	for i, l := range lines {
+		text(dst, l, true, size, size, cx, y+h*float64(i), maxW, c)
+	}
+}
+
 func fill(dst *image.RGBA, r image.Rectangle, c color.Color) {
 	draw.Draw(dst, r, image.NewUniform(c), image.Point{}, draw.Src)
 }
@@ -142,7 +182,14 @@ func Key(l Look, n int) *image.RGBA {
 	mu.Lock()
 	defer mu.Unlock()
 	im := drawKey(l, n)
-	if l.Bar == nil {
+	if l.Frame {
+		w := max(3, n/16)
+		amber, _ := Color("#FFB020")
+		for _, r := range []image.Rectangle{{Max: image.Pt(n, w)}, {Min: image.Pt(0, n-w), Max: image.Pt(n, n)}, {Max: image.Pt(w, n)}, {Min: image.Pt(n-w, 0), Max: image.Pt(n, n)}} {
+			fill(im, r, amber)
+		}
+	}
+	if l.Bar == nil && l.Part == 0 {
 		round(im, float64(n)*0.14)
 	}
 	return im
@@ -169,7 +216,7 @@ func drawKey(l Look, n int) *image.RGBA {
 	im := image.NewRGBA(image.Rect(0, 0, n, n))
 	t := theme(l.Theme)
 	bg, fg := t.state(l.State)
-	pic, own := Custom.get(l.Icon)
+	pic, own := find(l.Icon)
 	if h, ok := Color(hues[l.Icon]); ok && l.State != "off" && l.State != "offline" && l.Bg == "" {
 		switch {
 		case t.hue == "tło" && l.State == "on":
@@ -211,6 +258,21 @@ func drawKey(l Look, n int) *image.RGBA {
 				}
 			}
 		}
+	}
+	if own && l.Part > 0 {
+		b := pic.im.Bounds()
+		h, i := b.Dx()/2, (l.Part-1)&3
+		xdraw.CatmullRom.Scale(im, im.Bounds(), pic.im, image.Rect(0, 0, h, h).Add(image.Pt(i%2*h, i/2*h)), draw.Over, nil)
+		return im
+	}
+	if l.Text != "" {
+		bottom := s * 0.95
+		if l.Label != "" {
+			bottom = s * 0.74
+			text(im, l.Label, false, s*0.2, s*0.17, s/2, s*0.92, s*0.94, fg)
+		}
+		paragraph(im, l.Text, s*0.27, s*0.17, s/2, s*0.05, bottom, s*0.94, ink)
+		return im
 	}
 	icon := l.Icon != "" && l.Big == ""
 	var tint *color.RGBA

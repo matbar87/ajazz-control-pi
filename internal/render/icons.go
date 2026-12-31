@@ -2,6 +2,7 @@ package render
 
 // Icons to wbudowane ikony: ścieżki SVG w polu 24 × 24, rysowane kreską.
 var Icons = map[string]string{
+	"washer":      "M4 3h16v18H4zM12 8.500a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM7.500 6h.01M11 6h6M8.500 14.500c1.500-1.500 2.500 1 4 0s2-1 3 0",
 	"timer":       "M12 6a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15zM12 9.500v4M9.500 2.500h5M12 2.500V6M18.500 6.500l1 1",
 	"calendar":    "M4 6h16v14H4zM4 10.500h16M8 3.500V8M16 3.500V8M8 14.500h.01M12 14.500h.01M16 14.500h.01",
 	"thermometer": "M10 14V5a2 2 0 0 1 4 0v9a4 4 0 1 1-4 0zM12 9v8.500",

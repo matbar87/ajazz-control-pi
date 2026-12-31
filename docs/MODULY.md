@@ -50,7 +50,7 @@ module.exports = {
 |---|---|
 | `id` | małe litery, cyfry i myślniki, 2–31 znaków, zaczyna się literą |
 | `version` | `1.2.3`; sklep proponuje aktualizację, gdy numer wzrośnie |
-| `api` | `1`; `2`, gdy moduł używa rzeczy oznaczonych niżej jako *api 2*, i podobnie `3`. Starszy system poprosi wtedy o aktualizację |
+| `api` | `1`; `2`, gdy moduł używa rzeczy oznaczonych niżej jako *api 2*, i podobnie `3` oraz `4`. Starszy system poprosi wtedy o aktualizację |
 | `description`, `about`, `needs` | krótki opis, dłuższy opis, czego potrzebuje użytkownik |
 | `permissions.http` | serwery w internecie, tylko HTTPS: `["api.example.com", "*.example.com"]` |
 | `permissions.lan` | `true`, gdy moduł łączy się z urządzeniami w domu |
@@ -83,7 +83,7 @@ i uruchomiony ponownie.
 | Pole | Znaczenie |
 |---|---|
 | `id`, `name` | stały identyfikator i nazwa |
-| `kind` | `light`, `switch`, `speaker`, `screen`, `player`, `value`, `button`; „Zgaś wszystkie lampy” wysyła `off` do `light` |
+| `kind` | `light`, `switch`, `speaker`, `screen`, `player`, `value`, `button`, a w *api 4* także `cover`: klawisz wypełnia okładka z `card`; „Zgaś wszystkie lampy” wysyła `off` do `light` |
 | `state` | `on`, `off`, `info` (sama informacja), `offline` |
 | `status` | stan słowami, dla konfiguratora |
 | `icon`, `big`, `label` | ikona, duża liczba zamiast ikony, napis inny niż nazwa |
@@ -92,12 +92,14 @@ i uruchomiony ponownie.
 | `detail`, `link` | drobny opis i sposób połączenia, np. `Lokalnie` |
 | `actions` | `[{ id: 'toggle', label: 'Przełącz' }]` |
 | `levels` | `[{ id: 'volume', label: 'Głośność', value: 32 }]`; inny zakres: `min`, `max`, `unit`, np. `16`, `30`, `'°'`. Miejsce w utworze ma `id: 'position'`, `unit: 'time'`, `value` i `max` w sekundach (`max: 0`, gdy nie da się przewijać) oraz `at`: chwilę odczytu w ms, jeśli utwór gra. *Api 3*: `step` to stała zmiana na jeden ząbek; taki poziom ustawia się tylko pokrętłem, bo może zmieniać znaczenie |
+| `card` | *api 4*: co teraz gra: `{ name, detail, art }`, czyli tytuł, wykonawca i adres okładki. Obrazek pobiera panel, więc jego adres musi być objęty zgodą `http` |
+| `lists` | *api 4*: listy do przeglądania pokrętłem: `[{ id: 'albums', label: 'Wybór albumu', at: 3, items: [{ id, name, detail, art }] }]`. `at` to numer bieżącej pozycji (`-1`, gdy żadna), najwyżej 100 pozycji. Wybór wywołuje `action(id, 'pick:albums', <id pozycji>)` |
 
-Pierwsze polecenie z `actions` trafia na klawisz jako domyślne. Co gra, niech ma polecenia `toggle`, `next`, `prev` i `mute` oraz poziomy `volume` i `position`. Z nich konfigurator układa gotowe zestawy dla pokręteł.
+Pierwsze polecenie z `actions` trafia na klawisz jako domyślne. Co gra, niech ma polecenia `toggle`, `next`, `prev` i `mute` oraz poziomy `volume` i `position`. Z nich konfigurator układa gotowe zestawy dla pokręteł. *Api 4*: polecenie `@cover` pokazuje dużą okładkę z `card` i nie trafia do modułu.
 
 Ikony: `timer calendar thermometer ac vacuum camera lamp plug coffee strip play pause volume mute cast film tv image kettle fan
 heater gate power note playlist cloud rain storm fog sun moon snow wind drop next prev home speaker skip back download wifi stop
-heart scene clock key puzzle check alert`, a w *api 2* także `trash bus computer shield radio leaf send`.
+heart scene clock key puzzle check alert`, a w *api 2* także `trash bus computer shield radio leaf send`, w *api 4* `washer`.
 
 ## Funkcje
 

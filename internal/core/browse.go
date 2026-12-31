@@ -1,0 +1,228 @@
+package core
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/matbar87/ajazz-control-pi/internal/config"
+	"github.com/matbar87/ajazz-control-pi/internal/render"
+)
+
+const (
+	pickTime  = 1200 * time.Millisecond // po takiej przerwie w kręceniu włącza się wybrana pozycja
+	pickedFor = 5 * time.Second         // tyle moduł ma na potwierdzenie, że gra coś nowego
+	coverTime = 6 * time.Second
+)
+
+// card to okładka na czterech lewych klawiszach, a obok nazwa i wykonawca.
+type card struct {
+	entity string
+	item   Item
+	note   string // np. „3 z 20”
+}
+
+// browse to lista przeglądana pokrętłem.
+type browse struct {
+	knob         int
+	entity, list string
+	item         string
+	at           int
+	picked       bool
+	was          Item // co grało w chwili wyboru
+	moved        bool // poprzedni wybór mógł jeszcze nie dotrzeć, więc powrót do starego utworu też trzeba wysłać
+	timer        *time.Timer
+	until        time.Time
+}
+
+// follow czeka, aż moduł poda nowy utwór po poleceniu „następny” albo „poprzedni”.
+type follow struct {
+	entity string
+	was    Item
+	until  time.Time
+}
+
+// Touch rysuje panel na nowo, np. gdy pobrała się okładka.
+func (e *Engine) Touch() { e.mu.Lock(); defer e.mu.Unlock(); e.touch() }
+
+// picture zwraca nazwę pobranej okładki; wymaga trzymania mu.
+func (e *Engine) picture(entity, url string) string {
+	if e.Picture == nil || url == "" {
+		return ""
+	}
+	if entity == playing {
+		entity = e.lastPlaying
+	}
+	module, _, _ := strings.Cut(entity, ":")
+	return e.Picture(module, url)
+}
+
+// showCard zasłania klawisze okładką; wymaga trzymania mu.
+func (e *Engine) showCard(c card, d time.Duration) {
+	e.show(Looks{})
+	e.card, e.overEnd = &c, time.Now().Add(d)
+	e.touch()
+}
+
+func (e *Engine) cardLooks() Looks {
+	c := e.card
+	x, _ := e.entity(c.entity)
+	o := Looks{{State: "info", Icon: cmp.Or(x.Icon, "note"), Label: x.Name}, {}, {State: "info", Text: c.item.Name}, {}, {}, {State: "info", Text: c.item.Detail, Label: c.note}}
+	if o[5].Text == "" {
+		o[5] = render.Look{State: "info", Big: c.note}
+	}
+	if n := e.picture(c.entity, c.item.Art); n != "" {
+		for part, key := range []int{0, 1, 3, 4} {
+			o[key] = render.Look{State: "info", Icon: n, Part: part + 1}
+		}
+	}
+	for i := range o {
+		o[i].Theme, o[i].State = e.pcfg.Theme, cmp.Or(o[i].State, "empty")
+	}
+	return o
+}
+
+// showCover pokazuje dużą okładkę tego, co gra.
+func (e *Engine) showCover(entity string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	x, ok := e.entity(entity)
+	if !ok || x.Card == nil {
+		return errors.New("nic teraz nie gra")
+	}
+	e.showCard(card{entity: entity, item: *x.Card}, coverTime)
+	return nil
+}
+
+// followed pokazuje okładkę utworu, na który przełączyło pokrętło; wymaga trzymania mu.
+func (e *Engine) followed(module string) {
+	f := e.follow
+	if f == nil || !strings.HasPrefix(f.entity, module+":") {
+		return
+	}
+	x, ok := e.entity(f.entity)
+	switch {
+	case time.Now().After(f.until) || !ok:
+		e.follow = nil
+	case x.Card != nil && x.Card.Name+x.Card.Detail != f.was.Name+f.was.Detail:
+		e.follow = nil
+		e.showCard(card{entity: f.entity, item: *x.Card}, 2*overlayTime)
+	}
+}
+
+// scroll przechodzi po liście i pokazuje okładkę pozycji; wymaga trzymania mu.
+func (e *Engine) scroll(knob int, entity, list string, delta int) {
+	x, ok := e.entity(entity)
+	if !ok || x.State == "offline" {
+		return
+	}
+	l := x.list(list)
+	if l == nil || len(l.Items) == 0 {
+		e.show(Looks{{State: "info", Icon: x.Icon, Label: x.Name}, {State: "info", Text: "Nie ma czego wybrać"}})
+		e.touch()
+		return
+	}
+	at, moved := l.At, false
+	if b := e.browse; b != nil && b.entity == entity && b.list == list && time.Now().Before(b.until) && (!b.picked || l.playing() == b.was) {
+		at, moved = b.where(l), b.picked || b.moved
+	}
+	e.dropBrowse()
+	switch {
+	case at >= 0:
+		at += delta
+	case delta < 0:
+		at = len(l.Items) - 1
+	default:
+		at = 0
+	}
+	at = min(max(at, 0), len(l.Items)-1)
+	b := &browse{knob: knob, entity: entity, list: list, item: l.Items[at].ID, at: at, moved: moved, until: time.Now().Add(time.Minute)}
+	b.timer = time.AfterFunc(pickTime, func() { e.mu.Lock(); defer e.mu.Unlock(); e.pick(b) })
+	e.browse = b
+	e.showCard(card{entity: entity, item: l.Items[at], note: fmt.Sprintf("%d z %d", at+1, len(l.Items))}, pickTime+overlayTime)
+}
+
+func (l *List) playing() Item {
+	if l.At < 0 || l.At >= len(l.Items) {
+		return Item{}
+	}
+	return l.Items[l.At]
+}
+
+// where szuka pozycji po tym, jak lista mogła się zmienić.
+func (b *browse) where(l *List) int {
+	if b.at < len(l.Items) && l.Items[b.at].ID == b.item {
+		return b.at
+	}
+	for i, x := range l.Items {
+		if x.ID == b.item {
+			return i
+		}
+	}
+	return min(b.at, len(l.Items)-1)
+}
+
+func (e *Engine) dropBrowse() {
+	if e.browse != nil {
+		e.browse.timer.Stop()
+		e.browse = nil
+	}
+}
+
+// pick włącza pozycję, na której zatrzymało się pokrętło; wymaga trzymania mu.
+func (e *Engine) pick(b *browse) {
+	if e.browse != b || b.picked {
+		return
+	}
+	b.timer.Stop()
+	b.picked, b.until = true, time.Now().Add(pickedFor)
+	x := e.entities[b.entity]
+	l := x.list(b.list)
+	if l == nil {
+		return
+	}
+	if b.was = l.playing(); !b.moved && b.was.ID != "" && b.was.ID == b.item {
+		return // wrócił do tego, co gra
+	}
+	go e.runFor(config.Action{Entity: b.entity, Do: "pick:" + b.list, Value: b.item}, "", -2)
+}
+
+// playing to wbudowane urządzenie, które pokazuje to, co właśnie gra, obojętnie w którym module.
+const playing = "core:playing"
+
+var coverActions = []Choice{{"toggle", "Odtwórz lub wstrzymaj"}, {"@cover", "Pokaż dużą okładkę"}, {"next", "Następny utwór"}, {"prev", "Poprzedni utwór"}}
+
+// playing szuka okładki tego, co gra; wymaga trzymania mu. Gdy gra kilka naraz, zostaje przy poprzedniej.
+func (e *Engine) playing() (Entity, bool) {
+	on := func(x Entity) bool { return x.Kind == "cover" && x.State == "info" && x.Card != nil }
+	if x := e.entities[e.lastPlaying]; on(x) {
+		return x, true
+	}
+	best := ""
+	for id, x := range e.entities {
+		if on(x) && (best == "" || id < best) {
+			best = id
+		}
+	}
+	if best == "" {
+		return Entity{}, false
+	}
+	e.lastPlaying = best
+	return e.entities[best], true
+}
+
+// saverLooks rysuje wygaszacz. Czego teraz nie wiadomo, tego nie widać: pogody bez ustawionej miejscowości i okładki w ciszy.
+func (e *Engine) saverLooks() (o Looks) {
+	for i, k := range e.layout.Saver.Keys {
+		o[i] = render.Look{State: "empty"}
+		if k == nil {
+			continue
+		}
+		if x, ok := e.entity(k.Entity); ok && x.State != "offline" && (k.Entity != playing || x.Card != nil) {
+			o[i] = e.resolve(k, "")
+		}
+	}
+	return
+}

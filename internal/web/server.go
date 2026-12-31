@@ -294,7 +294,8 @@ func (s *Server) private(m *http.ServeMux) {
 		if err := json.Unmarshal(raw, &p); err != nil {
 			return nil, errors.New("niedozwolona wartość")
 		}
-		if p.Brightness < 0 || p.Brightness > 100 || p.SleepMin < 0 || p.ImageSize != 0 && (p.ImageSize < 32 || p.ImageSize > 128) {
+		if p.Brightness < 0 || p.Brightness > 100 || p.SleepMin < 0 || p.SaverMin < 0 || p.SaverDay < 1 || p.SaverDay > 100 || p.SaverNight < 1 || p.SaverNight > 100 ||
+			p.NightFrom < 0 || p.NightFrom > 23 || p.NightTo < 0 || p.NightTo > 23 || p.ImageSize != 0 && (p.ImageSize < 32 || p.ImageSize > 128) {
 			return nil, errors.New("niedozwolona wartość")
 		}
 		if p.Rotate != nil && *p.Rotate%90 != 0 {

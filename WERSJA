@@ -1,5 +1,10 @@
-1.2.3
-- Większe obrazki na klawiszach do wypróbowania, np. 76 × 76: System, Panel.
+1.3.0
+- Wygaszacz: data, godzina, minuty, pogoda, temperatura i okładka. Klawisze, czas oraz jasność w dzień i w nocy ustawisz w Układ, Wygaszacz.
+- Okładka i tytuł na klawiszach, a pokrętłem wybierzesz utwór albo album z podglądem okładki: Sonos i Spotify.
+- Klawisze ustawisz na samym panelu: przytrzymaj środkowy okrągły przycisk przez 2 sekundy.
+- Nowy moduł: stan pralki Haier z aplikacji hON.
+- Kamery Xiaomi: osobny klawisz do włączania i wyłączania monitoringu.
+- Wielkość i obrót obrazków na klawiszach wybierzesz osobno, np. 76 × 76 pikseli: System, Panel.
 - Własny minutnik na pokrętle: obrót to minuty, naciśnięcie przechodzi do sekund, a kolejne uruchamia odliczanie.
 - Klawisze przenosisz i kopiujesz między stronami: przeciągając albo wybierając miejsce z listy.
 - Konfigurator na telefonie: panel mieści się na ekranie, ustawienia otwierają się od razu po dotknięciu, a zapis jest zawsze pod ręką.

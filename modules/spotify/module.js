@@ -7,6 +7,7 @@ let auth = store.get('auth');      // {refresh}
 let access = '', expires = 0, refreshing = null;
 let loaded = false, tries = 0; // playlisty pobrane; tuż po włączeniu panelu nie ma jeszcze sieci
 let at = 0, loud = 0, misses = 0; // chwila odczytu, głośność sprzed wyciszenia, nieudane odczyty pod rząd
+let queue = [], queued = '', queuedAt = 0, past = [], albums = [], shift = 0, shiftAt = 0; // następne utwory, dla czego je pobrano, zagrane wcześniej, zapisane albumy, o ile utworów przeskoczono od ostatniego odczytu
 let now = null, liked = false, likedFor = '', lists = [], pause = 0, hold = 0, failed = '';
 
 async function token(params) {
@@ -40,20 +41,77 @@ async function api(method, path, body) {
   return j;
 }
 
+const people = x => (x.artists || (x.show ? [x.show] : [])).map(a => a.name).join(', ');
+// Najmniejsza okładka, która wystarczy na cztery klawisze.
+const art = x => { const l = ((x.album || x).images || (x.show || {}).images || []).filter(i => i && i.url); return ((l.filter(i => !i.width || i.width >= 160).pop() || l[0]) || {}).url || ''; };
+const song = x => ({ id: x.uri, name: x.name || '', detail: people(x), art: art(x) });
+
+// upcoming pobiera kolejkę, gdy zmieni się utwór albo minie minuta.
+async function upcoming() {
+  const item = now && now.item, key = item ? item.uri + '|' + (now.context || {}).uri : '';
+  if (!item) { queue = []; queued = ''; return; }
+  if (key === queued && Date.now() - queuedAt < 60000) return;
+  queued = key; queuedAt = Date.now();
+  try { queue = ((await api('GET', '/me/player/queue') || {}).queue || []).filter(x => x && x.uri).slice(0, 15).map(song); } catch (e) { queue = []; log('kolejka:', e.message); }
+}
+function remember(was, ctx, is) {
+  if (!was || !is || was.uri === is.uri) return;
+  shift = 0;
+  if (past.length && past[past.length - 1].id === is.uri) past.pop(); // cofnięcie
+  else past = past.concat(Object.assign(song(was), { ctx })).slice(-10);
+}
+
 async function poll() {
   if (!auth || Date.now() < pause) return publish();
   try {
+    const was = now && now.item, ctx = now && now.context && now.context.uri;
     now = await api('GET', '/me/player');
+    remember(was, ctx, now && now.item);
     at = Date.now(); failed = ''; misses = 0;
     const uri = now && now.item && now.item.uri;
     if (uri && uri !== likedFor) { liked = !!(await api('GET', '/me/library/contains?uris=' + encodeURIComponent(uri)) || [])[0]; likedFor = uri; }
+    await upcoming();
   } catch (e) { failed = String(e.message || e); misses++; }
   publish();
 }
 async function playlists() {
   if (!auth || Date.now() < pause) return;
   tries++;
-  try { lists = ((await api('GET', '/me/playlists?limit=50')).items || []).filter(p => p && p.uri); loaded = true; publish(); } catch (e) { log('playlisty:', e.message); }
+  let ok = true;
+  try { lists = ((await api('GET', '/me/playlists?limit=50')).items || []).filter(p => p && p.uri); publish(); } catch (e) { ok = false; log('playlisty:', e.message); }
+  try { albums = ((await api('GET', '/me/albums?limit=50')).items || []).map(x => x && x.album).filter(a => a && a.uri); publish(); } catch (e) { ok = false; log('albumy:', e.message); }
+  loaded = ok;
+}
+// browse to listy, po których chodzi pokrętło.
+function browse(item) {
+  const ctx = now && now.context && now.context.uri, at = l => l.findIndex(x => x.id === ctx), out = [];
+  if (item) out.push({ id: 'songs', label: 'Wybór utworu', at: past.length || 1, items: (past.length ? past : [{ id: 'prev', name: 'Poprzedni utwór' }]).concat(song(item), queue.length ? queue : [{ id: 'next', name: 'Następny utwór' }]) });
+  const al = albums.map(song), pl = lists.map(p => ({ id: p.uri, name: p.name, detail: 'Playlista', art: art(p) }));
+  if (al.length) out.push({ id: 'albums', label: 'Wybór albumu', at: at(al), items: al });
+  if (pl.length) out.push({ id: 'playlists', label: 'Wybór playlisty', at: at(pl), items: pl });
+  return out;
+}
+// playFrom włącza dokładnie ten utwór: w jego albumie lub playliście, a gdy się nie da, z tym, co ma grać po nim.
+async function playFrom(list, i, ctx) {
+  if (/^spotify:(album|playlist):/.test(ctx || '')) {
+    try { return await start({ context_uri: ctx, offset: { uri: list[i].id } }); } catch (e) { log('skok do utworu:', e.message); } // np. utwór dodany do kolejki spoza płyty
+  }
+  await start({ uris: list.slice(i).map(x => x.id) });
+}
+// pickSong włącza utwór z kolejki albo zagrany wcześniej. Lista może nie znać jeszcze poprzedniego skoku, więc liczy się od niego.
+async function pickSong(uri) {
+  const item = now && now.item, all = item ? past.concat(song(item), queue) : [], here = past.length, ctx = now && now.context && now.context.uri;
+  if (Date.now() - shiftAt > 5000) shift = 0;
+  let i = uri === 'next' ? here + 1 : uri === 'prev' ? here - 1 : item && uri === item.uri ? here : here + 1 + queue.findIndex(x => x.id === uri);
+  if (i === here && !(item && uri === item.uri)) i = past.map(x => x.id).lastIndexOf(uri);
+  if (i < 0 && uri !== 'prev') throw new Error('Tego utworu nie ma już w kolejce');
+  const step = i - here - shift;
+  const skip = async () => { for (let n = 0; n < Math.abs(step); n++) await api('POST', step > 0 ? '/me/player/next' : '/me/player/previous'); };
+  if (step < 0 && all[i]) await playFrom(all, i, i < here ? all[i].ctx : ctx); // „poprzedni” idzie kolejnością płyty, a nie tym, co grało
+  else if (step > 2 && all[i] && /^spotify:(album|playlist):/.test(ctx || '')) {
+    try { await start({ context_uri: ctx, offset: { uri } }); } catch (e) { log('skok do utworu:', e.message); await skip(); }
+  } else await skip();
+  shift = i - here; shiftAt = Date.now();
 }
 
 function publish() {
@@ -64,10 +122,13 @@ function publish() {
   const base = { link: 'Przez internet', detail: 'Spotify' };
   const levels = [{ id: 'volume', label: 'Głośność', value: vol || 0 },
     { id: 'position', label: 'Przewijanie', unit: 'time', value: (now && now.progress_ms || 0) / 1000, max: (item && item.duration_ms || 0) / 1000, at: playing ? at : 0 }];
+  const card = item ? song(item) : null;
   const off = failed && (!now || misses > 2); // po chwili bez odpowiedzi nie wiadomo już, czy coś gra
   entities.set([
-    Object.assign({}, base, { id: 'player', name: 'Spotify', kind: 'player', icon: playing ? 'pause' : 'play', label: playing ? 'Pauza' : 'Graj', state: off ? 'offline' : playing ? 'on' : 'off', status: failed || text, levels,
+    Object.assign({}, base, { id: 'player', name: 'Spotify', kind: 'player', icon: playing ? 'pause' : 'play', label: playing ? 'Pauza' : 'Graj', state: off ? 'offline' : playing ? 'on' : 'off', status: failed || text, levels, card, lists: browse(item),
       actions: [{ id: 'toggle', label: 'Odtwórz lub wstrzymaj' }, { id: 'next', label: 'Następny utwór' }, { id: 'prev', label: 'Poprzedni utwór' }, { id: 'mute', label: 'Wycisz lub przywróć' }, { id: 'like', label: 'Polub lub cofnij' }] }),
+    Object.assign({}, base, { id: 'cover', name: 'Okładka ze Spotify', kind: 'cover', icon: 'note', label: item ? item.name : 'Cisza', state: off ? 'offline' : playing ? 'info' : 'off', status: text, card,
+      actions: [{ id: 'toggle', label: 'Odtwórz lub wstrzymaj' }, { id: '@cover', label: 'Pokaż dużą okładkę' }, { id: 'next', label: 'Następny utwór' }, { id: 'prev', label: 'Poprzedni utwór' }] }),
     Object.assign({}, base, { id: 'title', name: 'Co gra w Spotify', kind: 'value', icon: 'note', label: item ? item.name : 'Cisza', state: off ? 'offline' : 'info', status: text, actions: [{ id: 'next', label: 'Następny utwór' }] }),
     Object.assign({}, base, { id: 'next', name: 'Dalej', kind: 'button', icon: 'skip', state: 'info', actions: [{ id: 'next', label: 'Następny utwór' }] }),
     Object.assign({}, base, { id: 'prev', name: 'Wstecz', kind: 'button', icon: 'back', state: 'info', actions: [{ id: 'prev', label: 'Poprzedni utwór' }] }),
@@ -92,8 +153,10 @@ module.exports = {
     setInterval(() => { if (++n % (now && now.is_playing ? 2 : 5) === 0) poll(); if (!loaded && n % (8 * 2 ** Math.min(tries, 5)) === 0) playlists(); }, 2500);
     setInterval(playlists, 1800000);
   },
-  async action(id, what) {
-    if (id.startsWith('pl.')) {
+  async action(id, what, value) {
+    if (what === 'pick:songs') await pickSong(value);
+    else if (what === 'pick:albums' || what === 'pick:playlists') await start({ context_uri: value });
+    else if (id.startsWith('pl.')) {
       const p = lists.find(x => 'pl.' + x.id === id);
       if (!p) throw new Error('Nie ma już tej playlisty');
       await start({ context_uri: p.uri });
@@ -112,7 +175,7 @@ module.exports = {
       await api(liked ? 'DELETE' : 'PUT', '/me/library?uris=' + encodeURIComponent(uri));
       liked = !liked;
     }
-    if ((what === 'next' || what === 'prev') && now) { now.progress_ms = 0; at = Date.now(); }
+    if (/^(next|prev|pick:.*)$/.test(what) && now) { now.progress_ms = 0; at = Date.now(); }
     publish(); setTimeout(poll, 800);
   },
   async level(id, what, v) {

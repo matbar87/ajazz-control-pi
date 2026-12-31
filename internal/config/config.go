@@ -83,6 +83,11 @@ type Scene struct {
 type Panel struct {
 	Brightness int    `json:"brightness"`
 	SleepMin   int    `json:"sleepMin"` // 0 = nigdy
+	SaverMin   int    `json:"saverMin"` // wygaszacz po tylu minutach, 0 = nigdy
+	SaverDay   int    `json:"saverDay"` // jasność wygaszacza w dzień i w nocy, w procentach
+	SaverNight int    `json:"saverNight"`
+	NightFrom  int    `json:"nightFrom"` // godziny; równe oznaczają, że nocy nie ma
+	NightTo    int    `json:"nightTo"`
 	WakeActs   bool   `json:"wakeActs"`
 	ImageSize  int    `json:"imageSize,omitempty"` // 0 = dobierz do rewizji
 	Rotate     *int   `json:"rotate,omitempty"`
@@ -105,6 +110,18 @@ type Layout struct {
 	Rounds [Rounds]*Control `json:"rounds"`
 	Knobs  [Knobs]*Control  `json:"knobs"`
 	Scenes []Scene          `json:"scenes"`
+	Saver  *Page            `json:"saver"` // klawisze wygaszacza; naciśnięcie tylko go wyłącza
+}
+
+// SaverID to identyfikator wygaszacza, żeby nie pomylił się z żadną stroną.
+const SaverID = "@wygaszacz"
+
+// DefaultSaver pokazuje datę, godzinę, minuty, pogodę, temperaturę i okładkę tego, co gra.
+func DefaultSaver() *Page {
+	none, out := "", "Na dworze"
+	return &Page{ID: SaverID, Name: "Wygaszacz", Keys: [Keys]*Key{
+		{Entity: "core:date", Name: "Data", Icon: "calendar"}, {Entity: "core:hour", Name: "Godzina", Icon: "clock", Label: &none}, {Entity: "core:minute", Name: "Minuty", Icon: "clock", Label: &none},
+		{Entity: "weather:sky", Name: "Niebo teraz", Icon: "cloud", Label: &none}, {Entity: "weather:now", Name: "Temperatura teraz", Icon: "thermometer", Label: &out}, {Entity: "core:playing", Name: "Co teraz gra", Icon: "note"}}}
 }
 
 type Config struct {
@@ -115,6 +132,14 @@ type Config struct {
 	Updates  Updates            `json:"updates"`
 	Password string             `json:"password,omitempty"` // skrót hasła
 	TimeZone string             `json:"timeZone"`
+}
+
+// Night mówi, czy o tej godzinie wygaszacz ma świecić słabiej.
+func (p *Panel) Night(hour int) bool {
+	if p.NightFrom <= p.NightTo {
+		return hour >= p.NightFrom && hour < p.NightTo
+	}
+	return hour >= p.NightFrom || hour < p.NightTo
 }
 
 // NewID zwraca krótki losowy identyfikator.
@@ -130,12 +155,13 @@ func Default() Config {
 				{Press: &Action{Entity: "core:nav", Do: "home"}},
 				{Press: &Action{Entity: "core:nav", Do: "next"}},
 			},
+			Saver: DefaultSaver(),
 			Knobs: [Knobs]*Control{
 				nil, nil,
 				{Turn: &Turn{Entity: "core:panel", Level: "brightness", Step: 5}, Press: &Action{Entity: "core:panel", Do: "sleep"}},
 			},
 		},
-		Panel:    Panel{Brightness: 70, SleepMin: 30},
+		Panel:    Panel{Brightness: 70, SleepMin: 30, SaverMin: 1, SaverDay: 50, SaverNight: 5, NightFrom: 22, NightTo: 6},
 		Modules:  map[string]*Module{},
 		Updates:  Updates{Check: true, Modules: true},
 		TimeZone: "Europe/Warsaw",
@@ -150,7 +176,11 @@ func (l *Layout) Validate() error {
 	if len(l.Pages) > 50 || len(l.Scenes) > 200 {
 		return errors.New("za dużo stron lub scen")
 	}
-	seen := map[string]bool{}
+	if l.Saver == nil {
+		l.Saver = DefaultSaver()
+	}
+	l.Saver.ID, l.Saver.Name = SaverID, "Wygaszacz"
+	seen := map[string]bool{SaverID: true}
 	for i := range l.Pages {
 		p := &l.Pages[i]
 		p.Name = strings.TrimSpace(p.Name)

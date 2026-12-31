@@ -48,6 +48,7 @@ func (b *Backup) Export() ([]byte, error) {
 // stopped mówi, że moduły zostały już zatrzymane, więc restart jest konieczny także po błędzie.
 func (b *Backup) Import(raw []byte) (stopped bool, err error) {
 	var f backupFile
+	f.Config.Panel = config.Default().Panel // starsze kopie nie mają jeszcze wygaszacza
 	if err := json.Unmarshal(raw, &f); err != nil || f.Format != 1 {
 		return false, errors.New("to nie jest kopia ustawień panelu")
 	}

@@ -1,0 +1,16 @@
+{
+  "id": "hon",
+  "name": "Pralka hOn",
+  "version": "1.0.0",
+  "api": 4,
+  "icon": "washer",
+  "description": "Haier, Candy i Hoover z aplikacji hOn.",
+  "about": "Pokazuje na klawiszu, co robi pralka, ile czasu zostało i o której skończy, a na koniec miga na całym panelu. Działa też z pralko-suszarką, suszarką i zmywarką. Tylko odczytuje stan, nie uruchamia programów. Korzysta z tego samego serwera co aplikacja hOn. Producent nie opisuje go publicznie, więc po jego zmianie moduł może wymagać poprawki.",
+  "needs": "Urządzenia dodanego do aplikacji hOn oraz konta z adresem e-mail i hasłem.",
+  "permissions": { "http": ["api-iot.he.services"] },
+  "settings": [
+    { "id": "email", "type": "text", "label": "E-mail z aplikacji hOn" },
+    { "id": "password", "type": "password", "label": "Hasło", "help": "hOn każe logować się na nowo co kilkanaście minut, więc hasło zostaje zapisane na karcie panelu." },
+    { "id": "alert", "type": "checkbox", "label": "Powiadom na całym panelu, gdy skończy", "default": true }
+  ]
+}

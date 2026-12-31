@@ -22,6 +22,7 @@ import (
 	"github.com/matbar87/ajazz-control-pi/internal/config"
 	"github.com/matbar87/ajazz-control-pi/internal/core"
 	"github.com/matbar87/ajazz-control-pi/internal/mdns"
+	"github.com/matbar87/ajazz-control-pi/internal/panel"
 	builtin "github.com/matbar87/ajazz-control-pi/modules"
 )
 
@@ -315,7 +316,7 @@ func TestSonoffAccount(t *testing.T) {
 
 func TestSonos(t *testing.T) {
 	r := newRig(t)
-	fake(t, obj{"calls": nil, "RINCON_A": obj{"volume": 32, "state": "PLAYING", "mute": 0}, "RINCON_B": obj{"volume": 32}, "RINCON_C": obj{"state": "STOPPED"}})
+	fake(t, obj{"calls": nil, "RINCON_A": obj{"volume": 32, "state": "PLAYING", "mute": 0, "pos": 10, "title": "Żółta łódź & <inne>", "uri": "x-rincon-queue:RINCON_A#0"}, "RINCON_B": obj{"volume": 32}, "RINCON_C": obj{"state": "STOPPED"}})
 	if err := r.m.Configure("sonos", obj{"ip": "127.0.0.21"}); err != nil {
 		t.Fatal(err)
 	}
@@ -353,6 +354,106 @@ func TestSonos(t *testing.T) {
 	if !called(t, `RINCON_C SetAVTransportURI {"InstanceID": "0", "CurrentURI": "x-sonosapi-stream:s1?sid=254&flags=32", "CurrentURIMetaData": "<DIDL-Lite`) ||
 		!called(t, "x-rincon-queue:RINCON_C#0") {
 		t.Error("ulubione nie zostały włączone")
+	}
+}
+
+// covers sprawdza, że obrót pokrętła pokazał okładkę na czterech klawiszach i nazwę obok.
+func (r *rig) covers(name string) bool {
+	l := r.e.View().Looks
+	return l[0].Part == 1 && l[1].Part == 2 && l[3].Part == 3 && l[4].Part == 4 && l[2].Text == name
+}
+
+func (r *rig) knob(entity, list string) {
+	r.t.Helper()
+	if err := r.m.Cfg.Update(func(c *config.Config) error {
+		c.Layout.Knobs[0] = &config.Control{Turn: &config.Turn{Entity: entity, Level: "list:" + list}, Press: &config.Action{Entity: entity, Do: "toggle"}}
+		c.Pages[0].Keys[0] = &config.Key{Entity: entity + ".cover"}
+		if entity == "spotify:player" {
+			c.Pages[0].Keys[0].Entity = "spotify:cover"
+		}
+		return nil
+	}); err != nil {
+		r.t.Fatal(err)
+	}
+	r.e.Reload()
+}
+
+func TestSonosCovers(t *testing.T) {
+	r := newRig(t)
+	fake(t, obj{"calls": nil, "RINCON_A": obj{"state": "PLAYING", "n": 2, "title": "Utwór 2", "uri": "x-rincon-queue:RINCON_A#0"}})
+	if err := r.m.Configure("sonos", obj{"ip": "127.0.0.21"}); err != nil {
+		t.Fatal(err)
+	}
+	r.until("okładka", func() bool { return r.ent("sonos:RINCON_A.cover").Cover != "" })
+	r.knob("sonos:RINCON_B", "songs") // Kuchnia gra w grupie z Salonem
+	if l := r.e.View().Looks[0]; !l.Full || !strings.HasPrefix(l.Icon, "a:") || l.Label != "Utwór 2" {
+		t.Errorf("klawisz z okładką: %+v", l)
+	}
+	for range 2 {
+		r.e.Input(panel.Event{Kind: panel.Turn, Delta: 1})
+	}
+	r.until("podgląd utworu", func() bool { return r.covers("Utwór 4") })
+	r.until("wybrany utwór", func() bool {
+		return called(t, `sonos RINCON_A Seek {"InstanceID": "0", "Unit": "TRACK_NR", "Target": "4"}`)
+	})
+	r.until("gra czwarty", func() bool { return r.ent("sonos:RINCON_B.cover").Label == "Utwór 4" })
+	r.knob("sonos:RINCON_A", "favs")
+	r.e.Input(panel.Event{Kind: panel.Turn, Delta: 1})
+	r.e.Input(panel.Event{Kind: panel.Turn, Delta: 1})
+	r.until("podgląd ulubionych", func() bool { return r.covers("Poranna playlista") })
+	r.e.Input(panel.Event{Kind: panel.Knob, Down: true}) // naciśnięcie wybiera od razu, a nie wstrzymuje
+	r.until("ulubione włączone", func() bool { return called(t, "RINCON_A AddURIToQueue") })
+	if called(t, "sonos RINCON_A Pause") {
+		t.Error("naciśnięcie wykonało też zwykłe polecenie")
+	}
+}
+
+func TestSpotifyCovers(t *testing.T) {
+	r := newRig(t)
+	fake(t, obj{"calls": nil, "spotify": obj{"playing": true, "device": true, "track": "Pierwszy", "down": false, "context": obj{"uri": "spotify:album:a2"}}})
+	r.m.Host.Load = func(string) map[string]any { return obj{"auth": obj{"refresh": "R1"}} }
+	if err := r.m.Configure("spotify", obj{"clientId": "ID"}); err != nil {
+		t.Fatal(err)
+	}
+	r.until("okładka", func() bool { return r.ent("spotify:cover").Cover != "" })
+	r.until("albumy", func() bool { return len(r.ent("spotify:player").Lists) == 3 })
+	r.until("kolejka", func() bool { return called(t, "spotify kolejka") })
+	time.Sleep(200 * time.Millisecond)
+	r.knob("spotify:player", "songs")
+	turn := func(d int) { r.e.Input(panel.Event{Kind: panel.Turn, Delta: d}) }
+	turn(1)
+	r.until("podgląd utworu", func() bool { return r.covers("Drugi") })
+	turn(1)
+	turn(1)
+	r.until("trzeci z kolei", func() bool { return r.covers("Czwarty") })
+	r.until("skok w albumie", func() bool {
+		return called(t, `{"context_uri":"spotify:album:a2","offset":{"uri":"spotify:track:Czwarty"}}`)
+	})
+	r.until("gra czwarty", func() bool { return r.ent("spotify:cover").Label == "Czwarty" })
+	r.knob("spotify:player", "songs")
+	turn(-1) // wcześniej grał Pierwszy, choć na płycie przed Czwartym jest Trzeci
+	r.until("wcześniejszy utwór", func() bool {
+		return called(t, `{"context_uri":"spotify:album:a2","offset":{"uri":"spotify:track:Pierwszy"}}`)
+	})
+	r.until("gra pierwszy", func() bool { return r.ent("spotify:cover").Label == "Pierwszy" })
+	r.do("spotify:player", "pick:songs", "spotify:track:Drugi")
+	r.do("spotify:player", "pick:songs", "spotify:track:Pierwszy") // od razu z powrotem
+	r.until("powrót", func() bool { return fake(t, nil)["spotify"]["track"] == "Pierwszy" })
+	if called(t, "POST /me/player/previous") {
+		t.Error("cofanie poszło kolejnością płyty")
+	}
+	r.do("spotify:player", "pick:songs", "spotify:track:Czwarty")
+	r.until("znowu czwarty", func() bool { return r.ent("spotify:cover").Label == "Czwarty" })
+	r.knob("spotify:player", "albums")
+	turn(1) // teraz gra drugi album, więc następny jest trzeci
+	r.until("podgląd albumu", func() bool { return r.covers("Płyta 3") })
+	r.until("album włączony", func() bool { return called(t, `{"context_uri":"spotify:album:a3"}`) })
+	r.do("spotify:cover", "@cover", "")
+	if v := r.e.View().Looks; v[2].Text != "Czwarty" || v[5].Text != "Zespół" {
+		t.Errorf("duża okładka: %+v", v)
+	}
+	if !called(t, "okladka /image/b3") {
+		t.Error("pobrano okładkę w złej wielkości")
 	}
 }
 
@@ -457,6 +558,62 @@ func TestSpotify(t *testing.T) {
 	fake(t, obj{"spotify": obj{"down": false}})
 	if b, _ := json.Marshal(r.m.List()); strings.Contains(string(b), "R1") {
 		t.Error("token wyciekł do konfiguratora")
+	}
+}
+
+func TestHon(t *testing.T) {
+	r := newRig(t)
+	const id = "hon:aabbcc001122"
+	par := func(v obj) {
+		fake(t, obj{"hon": obj{"conn": "CONNECTED", "par": v}})
+		_ = r.e.Do(config.Action{Entity: id, Do: "refresh"})
+	}
+	par(obj{"machMode": 2, "prPhase": 4, "remainingTimeMM": 72, "onOffStatus": 1})
+	if err := r.m.Configure("hon", obj{"email": "ja@dom.pl", "password": "zle"}); err != nil {
+		t.Fatal(err)
+	}
+	r.until("odmowa logowania", func() bool {
+		return slices.ContainsFunc(r.m.List(), func(i Info) bool { return i.ID == "hon" && strings.Contains(i.Status, "Sprawdź e-mail i hasło") })
+	})
+	if err := r.m.Configure("hon", obj{"password": "ha&s=ło"}); err != nil {
+		t.Fatal(err)
+	}
+	r.until("pralka", func() bool { return r.ent(id).State == "on" })
+	x := r.ent(id)
+	if x.Big != "1:12" || x.Label != "Płukanie" || !strings.Contains(x.Status, "program: Bawełna") {
+		t.Errorf("stan: %+v", x)
+	}
+	if end := r.ent(id + ".end"); end.State != "info" || !strings.Contains(end.Big, ":") {
+		t.Errorf("koniec: %+v", end)
+	}
+	fake(t, obj{"hon": obj{"token": "wygasł"}}) // serwer odrzuca stary token: moduł loguje się raz jeszcze
+	par(obj{"machMode": 2, "prPhase": 11, "remainingTimeMM": 3})
+	if x := r.ent(id); x.Big != "0:03" || x.Label != "Wirowanie" {
+		t.Errorf("po wygaśnięciu: %+v", x)
+	}
+	if r.alerted("Pranie skończone") {
+		t.Error("za wczesne powiadomienie")
+	}
+	fake(t, obj{"hon": obj{"conn": "DISCONNECTED", "when": 1000}}) // przerwa w Wi-Fi przed samym końcem
+	r.do(id, "refresh", "")
+	if x := r.ent(id); x.State != "offline" {
+		t.Errorf("brak połączenia: %+v", x)
+	}
+	par(obj{"machMode": 7})
+	if x := r.ent(id); x.Label != "Gotowe" || x.Color == "" || !r.alerted("Pranie skończone") {
+		t.Errorf("koniec prania: %+v", x)
+	}
+	par(obj{"machMode": 4, "delayTime": 90, "remainingTimeMM": 60})
+	if x := r.ent(id); x.Big != "1:30" || x.Label != "Start za" {
+		t.Errorf("opóźniony start: %+v", x)
+	}
+	fake(t, obj{"hon": obj{"conn": "DISCONNECTED", "when": 1000, "par": obj{"machMode": 1}}})
+	r.do(id, "refresh", "")
+	if x := r.ent(id); x.State != "off" || x.Status != "Wyłączone" {
+		t.Errorf("wyłączona: %+v", x)
+	}
+	if b, _ := json.Marshal(r.m.List()); strings.Contains(string(b), "ha&s") || strings.Contains(string(b), `ha\u0026s`) {
+		t.Error("hasło trafiło do konfiguratora")
 	}
 }
 
@@ -636,6 +793,13 @@ func TestXiaomi(t *testing.T) {
 	fake(t, obj{"mi": obj{"broken": ""}})
 	r.do(cam, "toggle", "")
 	r.do(cam, "motion", "")
+	if x := r.ent(cam + ".m"); x.State != "on" || x.Status != "Monitoring włączony" {
+		t.Errorf("monitoring: %+v", x)
+	}
+	r.do(cam+".m", "off", "")
+	if x := r.ent(cam + ".m"); x.State != "off" || r.ent(cam).State != "off" {
+		t.Errorf("wyłączony monitoring: %+v", x)
+	}
 	if c := r.ent(cam); c.State != "off" || c.Status != "Uśpiona" {
 		t.Errorf("uśpiona kamera: %+v", c)
 	}

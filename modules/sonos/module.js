@@ -49,12 +49,24 @@ async function topology() {
 const coordOf = z => zones.find(x => x.uuid === z.coord) || z;
 const rooms = () => zones.filter(z => !z.hidden);
 
+// Okładki leżą na głośniku albo w serwisie z muzyką; moduł łączy się z serwisami tylko szyfrowanym połączeniem.
+const art = (ip, x) => !x ? '' : x[0] === '/' ? `http://${ip}:1400${x}` : x.startsWith(`http://${ip}`) ? x : x.replace(/^http:/, 'https:');
+const track = (ip, didl) => ({ name: xml.tag(didl, 'title'), detail: xml.tag(didl, 'creator') || xml.tag(didl, 'album'), art: art(ip, xml.tag(didl, 'albumArtURI')) });
+
+// around czyta z kolejki głośnika utwory przed bieżącym i po nim.
+async function around(c, s, n) {
+  if (!/^x-rincon-queue:/.test(xml.tag(await av(c.ip, 'GetMediaInfo'), 'CurrentURI'))) return s.queue = null; // radio albo Spotify Connect
+  const from = Math.max(n - 11, 0);
+  const didl = xml.tag(await soap(c.ip, 'cd', 'Browse', { ObjectID: 'Q:0', BrowseFlag: 'BrowseDirectChildren', Filter: '*', StartingIndex: from, RequestedCount: 41, SortCriteria: '' }), 'Result');
+  s.queue = (didl.match(/<item[\s>][\s\S]*?<\/item>/g) || []).map((i, k) => Object.assign({ id: String(from + k + 1) }, track(c.ip, i)));
+}
+
 async function favourites() {
   const z = rooms()[0];
   if (!z) return;
   try {
     const didl = xml.tag(await soap(z.ip, 'cd', 'Browse', { ObjectID: 'FV:2', BrowseFlag: 'BrowseDirectChildren', Filter: '*', StartingIndex: 0, RequestedCount: 50, SortCriteria: '' }), 'Result');
-    favs = (didl.match(/<item[\s>][\s\S]*?<\/item>/g) || []).map(i => ({ id: xml.attr(i, 'id').replace('/', '_'), title: xml.tag(i, 'title'), uri: xml.tag(i, 'res'), meta: xml.tag(i, 'resMD') })).filter(f => f.uri);
+    favs = (didl.match(/<item[\s>][\s\S]*?<\/item>/g) || []).map(i => ({ id: xml.attr(i, 'id').replace('/', '_'), title: xml.tag(i, 'title'), uri: xml.tag(i, 'res'), meta: xml.tag(i, 'resMD'), detail: xml.tag(i, 'description'), art: art(z.ip, xml.tag(i, 'albumArtURI')) })).filter(f => f.uri);
   } catch (e) { log('ulubione:', e.message); }
 }
 
@@ -86,7 +98,17 @@ async function poll() {
         // Radio nie ma długości, więc nie da się go przewijać.
         s.len = secs(xml.tag(p, 'TrackDuration'));
         if (!(s.seek > Date.now())) { s.pos = secs(xml.tag(p, 'RelTime')); s.at = Date.now(); }
-        s.title = xml.tag(xml.tag(p, 'TrackMetaData'), 'title');
+        const md = xml.tag(p, 'TrackMetaData'), stream = xml.tag(md, 'streamContent');
+        s.title = xml.tag(md, 'title');
+        s.card = s.title ? track(c.ip, md) : null;
+        if (s.card && stream && !s.len) s.card = { name: stream, detail: s.title, art: s.card.art }; // radio podaje utwór osobno
+        s.n = +xml.tag(p, 'Track');
+        const key = s.n + '|' + xml.tag(p, 'TrackURI') + '|' + s.title;
+        if (z === c && (key !== s.queued || Date.now() - s.queuedAt > 30000)) {
+          if (key !== s.queued) s.shift = 0;
+          s.queued = key; s.queuedAt = Date.now();
+          try { await around(c, s, s.n); } catch (e) { s.queue = null; }
+        }
         // Dopóki głośnik gra to, co wskazał inny moduł, podajemy mu ten adres.
         if (s.sent && Date.now() > s.sent.until && xml.tag(await av(c.ip, 'GetMediaInfo'), 'CurrentURI') !== s.sent.uri) s.sent = null;
         s.ok = true;
@@ -94,6 +116,15 @@ async function poll() {
     }));
     publish();
   } finally { busy = false; }
+}
+
+// browse to listy, po których chodzi pokrętło. Kolejkę zna tylko główny głośnik grupy.
+function browse(z, s) {
+  const out = [], q = (live[coordOf(z).uuid] || {}).queue || [], at = q.findIndex(x => +x.id === s.n);
+  if (s.card && at >= 0) out.push({ id: 'songs', label: 'Wybór utworu', at, items: q });
+  else if (s.card && s.len) out.push({ id: 'songs', label: 'Wybór utworu', at: 1, items: [{ id: 'prev', name: 'Poprzedni utwór' }, Object.assign({ id: 'now' }, s.card), { id: 'next', name: 'Następny utwór' }] });
+  if (favs.length) out.push({ id: 'favs', label: 'Wybór z ulubionych Sonos', at: -1, items: favs.map(f => ({ id: f.id, name: f.title, detail: f.detail, art: f.art })) });
+  return out;
 }
 
 function publish() {
@@ -104,12 +135,19 @@ function publish() {
       id: z.uuid, name: z.name, kind: 'speaker', detail: 'głośnik', link: s.ok ? 'Lokalnie' : 'Brak połączenia',
       icon: s.muted ? 'mute' : 'speaker', big: s.muted ? '' : s.volume + '%', state: !s.ok ? 'offline' : s.playing ? 'on' : 'off',
       plays: true, media: s.sent && s.playing ? s.sent.url : '',
+      card: s.card, lists: browse(z, s),
       status: !s.ok ? 'Brak odpowiedzi' : `${what}, ${s.volume}%` + (s.playing && s.title ? `: ${s.title}` : ''),
       actions: [{ id: 'toggle', label: 'Odtwórz lub wstrzymaj' }, { id: 'mute', label: 'Wycisz lub przywróć' }, { id: 'next', label: 'Następny utwór' },
         { id: 'prev', label: 'Poprzedni utwór' }, { id: 'play', label: 'Odtwórz' }, { id: 'pause', label: 'Wstrzymaj' }],
       levels: [{ id: 'volume', label: 'Głośność', value: s.volume || 0 }, { id: 'position', label: 'Przewijanie', unit: 'time', value: s.pos || 0, max: s.len || 0, at: s.playing ? s.at : 0 }]
     };
   });
+  for (const z of rooms()) {
+    const s = live[z.uuid] || {};
+    list.push({ id: z.uuid + '.cover', name: z.name + ': okładka', kind: 'cover', detail: 'okładka', icon: 'note', link: s.ok ? 'Lokalnie' : 'Brak połączenia', state: !s.ok ? 'offline' : s.playing ? 'info' : 'off',
+      label: s.card ? s.card.name : 'Cisza', card: s.card, status: !s.ok ? 'Brak odpowiedzi' : s.card ? s.card.name + (s.card.detail ? ', ' + s.card.detail : '') : 'Nic nie gra',
+      actions: [{ id: 'toggle', label: 'Odtwórz lub wstrzymaj' }, { id: '@cover', label: 'Pokaż dużą okładkę' }, { id: 'next', label: 'Następny utwór' }, { id: 'prev', label: 'Poprzedni utwór' }] });
+  }
   for (const f of favs) list.push({
     id: 'fav.' + f.id, name: f.title, kind: 'button', detail: 'ulubione Sonos', state: 'info', icon: 'playlist', link: 'Lokalnie',
     actions: rooms().map(z => ({ id: 'play:' + z.uuid, label: 'Włącz w: ' + z.name }))
@@ -143,7 +181,8 @@ module.exports = {
     };
     ask(); setInterval(ask, 15000); setInterval(poll, 3000); setInterval(favourites, 600000); poll();
   },
-  async action(id, what) {
+  async action(id, what, value) {
+    id = id.replace(/\.cover$/, '');
     if (id.startsWith('fav.')) {
       const f = favs.find(x => 'fav.' + x.id === id);
       if (!f) throw new Error('Nie ma już tej pozycji w ulubionych');
@@ -151,6 +190,24 @@ module.exports = {
       return void setTimeout(poll, 500);
     }
     const z = room(id), c = coordOf(z), s = live[z.uuid] || {};
+    if (what === 'pick:favs') {
+      const f = favs.find(x => x.id === value);
+      if (!f) throw new Error('Nie ma już tej pozycji w ulubionych');
+      await playFav(f, z);
+      return void setTimeout(poll, 500);
+    }
+    if (what === 'pick:songs' && /^\d+$/.test(value)) {
+      await av(c.ip, 'Seek', { Unit: 'TRACK_NR', Target: value });
+      if (!s.playing) await av(c.ip, 'Play', { Speed: 1 });
+      s.pos = 0; s.at = Date.now();
+      return void setTimeout(poll, 500);
+    }
+    if (what === 'pick:songs') { // bez kolejki; lista może nie znać jeszcze poprzedniego skoku
+      const to = { prev: -1, now: 0, next: 1 }[value] || 0, was = live[c.uuid] || s, n = to - (Date.now() - was.shiftAt < 5000 ? was.shift || 0 : 0);
+      for (let i = 0; i < Math.abs(n); i++) await av(c.ip, n > 0 ? 'Next' : 'Previous');
+      was.shift = to; was.shiftAt = Date.now(); s.pos = 0; s.at = Date.now();
+      return void setTimeout(poll, 700);
+    }
     if (what === 'toggle') what = s.playing ? 'pause' : 'play';
     if (what === 'mute') { await soap(z.ip, 'rc', 'SetMute', { InstanceID: 0, Channel: 'Master', DesiredMute: s.muted ? 0 : 1 }); s.muted = !s.muted; }
     else if (what === 'play') { await av(c.ip, 'Play', { Speed: 1 }); s.playing = true; }

@@ -346,6 +346,12 @@ func (r *Runtime) bind(settings map[string]any) {
 		if len(list) > 500 {
 			list = list[:500]
 		}
+		for i := range list {
+			for j := range list[i].Lists {
+				l := &list[i].Lists[j]
+				l.Items = l.Items[:min(len(l.Items), 100)]
+			}
+		}
 		if r.ctx.Err() == nil {
 			r.host.Entities(id, list)
 		}
@@ -392,25 +398,9 @@ func (r *Runtime) bind(settings map[string]any) {
 			for k, v := range req.Headers {
 				q.Header.Set(k, v)
 			}
-			c := *r.host.Client
-			c.Transport = router{c.Transport}
-			c.CheckRedirect = func(n *http.Request, via []*http.Request) error {
-				if len(via) > 5 {
-					return errors.New("za dużo przekierowań")
-				}
-				return r.allowURL(n.URL)
-			}
-			resp, err := c.Do(q)
+			resp, b, err := r.fetch(q, bodyLimit)
 			if err != nil {
-				return nil, simplify(err)
-			}
-			defer resp.Body.Close()
-			b, err := io.ReadAll(io.LimitReader(resp.Body, bodyLimit+1))
-			if err != nil {
-				return nil, simplify(err)
-			}
-			if len(b) > bodyLimit {
-				return nil, errors.New("odpowiedź serwera jest za duża")
+				return nil, err
 			}
 			h := map[string]string{}
 			for k := range resp.Header {
@@ -445,6 +435,31 @@ func (r *Runtime) bind(settings map[string]any) {
 	}})
 }
 
+// fetch wysyła zapytanie i pilnuje, żeby przekierowanie nie wyprowadziło go poza zgody modułu.
+func (r *Runtime) fetch(q *http.Request, limit int64) (*http.Response, []byte, error) {
+	c := *r.host.Client
+	c.Transport = router{c.Transport}
+	c.CheckRedirect = func(n *http.Request, via []*http.Request) error {
+		if len(via) > 5 {
+			return errors.New("za dużo przekierowań")
+		}
+		return r.allowURL(n.URL)
+	}
+	resp, err := c.Do(q)
+	if err != nil {
+		return nil, nil, simplify(err)
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err != nil {
+		return nil, nil, simplify(err)
+	}
+	if int64(len(b)) > limit {
+		return nil, nil, errors.New("odpowiedź serwera jest za duża")
+	}
+	return resp, b, nil
+}
+
 // simplify skraca błędy sieciowe do zdań, które zobaczy użytkownik.
 func simplify(err error) error {
 	var dns *net.DNSError
@@ -455,6 +470,10 @@ func simplify(err error) error {
 		return errors.New("urządzenie odrzuciło połączenie")
 	case errors.As(err, &dns):
 		return fmt.Errorf("nie znaleziono adresu %s", dns.Name)
+	}
+	var ue *url.Error
+	if errors.As(err, &ue) { // adres zapytania może zawierać hasło albo klucz
+		return ue.Err
 	}
 	return err
 }
