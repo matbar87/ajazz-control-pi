@@ -2,6 +2,7 @@ package panel
 
 import (
 	"bytes"
+	"fmt"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -137,5 +138,48 @@ func TestFind(t *testing.T) {
 	got, err := findIn(sys, "/dev")
 	if err != nil || len(got) != 2 || got[0].Dev != "/dev/hidraw1" || !got[0].Known || !got[0].Rev.SendsRelease || got[1].Known {
 		t.Errorf("%+v %v", got, err)
+	}
+}
+
+// feed podaje kolejne raporty wejściowe.
+type feed struct{ in chan []byte }
+
+func (f feed) Read(b []byte) (int, error) {
+	x, ok := <-f.in
+	if !ok {
+		return 0, io.EOF
+	}
+	return copy(b, x), nil
+}
+func (feed) Write(b []byte) (int, error) { return len(b), nil }
+func (feed) Close() error                { return nil }
+
+// Nieznana odmiana musi działać i wtedy, gdy zgłasza puszczenie klawisza, i wtedy, gdy nie.
+func TestUnknownRevision(t *testing.T) {
+	rev, known := RevisionFor(0x0300, 0x1004)
+	if known || rev.Name == "" || rev.Format.Size == 0 {
+		t.Fatalf("%+v", rev)
+	}
+	for _, c := range []struct {
+		state []byte
+		want  string
+	}{{[]byte{0, 0}, "[true true]"}, {[]byte{1, 0, 1, 0}, "[true false true false]"}} {
+		f := feed{make(chan []byte, 9)}
+		for _, s := range c.state {
+			b := make([]byte, inputSize)
+			copy(b, "ACK")
+			b[9], b[10] = 1, s
+			f.in <- b
+		}
+		close(f.in)
+		var got []bool
+		p := New(f, rev)
+		for e := range p.Events() {
+			got = append(got, e.Down)
+		}
+		p.Close()
+		if fmt.Sprint(got) != c.want {
+			t.Errorf("%v: %v", c.state, got)
+		}
 	}
 }

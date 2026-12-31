@@ -133,19 +133,26 @@ function repeat(e, from, to) {
   return out;
 }
 
-async function load() {
+let busy = false, tries = 0, again = 0; // again: kiedy ponowić nieudane pobranie
+async function load(failed) {
+  if (busy) return;
+  busy = true;
+  try { await fetchAll(failed); } finally { busy = false; }
+}
+async function fetchAll(failed) {
   if (!cals.length) { entities.set([]); return status('Wpisz adres kalendarza', false); }
   const now = Date.now();
-  await Promise.all(cals.map(async c => {
+  await Promise.all(cals.filter(c => !failed || c.error).map(async c => {
     try {
       const r = await http({ url: c.url, timeout: 40000 });
-      c.wrong = r.status === 404;
       if (r.status !== 200) throw new Error(r.status === 404 ? 'Adres kalendarza jest nieprawidłowy' : 'Serwer kalendarza odpowiedział błędem ' + r.status);
       c.events = parse(r.body, now - DAY, now + AHEAD); c.error = '';
     } catch (e) { c.error = String(e.message || e); }
   }));
   list = cals.flatMap(c => c.events).sort((a, b) => a.at - b.at || b.day - a.day);
   const bad = cals.find(c => c.error);
+  tries = bad ? tries + 1 : 0;
+  again = Date.now() + Math.min(15000 * 2 ** tries, 900000);
   status(bad ? bad.error : `Wydarzenia na 60 dni: ${list.length}`, !bad);
   show();
 }
@@ -178,9 +185,9 @@ function show() {
 
 module.exports = {
   async start() {
-    await load(); setInterval(load, 15 * 60000);
+    await load(); setInterval(() => load(), 15 * 60000);
     // Tuż po włączeniu panelu nie ma jeszcze sieci, więc po nieudanym pobraniu próbujemy częściej.
-    setInterval(() => { if (cals.some(c => c.error && !c.wrong)) load(); }, 30000);
+    setInterval(() => { if (tries && Date.now() > again) load(true); }, 10000);
     setInterval(show, 20000);
   },
   action: () => load()

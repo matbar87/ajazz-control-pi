@@ -346,7 +346,11 @@ func (m *Manager) client(parent context.Context, iface string, c Creds, fresh *b
 		return err
 	}
 	ctx, cancel := context.WithCancel(parent)
-	m.noWifi(c.SSID, "")
+	why := "" // z kablem próbujemy w kółko, więc opis kłopotu nie może migać
+	if m.wiredIP() != "" {
+		why = m.Status().Error
+	}
+	m.noWifi(c.SSID, why)
 	sup, err := m.supplicant(ctx, iface, conf)
 	if err != nil {
 		cancel()
@@ -360,6 +364,7 @@ func (m *Manager) client(parent context.Context, iface string, c Creds, fresh *b
 		if dhcp != nil {
 			<-dhcp
 		}
+		_ = m.release(iface) // martwe Wi-Fi nie może zabierać ruchu kablowi z tej samej sieci
 	}()
 	if err != nil {
 		return err
@@ -415,8 +420,10 @@ func (m *Manager) client(parent context.Context, iface string, c Creds, fresh *b
 			continue
 		}
 		if m.wiredIP() != "" && !*fresh {
-			down = time.Now() // z kablem własna sieć jest zbędna, a Wi-Fi może wrócić w każdej chwili
-			m.noWifi(c.SSID, reason)
+			if time.Since(down) > time.Minute {
+				return errors.New(reason)
+			}
+			m.noWifi(c.SSID, why)
 		} else {
 			m.noWifi(c.SSID, "")
 		}

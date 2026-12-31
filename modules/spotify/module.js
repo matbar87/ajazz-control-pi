@@ -5,7 +5,7 @@ const b64url = b => bytes.b64(b).replace(/\+/g, '-').replace(/\//g, '_').replace
 
 let auth = store.get('auth');      // {refresh}
 let access = '', expires = 0, refreshing = null;
-let loaded = false; // playlisty pobrane; tuż po włączeniu panelu nie ma jeszcze sieci
+let loaded = false, tries = 0; // playlisty pobrane; tuż po włączeniu panelu nie ma jeszcze sieci
 let at = 0, loud = 0, misses = 0; // chwila odczytu, głośność sprzed wyciszenia, nieudane odczyty pod rząd
 let now = null, liked = false, likedFor = '', lists = [], pause = 0, hold = 0, failed = '';
 
@@ -51,7 +51,8 @@ async function poll() {
   publish();
 }
 async function playlists() {
-  if (!auth) return;
+  if (!auth || Date.now() < pause) return;
+  tries++;
   try { lists = ((await api('GET', '/me/playlists?limit=50')).items || []).filter(p => p && p.uri); loaded = true; publish(); } catch (e) { log('playlisty:', e.message); }
 }
 
@@ -88,7 +89,7 @@ module.exports = {
   start() {
     publish(); poll(); playlists();
     let n = 0;
-    setInterval(() => { if (++n % (now && now.is_playing ? 2 : 5) === 0) poll(); if (!loaded && n % 8 === 0) playlists(); }, 2500);
+    setInterval(() => { if (++n % (now && now.is_playing ? 2 : 5) === 0) poll(); if (!loaded && n % (8 * 2 ** Math.min(tries, 5)) === 0) playlists(); }, 2500);
     setInterval(playlists, 1800000);
   },
   async action(id, what) {

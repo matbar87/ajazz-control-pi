@@ -52,7 +52,7 @@ module.exports = {
   },
   async level(id, what, v) {
     if (what === 'volume') await service(id, 'volume_set', { volume_level: v / 100 });
-    else if (what === 'position') await service(id, 'media_seek', { seek_position: v });
+    else if (what === 'position') { await service(id, 'media_seek', { seek_position: v }); setTimeout(poll, 500); }
     else await service(id, v > 0 ? 'turn_on' : 'turn_off', v > 0 ? { brightness_pct: Math.round(v) } : {});
   }
 };

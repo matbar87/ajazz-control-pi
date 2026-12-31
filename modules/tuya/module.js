@@ -250,7 +250,7 @@ function publishNow() {
     if (!l) continue;
     if (l.online) on++;
     // Gdy urządzenie zniknie z sieci, lista gniazd zostaje taka, jaka była.
-    if (l.online && Object.keys(l.dps).join() !== Object.keys(d.last || {}).join()) { d.last = Object.assign({}, l.dps); save(); }
+    if (l.online && Object.keys(l.dps).some(k => !(k in (d.last || {})))) { d.last = Object.assign({}, d.last, l.dps); save(); }
     const dps = l.online ? l.dps : d.last || {};
     const list = parts(d, dps);
     for (const p of list.length ? list : [{ dp: '1' }]) {

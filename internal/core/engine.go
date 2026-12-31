@@ -743,10 +743,12 @@ func (e *Engine) do(a config.Action, depth int) error {
 	}
 	e.mu.Lock()
 	p := e.providers[module]
-	if a.Do == "next" || a.Do == "prev" {
-		if key := a.Entity + "/position"; e.jobs[key] != nil {
-			e.jobs[key].dead = true // nowy utwór zaczyna się od początku
-			delete(e.jobs, key)
+	if a.Do == "next" || a.Do == "prev" || strings.HasPrefix(a.Do, "play") {
+		for key, j := range e.jobs { // nowy utwór zaczyna się od początku, także w innych głośnikach grupy
+			if strings.HasPrefix(key, module+":") && strings.HasSuffix(key, "/position") {
+				j.dead = true
+				delete(e.jobs, key)
+			}
 		}
 	}
 	e.mu.Unlock()

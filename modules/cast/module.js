@@ -3,6 +3,7 @@ const NS = 'urn:x-cast:com.google.cast.', MEDIA = 'CC1AD845';
 const APPS = { yt: ['YouTube', '233637DE'], spotify: ['Spotify', 'CC32E753'], netflix: ['Netflix', 'CA5E8412'] };
 const TYPES = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', mp4: 'video/mp4', webm: 'video/webm', m3u8: 'application/x-mpegURL', mp3: 'audio/mpeg' };
 const links = String(settings.links || '').split('\n').map(l => l.split('|').map(x => x.trim())).filter(l => l[0] && /^https?:\/\//.test(l[1] || ''));
+const linkId = (l, i) => l[0] + '+'.repeat(links.slice(0, i).filter(x => x[0] === l[0]).length); // z nazwy, żeby kolejność nie miała znaczenia
 const devs = {};
 
 const varint = n => { const o = []; do { o.push(n > 127 ? n & 127 | 128 : n); n >>>= 7; } while (n); return o; };
@@ -152,7 +153,7 @@ function publishNow() {
       status: !d.online ? d.why || 'Łączę' : !app ? 'Nic nie wyświetla' : (paused ? 'Pauza: ' : '') + app + (title && title !== app ? `, ${title}` : ''),
       actions: [{ id: 'toggle', label: 'Odtwórz lub wstrzymaj' }, { id: 'stop', label: 'Zakończ wyświetlanie' }, { id: 'mute', label: 'Wycisz lub przywróć' },
         { id: 'next', label: 'Następny' }, { id: 'prev', label: 'Poprzedni' }]
-        .concat(Object.keys(APPS).map(k => ({ id: 'app:' + k, label: 'Uruchom ' + APPS[k][0] })), extra, links.map(l => ({ id: 'link:' + l[0], label: 'Pokaż: ' + l[0] }))),
+        .concat(Object.keys(APPS).map(k => ({ id: 'app:' + k, label: 'Uruchom ' + APPS[k][0] })), extra, links.map((l, i) => ({ id: 'link:' + linkId(l, i), label: 'Pokaż: ' + l[0] }))),
       levels: [{ id: 'volume', label: 'Głośność', value: v }, { id: 'position', label: 'Przewijanie', unit: 'time', value: m.currentTime || 0, max: len, at: m.playerState === 'PLAYING' ? m.at : 0 }]
     };
   }));
@@ -183,7 +184,7 @@ module.exports = {
     if (k === 'mute') return void await d.ask('receiver-0', 'receiver', { type: 'SET_VOLUME', volume: { muted: !(d.volume || {}).muted } });
     if (k === 'app') { d.board = null; return void await d.launch(APPS[arg][1]); }
     if (k === 'board') return d.show(arg);
-    const l = links.find(x => x[0] === arg);
+    const l = links.find((x, i) => linkId(x, i) === arg);
     if (!l) throw new Error('Nie ma już tego adresu w ustawieniach');
     const ext = (/\.(\w+)(\?|#|$)/.exec(l[1]) || [])[1];
     d.board = null;

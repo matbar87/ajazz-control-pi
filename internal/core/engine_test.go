@@ -338,13 +338,13 @@ func TestKnobMusic(t *testing.T) {
 	// Po zmianie utworu przewijanie zaczyna od miejsca w nowym utworze, a nie w poprzednim.
 	turn(1, 1)
 	next := func() {
-		if err := e.Do(*act("next")); err != nil {
+		if err := e.Do(config.Action{Entity: "m:inny", Do: "next"}); err != nil {
 			t.Fatal(err)
 		}
 		time.Sleep(700 * time.Millisecond)
 	}
 	next()
-	if c := m.take(); len(c) != 1 || c[0] != "radio next" {
+	if c := m.take(); len(c) != 1 || c[0] != "inny next" {
 		t.Errorf("przewijanie trafiło w nowy utwór: %q", c)
 	}
 	track(200, time.Now())
