@@ -350,7 +350,7 @@ def bluetooth():
     p.api("POST", "/api/modules/proba/enable", {"on": False}); time.sleep(2); p.off()
 
 
-ALL = {f.__name__: f for f in (podstawy, zero2, aktualizacja, panika, petla, slepa, zasilanie, wifi, wifitxt, bluetooth)}
+ALL = {f.__name__: f for f in (podstawy, zero2, aktualizacja, panika, petla, slepa, zasilanie, wifi, bezpanelu, wifitxt, bluetooth)}
 if __name__ == "__main__":
     if len(sys.argv) < 2: raise SystemExit("\n".join(f"{n:12} {(f.__doc__ or '').strip()}" for n, f in ALL.items()))
     hub()
