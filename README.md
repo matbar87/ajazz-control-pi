@@ -62,7 +62,8 @@ hasło awaryjne jest w pliku `HASLO.txt` na karcie.
 | Pogoda | Open-Meteo | nazwy miejscowości |
 | Czas i minutniki | stoper, minutniki, data, zegary świata | niczego |
 | Kalendarz | Google i Outlook przez adres iCal | adresu iCal |
-| Sinclair | klimatyzatory Sinclair i Gree | klimatyzatora w domowym Wi-Fi |
+| Klimatyzacja Sinclair | klimatyzatory z aplikacji Gree+ i EWPE Smart | klimatyzatora w domowym Wi-Fi |
+| Klimatyzacja NetHome Plus | Sinclair, Midea i inne z aplikacji NetHome Plus | konta NetHome Plus, tylko do pobrania klucza |
 | Xiaomi | odkurzacz, kamera, czujniki temperatury, gniazdka | konta Xiaomi |
 
 Ze sklepu:

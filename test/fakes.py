@@ -306,6 +306,7 @@ class Internet(Web):
         self.reply({"error": "?"}, 404)
     def do_POST(self):
         host, u = self.headers["Host"], urllib.parse.urlparse(self.path); q = dict(urllib.parse.parse_qsl(u.query)); b = self.body().decode()
+        if host in HOSTS: self.sent = b; return HOSTS[host](self, u, q)
         if host == "accounts.spotify.com":
             f = dict(urllib.parse.parse_qsl(b)); note("spotify token", f["grant_type"])
             if f["grant_type"] == "authorization_code":

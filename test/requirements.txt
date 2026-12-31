@@ -12,3 +12,4 @@ fdt
 pillow
 amqtt==0.12.2
 websockets==15.0.1
+msmart-ng==2026.11.1

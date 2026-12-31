@@ -574,3 +574,53 @@ func TestXiaomi(t *testing.T) {
 	}
 	fake(t, obj{"mi": obj{"local": true}})
 }
+
+func TestMidea(t *testing.T) {
+	r := newRig(t)
+	const a, b = "midea:b7c0112a3f9a", "midea:554433221100"
+	idle := obj{"on": false, "set": 24, "mode": 2, "fan": 102, "turbo": false, "eco": true, "up": true, "drop": 0}
+	fake(t, obj{"midea3": idle, "midea2": idle})
+	if err := r.m.Configure("midea", obj{"ip": "127.0.0.53, 127.0.0.54"}); err != nil {
+		t.Fatal(err)
+	}
+	r.until("starsza wersja bez klucza", func() bool { return r.ent(b).State == "off" })
+	if x := r.ent(b); x.Status != "Wyłączony, w pokoju 21,3°" || r.ent(b+".out").Big != "−3,5°" || x.Name != "Klimatyzator 4455" {
+		t.Errorf("odczyt: %+v %+v", x, r.ent(b+".out"))
+	}
+	r.until("nowsza wersja czeka na klucz", func() bool { return r.ent(a).Status == "Czeka na klucz" && r.status("midea") == "Pobierz klucz z konta NetHome Plus" })
+	r.setup("midea", "pair", obj{"email": "jan@example.com", "password": "x"}, "account does not exist")
+	r.setup("midea", "pair", obj{"email": "jan+dom@example.com", "password": "x"}, "password error")
+	r.setup("midea", "pair", obj{"email": "jan+dom@example.com", "password": "Haslo&1="}, "Połączono: Klimatyzator C0B7")
+	r.until("nowsza wersja", func() bool { return r.ent(a).State == "off" })
+	for id, s := range map[string]string{a: "midea3", b: "midea2"} {
+		r.do(id, "mode:heat", "")
+		r.do(id, "level:temp", "21.5")
+		if x := r.ent(id); x.State != "on" || x.Big != "21,5°" || !strings.HasPrefix(x.Status, "Grzeje do 21,5°") {
+			t.Errorf("po poleceniach: %+v", x)
+		}
+		r.do(id, "level:temp", "99")
+		r.do(id, "fan:next", "")
+		r.do(id, "swing", "")
+		if g := fake(t, nil)[s]; g["on"] != true || g["set"] != 30.0 || g["mode"] != 4.0 || g["fan"] != 20.0 || g["swing"] != 12.0 || g["eco"] != true || g["hum"] != 55.0 {
+			t.Errorf("urządzenie: %v", g)
+		}
+		r.do(id, "level:temp", "16")
+		if g := fake(t, nil)[s]; g["set"] != 16.0 {
+			t.Errorf("16 stopni: %v", g)
+		}
+		r.do(id, "light", "")
+		if g := fake(t, nil)[s]; g["display"] != false {
+			t.Errorf("wyświetlacz: %v", g)
+		}
+	}
+	fake(t, obj{"midea3": obj{"drop": 1}}) // zgubiony pakiet
+	r.do(a, "warmer", "")
+	fake(t, obj{"midea3": obj{"on": false}}) // pilot
+	r.until("zmiana pilotem", func() bool { return r.ent(a).State == "off" })
+	r.m.restart("midea") // klucz jest zapisany
+	r.until("po restarcie", func() bool { return r.ent(a).State == "off" && r.ent(b).State == "on" })
+	fake(t, obj{"midea2": obj{"up": false}})
+	r.fails(b, "on", "limatyzator")
+	fake(t, obj{"midea2": obj{"up": true}})
+	r.do(b, "off", "")
+}

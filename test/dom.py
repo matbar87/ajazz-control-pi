@@ -12,7 +12,7 @@ def start(F, zc, tls):
     fakes, Web, STATE, note = F, F.Web, F.STATE, F.note
     logging.getLogger("amqtt").setLevel(logging.ERROR); logging.getLogger("websockets").setLevel(logging.CRITICAL)
     wol()
-    shelly(zc); wled(zc); hue(tls); adblock(); internet()
+    shelly(zc); wled(zc); hue(tls); adblock(); internet(); midea()
     threading.Thread(target=lambda: asyncio.run(aio(tls)), daemon=True).start()
     while not STATE.get("aio"): time.sleep(0.05)
 
@@ -218,6 +218,89 @@ def internet():
         t = lambda line, to, s, late=0, **k: {"place": {"name": "x", "departure": iso(s + late), "scheduledDeparture": iso(s)}, "routeShortName": line, "headsign": to, "realTime": late > 0, "cancelled": False, "tripCancelled": False, "mode": "TRAM", **k}
         h.reply({"stopTimes": [t("8", "Borek Fałęcki", 60), t("10", "Łagiewniki", 200), t("8", "Borek Fałęcki", 300, cancelled=True), t("8", "Borek Fałęcki", 480, 120), t("18", "Borek Fałęcki", 500), t("8", "Borek Fałęcki", 7200)], "place": {}})
     fakes.HOSTS["api.transitous.org"] = transitous
+
+
+# ---- Klimatyzatory Midea (NetHome Plus) ----
+def midea():
+    """Szyfry, podpisy i odczyt stanu pochodzą z biblioteki msmart-ng."""
+    from msmart.lan import Security, _Packet
+    from msmart.cloud import NetHomePlusCloud
+    from msmart.device.AC.command import Response, crc8
+    from msmart.frame import Frame
+    from Crypto.Util.strxor import strxor
+    sha = lambda b: hashlib.sha256(b).digest(); sec = NetHomePlusCloud._Security()
+    KEYS = {}  # udpid → (token, klucz)
+
+    class AC:
+        def __init__(self, name, ip, ident, v, endian="little"):
+            self.ip, self.id, self.v = ip, ident, v
+            self.s = STATE[name] = {"on": False, "set": 24.0, "mode": 2, "fan": 102, "swing": 0, "turbo": False, "eco": True, "sleep": False, "display": True, "hum": 55, "up": True, "drop": 0, "logins": 0}
+            self.token, self.key = sha(name.encode()) * 2, sha(b"k" + name.encode())
+            KEYS[Security.udpid(ident.to_bytes(6, endian)).hex()] = (self.token.hex(), self.key.hex())
+            KEYS[Security.udpid(ident.to_bytes(6, "big" if endian == "little" else "little")).hex()] = (("00" * 64), "11" * 32)
+            u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); u.bind((ip, 6445)); threading.Thread(target=self.hello, args=(u,), daemon=True).start()
+            t = socket.create_server((ip, 6444)); threading.Thread(target=self.accept, args=(t,), daemon=True).start()
+        def hello(self, u):
+            from msmart.const import DISCOVERY_MSG
+            while True:
+                b, to = u.recvfrom(1024)
+                if not self.s["up"]: continue
+                assert b == DISCOVERY_MSG
+                ssid = b"net_ac_%04X" % (self.id & 0xFFFF)
+                p = _Packet.encode(self.id, socket.inet_aton(self.ip)[::-1] + (6444).to_bytes(2, "little") + bytes(2) + b"0" * 32 + bytes([len(ssid)]) + ssid + bytes(40))
+                u.sendto(b"\x83\x70\x00\x00\x20\x00\x00\x00" + p + bytes(16) if self.v == 3 else p, to)
+        def accept(self, t):
+            while True: c, _ = t.accept(); threading.Thread(target=self.client, args=(c,), daemon=True).start()
+        def state(self, kind):
+            s = self.s; w = int(s["set"]); near = 17 <= w <= 30
+            b = bytes([0xC0, s["on"], (w - 16 if near else 0) | (0x10 if s["set"] % 1 else 0) | s["mode"] << 5, s["fan"], 0x7F, 0x7F, 0, 0x30 | s["swing"], 0x20 * s["turbo"], 0x10 * s["eco"], s["sleep"] | 2 * s["turbo"], 50 + 43, 50 - 7, 0 if near else w - 12, 0 if s["display"] else 0x70, 0x53, 0, 0, 0, s["hum"], 0, 0, 7])
+            f = bytearray([0xAA, len(b) + 11, 0xAC, 0, 0, 0, 0, 0, 0, kind]) + b + bytes([crc8.calculate(b)]); f.append(Frame.checksum(f[1:]))
+            r = Response.construct(bytes(f)); assert (r.power_on, r.target_temperature, r.operational_mode, r.swing_mode) == (s["on"], s["set"], s["mode"], s["swing"]), vars(r)
+            return bytes(f)
+        def command(self, f):
+            s = self.s; assert f[0] == 0xAA and f[1] == len(f) - 1 and f[2] == 0xAC and Frame.checksum(f[1:-1]) == f[-1] and crc8.calculate(f[10:-2]) == f[-2]; b = f[10:]
+            if b[0] == 0x40:
+                assert f[9] == 2 and len(b) == 27
+                s.update(on=bool(b[1] & 1), set=((b[2] & 15) + 16 if not b[18] else b[18] + 12) + (.5 if b[2] & 16 else 0), mode=b[2] >> 5, fan=b[3], swing=b[7] & 15, turbo=bool(b[8] & 32), eco=bool(b[9] & 128), sleep=bool(b[10] & 1), hum=b[19])
+                note("midea", self.id, json.dumps({k: s[k] for k in ("on", "set", "mode", "fan", "swing", "turbo", "eco", "sleep", "hum")}))
+            else:
+                assert f[9] == 3 and b[0] == 0x41
+                if b[4] == 2: s["display"] = not s["display"]; note("midea wyświetlacz", self.id)
+            return self.state(f[9])
+        def client(self, c):
+            rd = c.makefile("rb"); local = None; n = 0
+            def tx(kind, d):
+                nonlocal n; pad = -(len(d) + 2) % 16 if kind == 3 else 0; h = b"\x83\x70" + (len(d) + pad + (32 if kind == 3 else 0)).to_bytes(2, "big") + bytes([0x20, pad << 4 | kind]); b = n.to_bytes(2, "big") + d + bytes(pad); n += 1
+                x = h + (Security.encrypt_aes_cbc(local, b) + sha(h + b) if kind == 3 else b); c.sendall(x[:9]); time.sleep(0.02); c.sendall(x[9:])  # w dwóch kawałkach
+            try:
+                while True:
+                    h = rd.read(6)
+                    if len(h) < 6 or not self.s["up"]: return
+                    if h[:2] == b"\x5a\x5a": p = h + rd.read(int.from_bytes(h[4:6], "little") - 6); assert self.v == 2
+                    else:
+                        assert h[:2] == b"\x83\x70" and h[4] == 0x20 and self.v == 3; b = rd.read(int.from_bytes(h[2:4], "big") + 2); kind = h[5] & 15
+                        if kind == 0:
+                            if b[2:] != self.token: note("midea zły token", self.id); tx(15, b"ERROR"); continue
+                            r = os.urandom(32); self.s["logins"] += 1; tx(1, Security.encrypt_aes_cbc(self.key, r) + sha(r)); local = strxor(r, self.key); continue
+                        assert kind == 6 and local; d = Security.decrypt_aes_cbc(local, b[:-32]); assert sha(h + d) == b[-32:]; p = d[2:len(d) - (h[5] >> 4)]
+                    assert int.from_bytes(p[20:28], "little") == self.id
+                    if self.s["drop"]: self.s["drop"] -= 1; continue
+                    a = _Packet.encode(self.id, self.command(_Packet.decode(p))); tx(3, a) if self.v == 3 else c.sendall(a)
+            except Exception as e: note("midea błąd", repr(e))
+            finally: c.close()
+    AC("midea3", "127.0.0.53", 0x9A3F2A11C0B7, 3, "big"); AC("midea2", "127.0.0.54", 0x1122334455, 2)
+
+    def cloud(h, u, q):
+        o = dict(urllib.parse.parse_qsl(h.sent, strict_parsing=True, keep_blank_values=True)); sign = o.pop("sign"); note("nethome", u.path)
+        bad = lambda c, m: h.reply({"errorCode": str(c), "msg": m})
+        if sec.sign(u.path, o) != sign: return bad(3000, "sign illegal")
+        if o["appId"] != "1017" or len(o["stamp"]) != 14: return bad(3001, "param")
+        if u.path == "/v1/user/login/id/get": return h.reply({"errorCode": "0", "result": {"loginId": "log-1"}}) if o["loginAccount"] == "jan+dom@example.com" else bad(3102, "account does not exist")
+        if u.path == "/v1/user/login": return h.reply({"errorCode": "0", "result": {"sessionId": "ses-1"}}) if o["password"] == sec.encrypt_password("log-1", "Haslo&1=") else bad(3101, "password error")
+        if o["sessionId"] != "ses-1": return bad(3106, "invalid session")
+        if o["udpid"] not in KEYS: return bad(3004, "value is illegal")
+        t, k = KEYS[o["udpid"]]; h.reply({"errorCode": "0", "result": {"tokenlist": [{"udpId": "inny", "token": "", "key": ""}, {"udpId": o["udpid"], "token": t, "key": k}]}})
+    fakes.HOSTS["mapp.appsmb.com"] = cloud
 
 
 # ---- WebSocket: telewizory, MQTT ----

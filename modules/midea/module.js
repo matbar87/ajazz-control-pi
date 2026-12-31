@@ -1,0 +1,242 @@
+// Protokół Midea w sieci domowej. Wykrywanie: UDP 6445, polecenia: TCP 6444.
+// Polecenie (ramka 0xAA) jest zaszyfrowane AES-ECB w pakiecie 5A5A. Nowsze urządzenia (wersja 3) wkładają go
+// jeszcze w pakiet 8370 z AES-CBC, a klucz do niego zna chmura producenta.
+const SIGN = 'xhdiwjnchekd4d512chdjx5d8e4c394D2D7S', ENC = crypto.md5(SIGN), ZERO = new Uint8Array(16);
+const HELLO = bytes.fromHex('5a5a01114800920000000000000000000000000000000000000000000000000000000000000000007f75bd6b3e4f8b762e849c6e578d6590036e9d4342a50f1f569eb8ec918e92e5');
+const APP = '3742e9e5842d4ad59c2db887e12449f9', CLOUD = 'https://mapp.appsmb.com';
+const MODES = { 1: 'Automatycznie', 2: 'Chłodzi', 3: 'Osusza', 4: 'Grzeje', 5: 'Wentyluje', 6: 'Osusza' }, MODE_IDS = { auto: 1, cool: 2, dry: 3, heat: 4, fan: 5 };
+const FANS = [102, 20, 40, 60, 80, 100];
+const saved = store.get('devices') || {}; // id → {token, key, name, v, ip, port}
+const devs = {};                          // id → {link, st, seen, busy, bad}
+const manual = String(settings.ip || '').split(/[,\s]+/).filter(Boolean);
+let sock, seq = 0;
+
+const u16 = (b, i) => b[i] | b[i + 1] << 8, sum = b => -b.reduce((a, x) => a + x, 0) & 255;
+const xor = (a, b) => a.map((x, i) => x ^ b[i % b.length]);
+// Dane w CBC mają tu zawsze pełne bloki i nie są dopełniane.
+const cbcOpen = (key, d) => crypto.ecbDecrypt(key, d, false).map((x, i) => x ^ (i < 16 ? 0 : d[i - 16]));
+const cbcSeal = (key, d) => crypto.cbcEncrypt(key, ZERO, d).slice(0, d.length);
+const crc8 = d => { let c = 0; for (const x of d) { c ^= x; for (let i = 0; i < 8; i++) c = c & 1 ? c >> 1 ^ 0x8C : c >> 1; } return c; };
+
+function frame(type, body) {
+  body = bytes.concat(body, [seq = seq + 1 & 255]);
+  const f = bytes.concat([0xAA, body.length + 11, 0xAC, 0, 0, 0, 0, 0, 0, type], body, [crc8(body)]);
+  return bytes.concat(f, [sum(f.slice(1))]);
+}
+function packet(id, f) {
+  const body = crypto.ecbEncrypt(ENC, f), n = body.length + 56, t = new Date();
+  const p = bytes.concat([0x5A, 0x5A, 1, 0x11, n & 255, n >> 8, 0x20, 0, 0, 0, 0, 0],
+    [t.getUTCMilliseconds() / 10 | 0, t.getUTCSeconds(), t.getUTCMinutes(), t.getUTCHours(), t.getUTCDate(), t.getUTCMonth() + 1, t.getUTCFullYear() % 100, 20],
+    bytes.fromHex(id), new Uint8Array(14), body);
+  return bytes.concat(p, crypto.md5(bytes.concat(p, SIGN)));
+}
+function unpack(p) {
+  if (p.length < 72 || p[0] !== 0x5A || !bytes.equal(crypto.md5(bytes.concat(p.slice(0, -16), SIGN)), p.slice(-16))) return null;
+  return crypto.ecbDecrypt(ENC, p.slice(40, -16));
+}
+
+// Połączenie z jednym urządzeniem: open() loguje się, ask(ramka) czeka na odpowiedź ze stanem.
+async function connect(id, s) {
+  const c = await net.tcp({ host: s.ip, port: s.port, timeout: 4000 });
+  let buf = new Uint8Array(0), local = null, count = 0, hear = null;
+  const it = { dead: false, since: Date.now(), close: () => { it.dead = true; c.close(); } };
+  const wait = ms => new Promise((ok, no) => { const t = setTimeout(() => { hear = null; no(new Error('Klimatyzator nie odpowiada')); }, ms); hear = (e, v) => { hear = null; clearTimeout(t); e ? no(e) : ok(v); }; });
+  const wrap = (type, d) => {
+    const pad = type === 6 ? -(d.length + 2) & 15 : 0, n = d.length + pad + (type === 6 ? 32 : 0);
+    const head = [0x83, 0x70, n >> 8, n & 255, 0x20, pad << 4 | type], body = bytes.concat([count >> 8, count & 255], d, crypto.random(pad));
+    count = count + 1 & 0xFFF;
+    return type === 6 ? bytes.concat(head, cbcSeal(local, body), crypto.sha256(bytes.concat(head, body))) : bytes.concat(head, body);
+  };
+  const got = p => { // pakiet 5A5A
+    const f = unpack(p);
+    if (f && f[0] === 0xAA && f[2] === 0xAC && f[10] === 0xC0 && f.length > 28 && hear) hear(null, f.slice(10, -2));
+  };
+  c.onClose = () => { it.dead = true; if (hear) hear(new Error('Klimatyzator zerwał połączenie')); };
+  c.onData = d => {
+    buf = buf.length ? bytes.concat(buf, d) : d;
+    for (;;) {
+      if (buf.length < 6) return;
+      const v3 = buf[0] === 0x83 && buf[1] === 0x70;
+      if (!v3 && !(buf[0] === 0x5A && buf[1] === 0x5A)) return it.close();
+      const n = v3 ? (buf[2] << 8 | buf[3]) + 8 : u16(buf, 4);
+      if (n < 8 || n > 4096) return it.close();
+      if (buf.length < n) return;
+      const p = buf.slice(0, n); buf = buf.slice(n);
+      if (!v3) { got(p); continue; }
+      const type = p[5] & 15;
+      if (type === 1 && hear) hear(null, p.slice(8));
+      else if (type === 15 && hear) hear(Object.assign(new Error('Klucz jest nieważny'), { bad: !local }));
+      else if (type === 3 && local) {
+        const body = cbcOpen(local, p.slice(6, -32));
+        if (bytes.equal(crypto.sha256(bytes.concat(p.slice(0, 6), body)), p.slice(-32))) got(body.slice(2, body.length - (p[5] >> 4)));
+      }
+    }
+  };
+  if (s.v === 3) {
+    try {
+      const key = bytes.fromHex(s.key), answer = wait(4000);
+      c.write(wrap(0, bytes.fromHex(s.token)));
+      const a = await answer, plain = a.length === 64 && cbcOpen(key, a.slice(0, 32));
+      if (!plain || !bytes.equal(crypto.sha256(plain), a.slice(32))) throw Object.assign(new Error('Klucz jest nieważny'), { bad: true });
+      local = xor(plain, key);
+    } catch (e) { it.close(); throw e; }
+    await new Promise(ok => setTimeout(ok, 1000)); // zaraz po zalogowaniu urządzenie gubi polecenia
+  }
+  it.tell = f => c.write(s.v === 3 ? wrap(6, packet(id, f)) : packet(id, f));
+  it.ask = async f => {
+    for (let n = 0; ; n++) {
+      const answer = wait(2500);
+      it.tell(f);
+      try { return await answer; } catch (e) { if (n || it.dead) { it.close(); throw e; } }
+    }
+  };
+  return it;
+}
+
+function read(b) {
+  const temp = (x, tenth) => { if (x === 255) return null; const t = (x - 50) / 2; return tenth ? Math.trunc(t) + (t < 0 ? -tenth : tenth) / 10 : t; };
+  const alt = b[13] & 31, dec = b[10] & 4 ? 0 : b[15];
+  return { on: !!(b[1] & 1), set: (alt ? alt + 12 : (b[2] & 15) + 16) + (b[2] & 16 ? .5 : 0), mode: b[2] >> 5, fan: b[3] & 127, swing: b[7] & 15,
+    turbo: !!(b[8] & 32 || b[10] & 2), follow: b[8] & 128, auxOnly: b[8] & 64, eco: !!(b[9] & 16), clean: b[9] & 32, aux: b[9] & 8, sleep: !!(b[10] & 1), fahr: b[10] & 4,
+    room: temp(b[11], dec & 15), out: temp(b[12], dec >> 4), display: b[14] !== 0x70, error: b[16], hum: b.length > 19 ? b[19] & 127 : 40, frost: b.length > 21 ? b[21] & 128 : 0 };
+}
+const QUERY = [0x41, 0x81, 0, 0xFF, 3, 0xFF, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3];
+const LIGHT = [0x41, 0x42, 0, 0xFF, 2, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+// Polecenie niesie wszystkie ustawienia naraz, dlatego to, czego nie zmieniamy, odsyłamy takie, jakie było.
+function command(s) {
+  const whole = Math.floor(s.set), near = whole >= 17 && whole <= 30;
+  return [0x40, 0x42 | (s.on ? 1 : 0), (near ? whole - 16 : 0) | (s.set % 1 ? 16 : 0) | s.mode << 5, s.fan, 0x7F, 0x7F, 0, 0x30 | s.swing, s.follow | (s.turbo ? 32 : 0),
+    (s.eco ? 128 : 0) | s.clean | s.aux, (s.sleep ? 1 : 0) | (s.turbo ? 2 : 0) | s.fahr, 0, 0, 0, 0, 0, 0, 0, near ? 0 : whole - 12 & 31, s.hum, 0, s.frost, s.auxOnly ? 8 : 0, 0];
+}
+
+// Polecenia do jednego urządzenia idą po kolei, przez jedno połączenie.
+function run(id, work) {
+  const d = devs[id];
+  if (!d) return Promise.reject(new Error('Klimatyzator jest niedostępny'));
+  const next = (d.busy || Promise.resolve()).catch(() => 0).then(async () => {
+    const s = saved[id];
+    if (s.v === 3 && !s.key) throw new Error('Pobierz najpierw klucz z NetHome Plus');
+    if (d.link && !d.link.dead && Date.now() - d.link.since > 6 * 3600000) d.link.close();
+    try {
+      if (!d.link || d.link.dead) d.link = await connect(id, s);
+      const st = await work(d.link, d);
+      d.bad = false; d.seen = Date.now(); d.miss = 0; if (st) d.st = read(st);
+    } catch (e) { if (e.bad) d.bad = true; throw e; }
+    publish();
+  });
+  d.busy = next;
+  return next;
+}
+const ask = id => run(id, l => l.ask(frame(3, QUERY))).catch(() => { devs[id].miss = (devs[id].miss || 0) + 1; publish(); });
+const send = (id, o) => run(id, async (l, d) => {
+  if (!d.st) d.st = read(await l.ask(frame(3, QUERY)));
+  return l.ask(frame(2, command(Object.assign({}, d.st, typeof o === 'function' ? o(d.st) : o))));
+});
+
+function onPacket(b, ip) {
+  const v = b[0] === 0x83 && b[1] === 0x70 ? 3 : b[0] === 0x5A && b[1] === 0x5A ? 2 : 0;
+  if (!v) return;
+  if (v === 3) b = b.slice(8, -16);
+  if (b.length < 104) return;
+  let p; try { p = crypto.ecbDecrypt(ENC, b.slice(40, -16)); } catch (e) { return; }
+  const id = bytes.hex(b.slice(20, 26)), ssid = bytes.text(p.slice(41, 41 + p[40])), port = u16(p, 4);
+  if (!/^\w+_ac_/i.test(ssid) || !port) return; // tylko klimatyzatory pokojowe
+  const s = saved[id] || {};
+  if (s.ip !== ip || s.port !== port || s.v !== v) {
+    saved[id] = Object.assign(s, { ip, port, v, name: s.name || 'Klimatyzator ' + ssid.split('_')[2] }); store.set('devices', saved);
+    if (devs[id] && devs[id].link) devs[id].link.close();
+  }
+  if (!devs[id]) { devs[id] = {}; ask(id); publish(); }
+}
+const scan = () => { for (const ip of ['255.255.255.255'].concat(manual)) for (const port of [6445, 20086]) sock.send(HELLO, ip, port); };
+
+const online = d => !!d.st && (d.miss || 0) < 3, setTemp = t => ({ set: Math.min(Math.max(Math.round(t * 2) / 2, 16), 30), fahr: 0 });
+const deg = t => String(t).replace('.', ',').replace('-', '−') + '°';
+function publish() {
+  const out = [], ids = Object.keys(devs);
+  for (const id of ids) {
+    const d = devs[id], s = saved[id], st = d.st || {}, up = online(d), heat = st.mode !== 5, name = s.name, needs = s.v === 3 && (!s.key || d.bad);
+    out.push({
+      id, name, kind: 'climate', detail: 'klimatyzator', icon: 'ac', link: up ? 'Lokalnie' : 'Brak połączenia', state: up ? st.on ? 'on' : 'off' : 'offline',
+      big: up && st.on && heat ? deg(st.set) : '',
+      status: needs ? 'Czeka na klucz' : !up ? 'Brak odpowiedzi' : [st.on ? (MODES[st.mode] || 'Włączony') + (heat ? ' do ' + deg(st.set) : '') : 'Wyłączony', st.room !== null ? 'w pokoju ' + deg(st.room) : '', st.error ? 'błąd ' + st.error : ''].filter(Boolean).join(', '),
+      actions: [{ id: 'toggle', label: 'Przełącz' }, { id: 'on', label: 'Włącz' }, { id: 'off', label: 'Wyłącz' }, { id: 'warmer', label: 'Cieplej o 1°' }, { id: 'cooler', label: 'Chłodniej o 1°' },
+        { id: 'mode:cool', label: 'Chłodzenie' }, { id: 'mode:heat', label: 'Grzanie' }, { id: 'mode:dry', label: 'Osuszanie' }, { id: 'mode:fan', label: 'Tylko nawiew' }, { id: 'mode:auto', label: 'Tryb automatyczny' }, { id: 'mode:next', label: 'Następny tryb' },
+        { id: 'fan:next', label: 'Siła nawiewu: następna' }, { id: 'fan:auto', label: 'Nawiew automatyczny' }, { id: 'quiet', label: 'Tryb cichy' }, { id: 'turbo', label: 'Turbo' }, { id: 'eco', label: 'Tryb Eco' }, { id: 'swing', label: 'Ruch żaluzji' }, { id: 'sleep', label: 'Tryb nocny' }, { id: 'light', label: 'Wyświetlacz' }],
+      levels: [{ id: 'temp', label: 'Temperatura', value: st.set || 22, min: 16, max: 30, unit: '°' }, { id: 'fan', label: 'Nawiew', value: st.fan > 100 ? 0 : st.fan || 0 }]
+    });
+    for (const [k, label, t] of [['room', 'temperatura', st.room], ['out', 'na zewnątrz', st.out]])
+      if (t !== null && t !== undefined) out.push({ id: id + '.' + k, name: name + ': ' + label, kind: 'value', icon: 'thermometer', state: up ? 'info' : 'offline', big: deg(t), label: k === 'out' ? 'Na dworze' : name, status: deg(t), detail: 'odczyt' });
+  }
+  entities.set(out);
+  const ok = ids.filter(id => online(devs[id])).length, needs = ids.some(id => saved[id].v === 3 && (!saved[id].key || devs[id].bad));
+  status(!ids.length ? 'Nie widzę klimatyzatora w sieci' : needs ? 'Pobierz klucz z konta NetHome Plus' : `Połączone klimatyzatory: ${ok} z ${ids.length}`, ids.length > 0 && ok === ids.length);
+}
+
+// ---- chmura: tylko do pobrania klucza ----
+const DEVICE = bytes.hex(crypto.random(8));
+async function cloud(path, session, data) {
+  const stamp = new Date().toISOString().replace(/\D/g, '').slice(0, 14);
+  const o = Object.assign({ appId: '1017', src: '1017', format: 2, clientType: 1, language: 'en_US', deviceId: DEVICE, stamp, sessionId: session }, data), keys = Object.keys(o).sort();
+  o.sign = bytes.hex(crypto.sha256(path + keys.map(k => k + '=' + o[k]).join('&') + APP));
+  const r = await http({ method: 'POST', url: CLOUD + path, headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: keys.concat('sign').map(k => k + '=' + encodeURIComponent(o[k])).join('&') });
+  let j; try { j = JSON.parse(r.body); } catch (e) { throw new Error(`Serwer NetHome Plus odpowiada błędem ${r.status}`); }
+  if (+j.errorCode) throw Object.assign(new Error('NetHome Plus: ' + (j.msg || 'błąd ' + j.errorCode)), { code: +j.errorCode });
+  return j.result;
+}
+async function pair(email, password) {
+  const ids = Object.keys(devs).filter(id => saved[id].v === 3);
+  if (!Object.keys(devs).length) throw new Error('Nie widzę klimatyzatora w sieci. Sprawdź, czy panel jest w tym samym Wi-Fi, albo wpisz adres IP klimatyzatora');
+  if (!ids.length) return { message: 'Ten klimatyzator nie potrzebuje klucza' };
+  if (!email || !password) throw new Error('Wpisz e-mail i hasło');
+  const hash = s => bytes.hex(crypto.sha256(s));
+  const { loginId } = await cloud('/v1/user/login/id/get', '', { loginAccount: email });
+  const { sessionId } = await cloud('/v1/user/login', '', { loginAccount: email, password: hash(loginId + hash(password) + APP) });
+  const done = [], failed = [];
+  for (const id of ids) {
+    let ok = false;
+    for (const raw of [bytes.fromHex(id), bytes.fromHex(id).reverse()]) { // część urządzeń liczy skrót od odwróconego numeru
+      const h = crypto.sha256(raw), udpid = bytes.hex(xor(h.slice(0, 16), h.slice(16)));
+      let list; try { list = (await cloud('/v1/iot/secure/getToken', sessionId, { udpid })).tokenlist || []; } catch (e) { if (!e.code) throw e; continue; }
+      const t = list.find(x => x.udpId === udpid);
+      if (!t) continue;
+      const old = { token: saved[id].token, key: saved[id].key };
+      if (devs[id].link) devs[id].link.close();
+      Object.assign(saved[id], { token: t.token, key: t.key });
+      try { await run(id, l => l.ask(frame(3, QUERY))); ok = true; store.set('devices', saved); break; } catch (e) { Object.assign(saved[id], old); if (!e.bad) throw e; }
+    }
+    (ok ? done : failed).push(saved[id].name);
+  }
+  publish();
+  if (!done.length) throw new Error('Chmura nie zna klucza do: ' + failed.join(', '));
+  return { message: 'Połączono: ' + done.join(', ') + (failed.length ? '. Bez klucza: ' + failed.join(', ') : '') };
+}
+
+module.exports = {
+  start() {
+    sock = net.udp(0, onPacket);
+    for (const id in saved) if (saved[id].ip) { devs[id] = {}; ask(id); }
+    publish(); scan(); setTimeout(scan, 2000);
+    let n = 0;
+    setInterval(() => {
+      if (++n % 30 === 0 || !Object.keys(devs).length || Object.values(devs).some(d => !online(d))) scan();
+      for (const id in devs) if (!(saved[id].v === 3 && (!saved[id].key || devs[id].bad && n % 6))) ask(id);
+    }, 10000);
+  },
+  setup(step, v) { return pair(String(v.email || '').trim(), String(v.password || '')); },
+  action(id, what) {
+    const [a, v] = what.split(':');
+    if (a === 'toggle') return send(id, st => ({ on: !st.on }));
+    if (a === 'on' || a === 'off') return send(id, { on: a === 'on' });
+    if (a === 'warmer' || a === 'cooler') return send(id, st => setTemp(st.set + (a === 'warmer' ? 1 : -1)));
+    if (a === 'mode' && v === 'next') return send(id, st => ({ on: true, mode: st.mode % 5 + 1 }));
+    if (a === 'mode' && MODE_IDS[v]) return send(id, { on: true, mode: MODE_IDS[v] });
+    if (a === 'fan') return send(id, st => ({ fan: v === 'auto' ? 102 : FANS[(FANS.findIndex(x => x >= st.fan && x <= 100) + 1 || 1) % 6], turbo: false }));
+    if (a === 'quiet') return send(id, st => ({ fan: st.fan === 20 ? 102 : 20, turbo: false }));
+    if (a === 'turbo' || a === 'eco' || a === 'sleep') return send(id, st => ({ [a]: !st[a] }));
+    if (a === 'swing') return send(id, st => ({ swing: st.swing ? 0 : 12 }));
+    if (a === 'light') return run(id, l => { l.tell(frame(3, LIGHT)); return l.ask(frame(3, QUERY)); }); // przełącza, więc bez powtórki
+    throw new Error('Nieznane polecenie ' + what);
+  },
+  level(id, l, v) { return send(id, l === 'temp' ? setTemp(v) : { fan: Math.min(Math.max(Math.round(v), 1), 100), turbo: false }); }
+};

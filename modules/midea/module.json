@@ -1,0 +1,18 @@
+{
+  "id": "midea",
+  "name": "Klimatyzacja NetHome Plus",
+  "version": "1.0.0",
+  "api": 1,
+  "icon": "ac",
+  "description": "Sinclair, Midea i inne z aplikacji NetHome Plus.",
+  "about": "Steruje klimatyzatorem bezpośrednio w sieci domowej: włączanie, tryb, temperatura, nawiew. Zmianę zrobioną pilotem widać na klawiszu po kilku sekundach. Internet jest potrzebny tylko raz, żeby pobrać klucz do klimatyzatora z konta NetHome Plus. Działa też z urządzeniami z aplikacji SmartHome (MSmartHome).",
+  "needs": "Klimatyzatora w domowym Wi-Fi oraz konta NetHome Plus z adresem e-mail i hasłem.",
+  "permissions": { "lan": true, "http": ["mapp.appsmb.com"] },
+  "settings": [
+    { "id": "ip", "type": "text", "label": "Adres IP klimatyzatora", "help": "Tylko jeśli nie wykrył się sam. Kilka adresów oddziel przecinkami." }
+  ],
+  "setup": [
+    { "id": "pair", "label": "Pobierz klucz z NetHome Plus", "help": "Wpisz dane, którymi logujesz się w aplikacji. Panel użyje ich raz i ich nie zapisze. Jeśli logujesz się przez Google lub Facebooka, załóż w aplikacji drugie konto na adres e-mail: do pobrania klucza wystarczy dowolne konto.",
+      "fields": [{ "id": "email", "type": "text", "label": "E-mail" }, { "id": "password", "type": "password", "label": "Hasło" }] }
+  ]
+}
