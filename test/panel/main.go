@@ -177,7 +177,8 @@ func paint(screen *image.RGBA, key int, jpg []byte) error {
 	if im.Bounds().Dx() > 240 || im.Bounds().Dy() > 320 {
 		return fmt.Errorf("za duży: %v", im.Bounds())
 	}
-	at.X, at.Y = min(at.X, 240-im.Bounds().Dx()), min(at.Y, 320-im.Bounds().Dy())
+	up := func(n int) int { return (n + 15) &^ 15 } // prawdziwy panel liczy miejsce całymi blokami JPEG
+	at.X, at.Y = min(at.X, 240-up(im.Bounds().Dx())), min(at.Y, 320-up(im.Bounds().Dy()))
 	draw.Draw(screen, im.Bounds().Add(at), im, image.Point{}, draw.Src)
 	return nil
 }

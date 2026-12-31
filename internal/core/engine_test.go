@@ -1057,7 +1057,8 @@ func lcd(t *testing.T, raw []byte, sizes map[image.Point]int) *image.RGBA {
 			}
 			w, h := im.Bounds().Dy(), im.Bounds().Dx() // na panelu obraz jest obrócony
 			sizes[image.Pt(w, h)]++
-			x, bottom := min([]int{20, 124, 228}[key%3], 320-w), max([]int{92, 195}[key/3], h)
+			up := func(n int) int { return (n + 15) &^ 15 } // panel liczy miejsce całymi blokami JPEG
+			x, bottom := min([]int{20, 124, 228}[key%3], 320-up(w)), max([]int{92, 195}[key/3], up(h))
 			pend = append(pend, func() {
 				for v := range h {
 					for u := range w {
@@ -1102,7 +1103,7 @@ func TestScreen(t *testing.T) {
 			t.Errorf("wysłane obrazki: %v, powinno być %v", got, want)
 		}
 		if d := os.Getenv("ZRZUT"); d != "" {
-			f, _ := os.Create(fmt.Sprintf("%s-%d.png", d, len(got)*100+got[image.Pt(320, 240)]*10+got[image.Pt(88, 80)]))
+			f, _ := os.Create(fmt.Sprintf("%s-%d.png", d, len(got)*100+got[image.Pt(320, 240)]*10+got[image.Pt(80, 80)]))
 			_ = png.Encode(f, o)
 			f.Close()
 		}
@@ -1120,7 +1121,7 @@ func TestScreen(t *testing.T) {
 		}
 		return in
 	}
-	full, tile := image.Pt(320, 240), image.Pt(88, 80)
+	full, tile := image.Pt(320, 240), image.Pt(80, 80)
 	o := view(map[image.Point]int{full: 1})
 	for _, p := range []image.Point{{14, 131}, {87, 131}, {14, 205}, {87, 205}} {
 		if !amber(o, p.X, p.Y) {
@@ -1192,7 +1193,7 @@ func TestScreenPhotos(t *testing.T) {
 	defer u.mu.Unlock()
 	got := map[image.Point]int{}
 	o := lcd(t, u.out.Bytes(), got)
-	if want := (map[image.Point]int{{X: 320, Y: 240}: 1, {X: 88, Y: 80}: 5}); !maps.Equal(got, want) {
+	if want := (map[image.Point]int{{X: 320, Y: 240}: 1, {X: 80, Y: 80}: 5}); !maps.Equal(got, want) {
 		t.Errorf("wysłane obrazki: %v, powinno być %v", got, want)
 	}
 	if d := os.Getenv("ZRZUT"); d != "" {

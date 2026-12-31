@@ -30,10 +30,11 @@ var screen2 = &Screen{
 	Origins: []image.Point{{20, 92}, {124, 92}, {228, 92}, {20, 195}, {124, 195}, {228, 195}},
 }
 
-// Tile to część ekranu, którą można zmienić samym obrazkiem klawisza, bez rysowania całego ekranu.
+// Tile to część ekranu, którą można zmienić samym obrazkiem klawisza, bez rysowania całego ekranu. Bok musi być
+// wielokrotnością 16: panel liczy miejsce całymi blokami JPEG i przy brzegu ekranu przesunąłby obrazek.
 func (s *Screen) Tile(key int) image.Rectangle {
 	o := s.Origins[key]
-	return image.Rect(o.X, o.Y-80, o.X+88, o.Y)
+	return image.Rect(o.X, o.Y-80, o.X+80, o.Y)
 }
 
 // MaxImage to pojemność bufora panelu. Dalsze bajty obrazka przepadają, a na ekranie zostają po nich barwne pasy.
