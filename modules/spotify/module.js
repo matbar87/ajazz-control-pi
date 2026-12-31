@@ -10,8 +10,9 @@ let at = 0, loud = 0, misses = 0; // chwila odczytu, głośność sprzed wycisze
 let queue = [], queued = '', queuedAt = 0, past = [], albums = [], shift = 0, shiftAt = 0; // następne utwory, dla czego je pobrano, zagrane wcześniej, zapisane albumy, o ile utworów przeskoczono od ostatniego odczytu
 let now = null, liked = false, likedFor = '', lists = [], pause = 0, hold = 0, failed = '';
 
+const client = () => store.get('client') || settings.clientId || ''; // do wersji 1.1 identyfikator był w ustawieniach
 async function token(params) {
-  const r = await http({ method: 'POST', url: 'https://accounts.spotify.com/api/token', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: query(Object.assign({ client_id: settings.clientId }, params)) });
+  const r = await http({ method: 'POST', url: 'https://accounts.spotify.com/api/token', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: query(Object.assign({ client_id: client() }, params)) });
   const j = JSON.parse(r.body || '{}');
   if (r.status !== 200) {
     if (j.error === 'invalid_grant' && params.grant_type === 'refresh_token') { auth = null; store.set('auth', null); throw new Error('Logowanie wygasło. Zaloguj się ponownie'); }
@@ -115,7 +116,7 @@ async function pickSong(uri) {
 }
 
 function publish() {
-  if (!auth) { entities.set([]); return status(settings.clientId ? 'Zaloguj się do Spotify' : 'Wpisz Client ID', false); }
+  if (!auth) { entities.set([]); return status('Zaloguj się do Spotify', false); }
   const dev = now && now.device, item = now && now.item, playing = !!(now && now.is_playing);
   const vol = dev && dev.volume_percent;
   const text = item ? item.name + (item.artists ? ', ' + item.artists.map(a => a.name).join(', ') : '') : 'Nic nie gra';
@@ -190,11 +191,13 @@ module.exports = {
     now.device.volume_percent = Math.round(v); publish();
   },
   async setup(step, input) {
-    if (!settings.clientId) throw new Error('Najpierw wpisz i zapisz Client ID');
     if (step === 'login') {
+      const id = String(input.clientId || '').trim() || client();
+      if (!/^\w{2,64}$/.test(id)) throw new Error(id ? 'To nie wygląda na Client ID. Skopiuj go ze strony Spotify' : 'Wklej Client ID ze strony Spotify');
+      store.set('client', id);
       const verifier = b64url(crypto.random(48)), state = b64url(crypto.random(12));
       store.set('pending', { verifier, state });
-      return { open: 'https://accounts.spotify.com/authorize?' + query({ client_id: settings.clientId, response_type: 'code', redirect_uri: REDIRECT, scope: SCOPES, state, code_challenge_method: 'S256', code_challenge: b64url(crypto.sha256(verifier)) }), message: 'Zaloguj się w nowej karcie, a potem wklej adres poniżej.' };
+      return { open: 'https://accounts.spotify.com/authorize?' + query({ client_id: id, response_type: 'code', redirect_uri: REDIRECT, scope: SCOPES, state, code_challenge_method: 'S256', code_challenge: b64url(crypto.sha256(verifier)) }), message: 'Zaloguj się w nowej karcie, a potem wklej skopiowany adres.' };
     }
     const p = store.get('pending'), get = k => decodeURIComponent((new RegExp('[?&]' + k + '=([^&#]+)').exec(String(input.url || '')) || [])[1] || '');
     if (!p) throw new Error('Zacznij od przycisku „Zaloguj do Spotify”');

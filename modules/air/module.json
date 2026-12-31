@@ -1,7 +1,7 @@
 {
   "id": "air",
   "name": "Jakość powietrza",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "api": 2,
   "icon": "leaf",
   "description": "Smog na najbliższej stacji pomiarowej.",
@@ -10,6 +10,6 @@
   "permissions": { "http": ["api.gios.gov.pl", "geocoding-api.open-meteo.com"] },
   "settings": [
     { "id": "city", "type": "text", "label": "Miejscowość" },
-    { "id": "station", "type": "text", "label": "Stacja", "help": "Nieobowiązkowo. Fragment nazwy stacji, na przykład ulica. Bez tego moduł wybierze najbliższą." }
+    { "id": "station", "type": "text", "label": "Stacja", "help": "Nieobowiązkowo. Fragment nazwy stacji, na przykład ulica. Bez tego moduł wybierze najbliższą.", "more": true }
   ]
 }

@@ -11,7 +11,7 @@ import (
 )
 
 // APIVersion to wersja funkcji dostępnych dla modułów.
-const APIVersion = 5
+const APIVersion = 6
 
 // Field to pole formularza w ustawieniach modułu.
 type Field struct {
@@ -21,6 +21,13 @@ type Field struct {
 	Help    string   `json:"help,omitempty"`
 	Options []Option `json:"options,omitempty"`
 	Default any      `json:"default,omitempty"`
+	More    bool     `json:"more,omitempty"`    // rzadziej potrzebne pole, zwinięte w konfiguratorze
+	Columns []Column `json:"columns,omitempty"` // lista z osobnymi polami; w kodzie nadal „a | b” w wierszach
+}
+
+type Column struct {
+	Label string `json:"label"`
+	Hint  string `json:"hint,omitempty"` // przykład widoczny w pustym polu
 }
 
 type Option struct {
@@ -34,7 +41,20 @@ type Step struct {
 	Label  string  `json:"label"`
 	Help   string  `json:"help,omitempty"`
 	Fields []Field `json:"fields,omitempty"`
-	More   bool    `json:"more,omitempty"` // rzadziej potrzebny krok, zwinięty w konfiguratorze
+	More   bool    `json:"more,omitempty"`   // rzadziej potrzebny krok, zwinięty w konfiguratorze
+	Button string  `json:"button,omitempty"` // napis na przycisku
+	Link   *Link   `json:"link,omitempty"`   // strona, którą trzeba po drodze otworzyć
+	Copy   *Copy   `json:"copy,omitempty"`   // tekst do skopiowania
+}
+
+type Link struct {
+	Label string `json:"label"`
+	URL   string `json:"url"`
+}
+
+type Copy struct {
+	Label string `json:"label"`
+	Text  string `json:"text"`
 }
 
 type Permissions struct {
@@ -120,6 +140,11 @@ func (m *Manifest) Validate() error {
 	for _, h := range m.Permissions.HTTP {
 		if !hostRE.MatchString(h) {
 			return fmt.Errorf("niedozwolony adres serwera %q", h)
+		}
+	}
+	for _, s := range m.Setup {
+		if s.Link != nil && !strings.HasPrefix(s.Link.URL, "https://") {
+			return fmt.Errorf("niedozwolony odnośnik %q", s.Link.URL)
 		}
 	}
 	return nil

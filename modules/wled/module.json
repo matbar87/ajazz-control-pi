@@ -1,12 +1,12 @@
 {
   "id": "wled",
   "name": "WLED",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "api": 2,
   "icon": "strip",
   "description": "Taśmy LED z programem WLED.",
   "about": "Włącza taśmy, zmienia jasność i zapisane w WLED ustawienia (presety). Pokrętłem możesz przeglądać presety.",
   "needs": "Niczego. Taśmy wykrywa sam.",
   "permissions": { "lan": true },
-  "settings": [{ "id": "ips", "type": "list", "label": "Adresy IP", "help": "Tylko gdy taśma nie znajdzie się sama. Jeden w wierszu." }]
+  "settings": [{ "id": "ips", "type": "list", "label": "Adresy IP", "help": "Tylko gdy taśma nie znajdzie się sama. Jeden w wierszu.", "more": true }]
 }

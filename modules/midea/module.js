@@ -3,7 +3,6 @@
 // jeszcze w pakiet 8370 z AES-CBC, a klucz do niego zna chmura producenta.
 const SIGN = 'xhdiwjnchekd4d512chdjx5d8e4c394D2D7S', ENC = crypto.md5(SIGN), ZERO = new Uint8Array(16);
 const HELLO = bytes.fromHex('5a5a01114800920000000000000000000000000000000000000000000000000000000000000000007f75bd6b3e4f8b762e849c6e578d6590036e9d4342a50f1f569eb8ec918e92e5');
-const APP = '3742e9e5842d4ad59c2db887e12449f9', CLOUD = 'https://mapp.appsmb.com';
 const MODES = { 1: 'Automatycznie', 2: 'Chłodzi', 3: 'Osusza', 4: 'Grzeje', 5: 'Wentyluje', 6: 'Osusza' }, MODE_IDS = { auto: 1, cool: 2, dry: 3, heat: 4, fan: 5 };
 const FANS = [102, 20, 40, 60, 80, 100];
 const saved = store.get('devices') || {}; // id → {token, key, name, v, ip, port}
@@ -115,7 +114,7 @@ function run(id, work) {
   if (!d) return Promise.reject(new Error('Klimatyzator jest niedostępny'));
   const next = (d.busy || Promise.resolve()).catch(() => 0).then(async () => {
     const s = saved[id];
-    if (s.v === 3 && !s.key) throw new Error('Pobierz najpierw klucz z NetHome Plus');
+    if (s.v === 3 && !s.key) throw new Error('Pobierz najpierw klucz z konta SmartHome');
     if (d.link && !d.link.dead && Date.now() - d.link.since > 6 * 3600000) d.link.close();
     try {
       if (!d.link || d.link.dead) d.link = await connect(id, s);
@@ -170,46 +169,109 @@ function publish() {
   }
   entities.set(out);
   const ok = ids.filter(id => online(devs[id])).length, needs = ids.some(id => saved[id].v === 3 && (!saved[id].key || devs[id].bad));
-  status(!ids.length ? 'Nie widzę klimatyzatora w sieci' : needs ? 'Pobierz klucz z konta NetHome Plus' : `Połączone klimatyzatory: ${ok} z ${ids.length}`, ids.length > 0 && ok === ids.length);
+  status(!ids.length ? 'Nie widzę klimatyzatora w sieci' : needs ? 'Pobierz klucz z konta SmartHome' : `Połączone klimatyzatory: ${ok} z ${ids.length}`, ids.length > 0 && ok === ids.length);
 }
 
 // ---- chmura: tylko do pobrania klucza ----
 const DEVICE = bytes.hex(crypto.random(8));
-async function cloud(path, session, data) {
-  const stamp = new Date().toISOString().replace(/\D/g, '').slice(0, 14);
-  const o = Object.assign({ appId: '1017', src: '1017', format: 2, clientType: 1, language: 'en_US', deviceId: DEVICE, stamp, sessionId: session }, data), keys = Object.keys(o).sort();
-  o.sign = bytes.hex(crypto.sha256(path + keys.map(k => k + '=' + o[k]).join('&') + APP));
-  const r = await http({ method: 'POST', url: CLOUD + path, headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: keys.concat('sign').map(k => k + '=' + encodeURIComponent(o[k])).join('&') });
-  let j; try { j = JSON.parse(r.body); } catch (e) { throw new Error(`Serwer NetHome Plus odpowiada błędem ${r.status}`); }
-  if (+j.errorCode) throw Object.assign(new Error('NetHome Plus: ' + (j.msg || 'błąd ' + j.errorCode)), { code: +j.errorCode });
-  return j.result;
+// Klucze wydają dwie chmury tego samego producenta. Od połowy 2026 r. NetHome Plus zwykle odpowiada na prośbę
+// o klucz błędem 9999, dlatego w drugiej kolejności pytamy SmartHome (dawniej MSmartHome).
+const hash = s => bytes.hex(crypto.sha256(s)), rnd = n => bytes.hex(crypto.random(n));
+const general = app => ({ appId: app, src: app, format: 2, clientType: 1, language: 'en_US', deviceId: DEVICE, stamp: new Date().toISOString().replace(/\D/g, '').slice(0, 14) });
+async function post(name, url, type, headers, body) {
+  for (let n = 0; ; n++) {
+    const r = await http({ method: 'POST', url, headers: Object.assign({ 'Content-Type': type }, headers), body });
+    let j; try { j = JSON.parse(r.body); } catch (e) { throw new Error(`Serwer ${name} odpowiada błędem ${r.status}`); }
+    const code = +(j.errorCode !== undefined ? j.errorCode : j.code);
+    if (code === 0) return j.result || j.data || {};
+    if (code !== BUSY || n) throw Object.assign(new Error(`${name}: ${j.msg || 'błąd ' + code}`), { code });
+    await new Promise(ok => setTimeout(ok, 1000)); // czasem mija samo
+  }
+}
+const BUSY = 9999;
+const NETHOME = {
+  name: 'NetHome Plus', app: '1017', secret: '3742e9e5842d4ad59c2db887e12449f9',
+  call(path, session, data) {
+    const o = Object.assign(general(this.app), { sessionId: session }, data), keys = Object.keys(o).sort();
+    o.sign = hash(path + keys.map(k => k + '=' + o[k]).join('&') + this.secret);
+    return post(this.name, 'https://mapp.appsmb.com' + path, 'application/x-www-form-urlencoded', {}, keys.concat('sign').map(k => k + '=' + encodeURIComponent(o[k])).join('&'));
+  },
+  async login(email, password) {
+    const { loginId } = await this.call('/v1/user/login/id/get', '', { loginAccount: email });
+    return (await this.call('/v1/user/login', '', { loginAccount: email, password: hash(loginId + hash(password) + this.secret) })).sessionId;
+  }
+};
+const SMART = {
+  name: 'SmartHome', app: '1010', secret: 'ac21b9f9cbfe4ca5a88562ef25e2b768',
+  call(path, token, data) {
+    const body = JSON.stringify(path === '/mj/user/login' ? data : Object.assign(general(this.app), { reqId: rnd(16) }, data)), random = rnd(16);
+    return post(this.name, 'https://mp-prod.appsmb.com/mas/v5/app/proxy?alias=' + path, 'application/json',
+      { secretVersion: '1', sign: bytes.hex(crypto.hmac('PROD_VnoClJI9aikS8dyy', 'meicloud' + body + random)), random, accessToken: token }, body);
+  },
+  async login(email, password) {
+    const { loginId } = await this.call('/v1/user/login/id/get', '', { loginAccount: email }), g = general(this.app), md5 = s => bytes.hex(crypto.md5(s));
+    const r = await this.call('/mj/user/login', '', {
+      data: { platform: 2, deviceId: DEVICE },
+      iotData: { appId: g.appId, src: g.src, clientType: 1, loginAccount: email, iampwd: hash(loginId + md5(md5(password)) + this.secret), password: hash(loginId + hash(password) + this.secret), pushToken: rnd(60), stamp: g.stamp, reqId: rnd(16) }
+    });
+    return r.mdata.accessToken;
+  }
+};
+// Klucz, który biblioteka midea-local próbuje na końcu: przyjmuje go część urządzeń.
+const COMMON = {
+  token: 'ee755a84a115703768bcc7c6c13d3d629aa416f1e2fd798beb9f78cbb1381d091cc245d7b063aad2a900e5b498fbd936c811f5d504b2e656d4f33b3bbc6d1da3',
+  key: 'ed37bd31558a4b039aaf4e7a7a59aa7a75fd9101682045f69baf45d28380ae5c'
+};
+
+// Chmura potrafi wydać klucz, który nie pasuje, więc zapisujemy dopiero taki, z którym klimatyzator odpowie.
+async function fits(id, t) {
+  const old = { token: saved[id].token, key: saved[id].key };
+  if (devs[id].link) devs[id].link.close();
+  Object.assign(saved[id], { token: t.token.toLowerCase(), key: t.key.toLowerCase() });
+  let ok = true;
+  try { await run(id, l => l.ask(frame(3, QUERY))); } catch (e) { ok = false; Object.assign(saved[id], old); }
+  store.set('devices', saved);
+  return ok;
+}
+async function fromCloud(c, session, id) {
+  const raw = bytes.fromHex(id), number = Array.from(raw).reduceRight((n, x) => n * 256 + x, 0); let got = false, error = null;
+  for (const x of [raw, raw.slice().reverse(), bytes.concat(raw, [0, 0])]) { // zależnie od urządzenia skrót liczy się na jeden z trzech sposobów
+    const h = crypto.sha256(x), udpid = bytes.hex(xor(h.slice(0, 16), h.slice(16)));
+    let list;
+    try { list = (await c.call('/v1/iot/secure/getToken', session, { udpid, applianceCodes: String(number) })).tokenlist || []; } catch (e) { error = e; if (!e.code || e.code === BUSY) break; continue; }
+    const t = list.find(x => x.udpId === udpid && x.token && x.key);
+    if (!t) continue;
+    got = true;
+    if (await fits(id, t)) return true;
+  }
+  if (got) throw new Error('Klimatyzator nie przyjął klucza z chmury. Wyłącz go na chwilę z prądu i spróbuj ponownie');
+  if (error) throw error;
+  return false;
 }
 async function pair(email, password) {
   const ids = Object.keys(devs).filter(id => saved[id].v === 3);
   if (!Object.keys(devs).length) throw new Error('Nie widzę klimatyzatora w sieci. Sprawdź, czy panel jest w tym samym Wi-Fi, albo wpisz adres IP klimatyzatora');
   if (!ids.length) return { message: 'Ten klimatyzator nie potrzebuje klucza' };
   if (!email || !password) throw new Error('Wpisz e-mail i hasło');
-  const hash = s => bytes.hex(crypto.sha256(s));
-  const { loginId } = await cloud('/v1/user/login/id/get', '', { loginAccount: email });
-  const { sessionId } = await cloud('/v1/user/login', '', { loginAccount: email, password: hash(loginId + hash(password) + APP) });
-  const done = [], failed = [];
-  for (const id of ids) {
-    let ok = false;
-    for (const raw of [bytes.fromHex(id), bytes.fromHex(id).reverse()]) { // część urządzeń liczy skrót od odwróconego numeru
-      const h = crypto.sha256(raw), udpid = bytes.hex(xor(h.slice(0, 16), h.slice(16)));
-      let list; try { list = (await cloud('/v1/iot/secure/getToken', sessionId, { udpid })).tokenlist || []; } catch (e) { if (!e.code) throw e; continue; }
-      const t = list.find(x => x.udpId === udpid);
-      if (!t) continue;
-      const old = { token: saved[id].token, key: saved[id].key };
-      if (devs[id].link) devs[id].link.close();
-      Object.assign(saved[id], { token: t.token, key: t.key });
-      try { await run(id, l => l.ask(frame(3, QUERY))); ok = true; store.set('devices', saved); break; } catch (e) { Object.assign(saved[id], old); if (!e.bad) throw e; }
-    }
-    (ok ? done : failed).push(saved[id].name);
+  const done = []; let left = ids; const logged = {}, errors = {};
+  const attempt = async f => { const rest = []; for (const id of left) (await f(id) ? done : rest).push(id); left = rest; };
+  for (const c of [NETHOME, SMART]) {
+    if (!left.length) break;
+    try {
+      const session = await c.login(email, password);
+      logged[c.name] = true;
+      await attempt(async id => { try { return await fromCloud(c, session, id); } catch (e) { errors[c.name] = e; return false; } });
+    } catch (e) { errors[c.name] = e; }
   }
+  await attempt(id => fits(id, COMMON));
   publish();
-  if (!done.length) throw new Error('Chmura nie zna klucza do: ' + failed.join(', '));
-  return { message: 'Połączono: ' + done.join(', ') + (failed.length ? '. Bez klucza: ' + failed.join(', ') : '') };
+  const names = l => l.map(id => saved[id].name).join(', '), a = errors[NETHOME.name], b = errors[SMART.name];
+  if (done.length) return { message: 'Połączono: ' + names(done) + (left.length ? '. Bez klucza: ' + names(left) : '') };
+  for (const e of [b, a]) if (e && !e.code) throw e; // sieć albo sam klimatyzator
+  const codes = [a && 'NetHome Plus ' + a.code, b && 'SmartHome ' + b.code].filter(Boolean).join(', '), tail = codes && ` (${codes})`;
+  if (logged[SMART.name]) throw new Error('Na koncie SmartHome nie ma tego klimatyzatora. Dodaj go w aplikacji SmartHome i spróbuj ponownie' + tail);
+  if (logged[NETHOME.name]) throw new Error('NetHome Plus nie wydaje już kluczy. Dodaj klimatyzator w aplikacji SmartHome i wpisz tu tamto konto' + tail);
+  throw new Error(`Logowanie się nie udało. ${a.message}. ${b.message}`);
 }
 
 module.exports = {

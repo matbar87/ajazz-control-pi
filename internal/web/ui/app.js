@@ -713,21 +713,29 @@ function drawShop() {
     const state = h('p');
     const status = () => { const x = mods.find(y => y.id === m.id); state.textContent = x && x.enabled ? x.status : ''; state.className = x && x.enabled && !x.ok ? 'err' : 'dim'; };
     status();
-    put(body, h('div', null, h('h2', null, m.name), h('span.dim', null, 'Wersja ' + m.version)), state, h('p', null, m.about || m.description),
-      h('div', null, h('h3', null, 'Ten moduł może'), h('ul', { style: 'margin:6px 0 0;padding-left:20px' }, m.permissions.lan && h('li', null, 'łączyć się z urządzeniami w sieci domowej'), m.permissions.ble && h('li', null, 'odbierać dane czujników Bluetooth'), m.permissions.own && h('li', null, 'łączyć się z adresami, które wpiszesz w jego ustawieniach'), m.permissions.players && h('li', null, 'odtwarzać na głośnikach i ekranach z innych modułów'), HTTP(m.permissions).map(x => h('li', null, x.startsWith('*.') ? 'łączyć się z serwerami ' + x.slice(2) : 'łączyć się z ' + x)), !m.permissions.lan && !m.permissions.own && !HTTP(m.permissions).length && h('li', null, 'działać bez dostępu do sieci'))),
-      m.needs && h('div', null, h('h3', null, 'Czego potrzebuje'), h('p', null, m.needs)),
+    const ready = !m.away && m.enabled, rights = h('ul', { style: 'margin:6px 0 0;padding-left:20px' }, m.permissions.lan && h('li', null, 'łączyć się z urządzeniami w sieci domowej'), m.permissions.ble && h('li', null, 'odbierać dane czujników Bluetooth'), m.permissions.own && h('li', null, 'łączyć się z adresami, które wpiszesz w jego ustawieniach'), m.permissions.players && h('li', null, 'odtwarzać na głośnikach i ekranach z innych modułów'), HTTP(m.permissions).map(x => h('li', null, x.startsWith('*.') ? 'łączyć się z serwerami ' + x.slice(2) : 'łączyć się z ' + x)), !m.permissions.lan && !m.permissions.own && !HTTP(m.permissions).length && h('li', null, 'działać bez dostępu do sieci'));
+    const fields = m.settings || [], main = fields.some(f => !f.more);
+    const form = () => moduleForm(fields, m, 'Zapisz ustawienia', async v => { await api('POST', 'modules/' + m.id, v); toast('Zapisano'); setTimeout(() => refresh().then(status), 1500); });
+    // Najpierw to, co trzeba zrobić, żeby moduł działał, a opis uprawnień i rzadkie ustawienia na końcu.
+    put(body, h('div', null, h('h2', null, m.name), h('span.dim', null, 'Wersja ' + m.version)), state, !ready && h('p', null, m.about || m.description),
+      m.needs && !(ready && (m.ok || (m.setup || []).length)) && h('div', null, h('h3', null, 'Czego potrzebuje'), h('p', null, m.needs)),
+      !ready && h('div', null, h('h3', null, 'Ten moduł może'), rights),
       m.away ? act('Zainstaluj', 'main', async () => { await api('POST', 'store/' + m.id, {}); await refresh(); detail(); toast('Zainstalowano ' + m.name); })
         : m.enabled ? [
-          (m.settings || []).length ? moduleForm(m.settings, m, 'Zapisz ustawienia', async v => { await api('POST', 'modules/' + m.id, v); toast('Zapisano'); setTimeout(() => refresh().then(status), 1500); }) : null,
-          steps(m.setup || [], s => moduleForm(s.fields || [], null, s.label, async v => {
+          up && act('Aktualizuj do ' + up.version, 'main', async () => { await api('POST', 'store/' + m.id, {}); await refresh(); detail(); }),
+          main && form(),
+          steps(m.setup || [], s => { const box = moduleForm(s.fields || [], null, s.label, async v => {
             const win = s.id === 'login' ? window.open('about:blank', '_blank') : null;
             let r; try { r = await api('POST', `modules/${m.id}/setup/${s.id}`, v); } catch (e) { if (win) win.close(); throw e; }
             if (r && r.qr) r = await scan(m.id, r);
             if (!r) return;
             if (r && r.open) { if (win) { win.opener = null; win.location = r.open; } else location.href = r.open; }
             toast((r && r.message) || 'Gotowe'); setTimeout(() => refresh().then(status), 1000);
-          }, s)),
-          up && act('Aktualizuj do ' + up.version, 'main', async () => { await api('POST', 'store/' + m.id, {}); await refresh(); detail(); }),
+            const next = r && r.open && box.nextElementSibling && box.nextElementSibling.querySelector('input'); // dalszy ciąg po powrocie ze strony logowania
+            if (next) { next.focus({ preventScroll: true }); box.nextElementSibling.scrollIntoView({ block: 'start' }); }
+          }, s); return box; }),
+          fields.length > 0 && !main && more('Dodatkowe ustawienia', form()),
+          more('O module', h('p', null, m.about || m.description), h('div', null, h('h3', null, 'Ten moduł może'), rights)),
           h('div.step', null, h('div.row', null, m.builtin ? act('Wyłącz moduł', '', async () => { await api('POST', `modules/${m.id}/enable`, { on: false }); await refresh(); detail(); })
             : act('Usuń moduł', 'danger', async () => { if (confirm(`Usunąć moduł ${m.name} i jego dane?`)) { await api('DELETE', 'modules/' + m.id); await refresh(); detail(); } })))]
           : act('Włącz moduł', 'main', async () => { await api('POST', `modules/${m.id}/enable`, { on: true }); await refresh(); detail(); }));
@@ -740,13 +748,34 @@ function drawShop() {
 const newer = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i]; return false; };
 
 // Kroki potrzebne prawie każdemu są od razu widoczne, reszta czeka zwinięta.
-const steps = (list, draw) => [list.filter(s => !s.more).map(draw), list.some(s => s.more) && h('details', null, h('summary', null, 'Inne sposoby'), h('div.col', null, list.filter(s => s.more).map(draw)))];
+const more = (label, ...kids) => h('details', null, h('summary', null, label), h('div.col', null, kids));
+const steps = (list, draw) => [list.filter(s => !s.more).map(draw), list.some(s => s.more) && more('Inne czynności', list.filter(s => s.more).map(draw))];
+// Kopiowanie działa też na stronie bez HTTPS, gdzie przeglądarka nie daje dostępu do schowka.
+function copy(text) {
+  const t = h('textarea', { value: text, readonly: true, style: 'position:fixed;opacity:0' });
+  document.body.append(t); t.select(); t.setSelectionRange(0, text.length);
+  const ok = document.execCommand('copy'); t.remove();
+  toast(ok ? 'Skopiowano' : 'Nie udało się skopiować. Przepisz: ' + text, !ok);
+}
+// Lista, w której każda część wiersza ma własne pole. Moduł dostaje ją jako tekst „a | b”, po jednym wpisie w wierszu.
+function table(f, value) {
+  const rows = h('div.col'), n = f.columns.length;
+  const add = parts => {
+    const row = h('div.entry', null, f.columns.map((c, i) => field(c.label, h('input', { type: 'text', value: parts[i] || '', placeholder: c.hint || '', autocapitalize: 'none', spellcheck: 'false' }))),
+      h('button.btn.small', { type: 'button', onclick: () => { row.remove(); if (!rows.children.length) add([]); } }, 'Usuń'));
+    rows.append(row); return row;
+  };
+  const lines = String(value || '').split('\n').filter(l => l.trim()).map(l => { const p = l.split('|'); return [...p.slice(0, n - 1), p.slice(n - 1).join('|')].map(x => x.trim()); });
+  (lines.length ? lines : [[]]).forEach(add);
+  const read = () => [...rows.children].map(r => { const p = [...r.querySelectorAll('input')].map((x, i) => i < n - 1 ? x.value.replaceAll('|', ' ').trim() : x.value.trim()); while (p.length && !p[p.length - 1]) p.pop(); return p.join(' | '); }).filter(Boolean).join('\n');
+  return [h('fieldset', null, h('legend', null, f.label), f.help && h('p.hint', null, f.help), rows, h('button.btn.small', { type: 'button', onclick: () => add([]).querySelector('input').focus() }, 'Dodaj kolejny')), read];
+}
 // Pokazuje kod QR i pyta moduł, czy został już zeskanowany.
 function scan(id, r) {
   return new Promise((ok, no) => {
     const end = Date.now() + 180000;
     const box = h('dialog.qr', { onclose: () => { box.remove(); ok(null); } }, h('h2', null, r.message), h('img', { alt: 'Kod QR', src: '/api/qr.png?' + new URLSearchParams({ text: r.qr }) }),
-      h('p.hint', null, 'Konfigurator jest otwarty na tym samym telefonie? Zrób zrzut ekranu i wczytaj go w skanerze aplikacji z galerii.'), h('button.btn', { type: 'button', onclick: () => box.close() }, 'Anuluj'));
+      h('p.hint', null, 'Konfigurator jest otwarty na tym samym telefonie? Zapisz kod jako obraz i wczytaj go w skanerze aplikacji z galerii.'), h('a.btn', { href: '/api/qr.png?' + new URLSearchParams({ text: r.qr }), download: 'kod-qr.png' }, 'Zapisz kod jako obraz'), h('button.btn', { type: 'button', onclick: () => box.close() }, 'Anuluj'));
     document.body.append(box); box.showModal();
     const ask = async () => {
       if (!box.open) return;
@@ -760,21 +789,30 @@ function scan(id, r) {
 }
 
 function moduleForm(fields, m, label, submit, step) {
-  const get = {};
-  const inputs = fields.map(f => {
+  const get = {}, fail = h('p.err', { role: 'alert', hidden: true });
+  const draw = f => {
     const v = m ? m.values[f.id] : f.default, saved = m && m.saved[f.id];
     let el;
     if (f.type === 'select') { el = h('select', null, options((f.options || []).map(o => [o.value, o.label]), v)); get[f.id] = () => el.value; }
     else if (f.type === 'checkbox') { el = h('input', { type: 'checkbox', checked: !!v }); get[f.id] = () => el.checked; return h('label.check', null, el, f.label); }
+    else if (f.type === 'list' && f.columns) { const [box, read] = table(f, v); get[f.id] = read; return box; }
     else if (f.type === 'list') { el = h('textarea', { value: v || '' }); get[f.id] = () => el.value; }
     else { let gone = false;
       el = h('input', { oninput: () => { gone = false; }, type: f.type === 'password' ? 'password' : 'text', value: v || '', autocomplete: f.type === 'password' ? 'new-password' : 'off', autocapitalize: 'none', spellcheck: 'false', placeholder: saved ? 'Zapisane. Wpisz, aby zmienić.' : '' }); get[f.id] = () => gone ? null : el.value;
       if (saved) return h('div.f', null, field(f.label, el, f.help), h('button.btn.small', { type: 'button', 'aria-label': 'Usuń zapisane: ' + f.label, onclick: () => { gone = true; el.value = ''; el.placeholder = 'Zniknie po zapisaniu ustawień.'; } }, 'Usuń zapisane'));
     }
     return field(f.label, el, f.help);
-  });
-  return h('div.step', null, step && step.fields && h('h3', null, step.label), step && step.help && h('p.hint', null, step.help), inputs,
-    act(step && step.fields ? 'Wykonaj' : label, step ? '' : 'main', () => submit(Object.fromEntries(Object.keys(get).map(k => [k, get[k]()]))), step && step.fields ? { 'aria-label': step.label } : null));
+  };
+  const rare = fields.filter(f => f.more), all = rare.length === fields.length && !step;
+  // Błąd zostaje przy przycisku, bo bywa instrukcją, co zrobić dalej.
+  const go = async () => {
+    fail.hidden = true;
+    try { await submit(Object.fromEntries(Object.keys(get).map(k => [k, get[k]()]))); } catch (e) { fail.textContent = e.message; fail.hidden = false; fail.scrollIntoView({ block: 'nearest' }); }
+  };
+  return h('div.step', null, step && step.fields && h('h3', null, step.label), step && step.help && h('p.hint', null, step.help),
+    step && (step.link || step.copy) && h('div.row', null, step.link && h('a.btn', { href: step.link.url, target: '_blank', rel: 'noopener noreferrer' }, step.link.label), step.copy && h('button.btn', { type: 'button', onclick: () => copy(step.copy.text) }, step.copy.label)),
+    (all ? fields : fields.filter(f => !f.more)).map(draw), !all && rare.length > 0 && more(step ? 'Nie znajduje się sam?' : 'Dodatkowe ustawienia', rare.map(draw)),
+    act(step && step.fields ? step.button || 'Wykonaj' : label, step && step.more ? '' : 'main', go, step && step.fields ? { 'aria-label': step.label } : null), fail);
 }
 
 // ---- system ----

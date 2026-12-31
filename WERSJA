@@ -1,4 +1,8 @@
-1.4.0
+1.4.1
+- Prostsze ustawianie modułów: logowanie jest na samej górze i prowadzi krok po kroku, a rzadko potrzebne ustawienia są zwinięte.
+- Listy (przystanki, komputery, polecenia, śmieci) mają osobne pola zamiast wpisywania „nazwa | adres”.
+- Klimatyzacja NetHome Plus: klucz pobierzesz też z konta SmartHome, bo NetHome Plus przestał je wydawać.
+- Błąd logowania zostaje na ekranie i mówi, co zrobić dalej.
 - Obraz wypełnia całe klawisze i jest na ich środku. Wielkość ikon i drobne przesunięcie ustawisz w System, Panel.
 - Ekran sterowania: przytrzymaj klawisz urządzenia, a pokrętła i klawisze zmienią jego głośność, temperaturę, jasność, tryb i inne.
 - „Wyłącz za”: urządzenie wyłączy się samo po wybranym czasie.

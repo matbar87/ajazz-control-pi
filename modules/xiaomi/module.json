@@ -1,7 +1,7 @@
 {
   "id": "xiaomi",
   "name": "Xiaomi",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "api": 2,
   "icon": "vacuum",
   "description": "Odkurzacz, kamera i czujniki z aplikacji Xiaomi Home.",
@@ -9,11 +9,11 @@
   "needs": "Konta Xiaomi, tego samego co w aplikacji Xiaomi Home.",
   "permissions": { "lan": true, "ble": true, "http": ["*.mi.com", "*.xiaomi.com", "miot-spec.org"] },
   "settings": [
-    { "id": "ble", "type": "checkbox", "label": "Odczytuj czujniki także przez Bluetooth", "default": true, "help": "Czujnik w zasięgu panelu poda wtedy dane także bez internetu." }
+    { "id": "ble", "type": "checkbox", "label": "Odczytuj czujniki także przez Bluetooth", "default": true, "help": "Czujnik w zasięgu panelu poda wtedy dane także bez internetu.", "more": true }
   ],
   "setup": [
     { "id": "login", "label": "Zaloguj do Xiaomi", "help": "Otworzy się strona logowania Xiaomi. Możesz też zeskanować z niej kod aplikacją Xiaomi Home. Hasła panel nie widzi, dostaje tylko klucz dostępu." },
     { "id": "refresh", "label": "Odśwież listę urządzeń", "help": "Po dodaniu nowego urządzenia w aplikacji Xiaomi Home." },
-    { "id": "logout", "label": "Wyloguj" }
+    { "id": "logout", "label": "Wyloguj", "more": true }
   ]
 }

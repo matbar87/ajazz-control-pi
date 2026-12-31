@@ -1,7 +1,7 @@
 {
   "id": "sonos",
   "name": "Sonos",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "api": 4,
   "icon": "speaker",
   "description": "Głośniki Sonos i IKEA Symfonisk.",
@@ -9,6 +9,6 @@
   "needs": "Niczego. Głośniki wykrywa sam.",
   "permissions": { "lan": true, "http": ["*.scdn.co", "*.spotifycdn.com", "*.tunein.com", "*.mzstatic.com"] },
   "settings": [
-    { "id": "ip", "type": "text", "label": "Adres IP głośnika", "help": "Tylko jeśli głośniki nie wykryły się same. Wystarczy jeden." }
+    { "id": "ip", "type": "text", "label": "Adres IP głośnika", "help": "Tylko jeśli głośniki nie wykryły się same. Wystarczy jeden.", "more": true }
   ]
 }

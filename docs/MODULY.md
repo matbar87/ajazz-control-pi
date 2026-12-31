@@ -50,17 +50,18 @@ module.exports = {
 |---|---|
 | `id` | małe litery, cyfry i myślniki, 2–31 znaków, zaczyna się literą |
 | `version` | `1.2.3`; sklep proponuje aktualizację, gdy numer wzrośnie |
-| `api` | `1`; `2`, gdy moduł używa rzeczy oznaczonych niżej jako *api 2*, i podobnie `3` oraz `4` i `5`. Starszy system poprosi wtedy o aktualizację |
+| `api` | `1`; `2`, gdy moduł używa rzeczy oznaczonych niżej jako *api 2*, i podobnie `3`, `4`, `5` i `6`. Starszy system poprosi wtedy o aktualizację |
 | `description`, `about`, `needs` | krótki opis, dłuższy opis, czego potrzebuje użytkownik |
 | `permissions.http` | serwery w internecie, tylko HTTPS: `["api.example.com", "*.example.com"]` |
 | `permissions.lan` | `true`, gdy moduł łączy się z urządzeniami w domu |
 | `permissions.own` | *api 2*: `true`, gdy moduł łączy się z adresami, które użytkownik sam wpisał w ustawieniach (HTTP i HTTPS) |
 | `permissions.players` | *api 2*: `true`, gdy włącza coś na głośnikach i ekranach z innych modułów |
 | `permissions.ble` | `true`, gdy odbiera ogłoszenia czujników Bluetooth |
-| `settings` | pola formularza: `id`, `type`, `label`, `help`, `default`, `options` (`[{value, label}]`) |
-| `setup` | czynności z przyciskiem: `id`, `label`, `help`, `fields`; *api 3*: `more: true` chowa rzadziej potrzebną czynność pod „Inne sposoby” |
+| `settings` | pola formularza: `id`, `type`, `label`, `help`, `default`, `options` (`[{value, label}]`); `more: true` chowa rzadziej potrzebne pole pod „Dodatkowe ustawienia” |
+| `setup` | czynności z przyciskiem: `id`, `label`, `help`, `fields`; *api 3*: `more: true` chowa rzadziej potrzebną czynność pod „Inne czynności”; `button` to napis na przycisku, `link` (`{label, url}`) otwiera potrzebną stronę, a `copy` (`{label, text}`) kopiuje tekst. Pól `button`, `link`, `copy` i `more` starszy system nie pokaże, ale moduł w nim zadziała |
 
 Typy pól: `text`, `password`, `select`, `checkbox`, `list` (kilka wierszy; w kodzie to jeden tekst z podziałem na linie).
+*Api 6*: `list` z `columns` (`[{label, hint}]`) pokazuje osobne pole na każdą część wiersza, a w kodzie wiersz ma postać `pierwsza | druga | trzecia`.
 Hasła nie wracają do przeglądarki. Zmiana ustawień uruchamia moduł od nowa.
 
 ## Co moduł eksportuje

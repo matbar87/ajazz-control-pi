@@ -1,7 +1,7 @@
 {
   "id": "sinclair",
   "name": "Klimatyzacja Sinclair",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "api": 1,
   "icon": "ac",
   "description": "Sinclair i Gree z aplikacji Gree+ lub EWPE Smart.",
@@ -9,7 +9,7 @@
   "needs": "Klimatyzatora podłączonego do domowego Wi-Fi w aplikacji producenta.",
   "permissions": { "lan": true },
   "settings": [
-    { "id": "ip", "type": "text", "label": "Adres IP klimatyzatora", "help": "Tylko jeśli nie wykrył się sam. Kilka adresów oddziel przecinkami." },
-    { "id": "names", "type": "list", "label": "Nazwy", "help": "Po jednej w wierszu: ostatnie 4 znaki adresu MAC = nazwa, na przykład 3f2a = Salon. Nazwę możesz też zmienić na stronie Urządzenia." }
+    { "id": "ip", "type": "text", "label": "Adres IP klimatyzatora", "help": "Tylko jeśli nie wykrył się sam. Kilka adresów oddziel przecinkami.", "more": true },
+    { "id": "names", "type": "list", "label": "Nazwy", "help": "Po jednej w wierszu: ostatnie 4 znaki adresu MAC = nazwa, na przykład 3f2a = Salon. Nazwę możesz też zmienić na stronie Urządzenia.", "more": true }
   ]
 }

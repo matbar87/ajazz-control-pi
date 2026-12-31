@@ -1,15 +1,15 @@
 {
   "id": "samsungtv",
   "name": "Telewizor Samsung",
-  "version": "1.0.0",
-  "api": 2,
+  "version": "1.0.1",
+  "api": 6,
   "icon": "tv",
   "description": "Włączanie, głośność, źródło i aplikacje.",
   "about": "Steruje telewizorami Samsung z systemem Tizen (od 2016 roku) przez domową sieć, tak jak pilot.",
   "needs": "Telewizora Samsung od 2016 roku i jednego potwierdzenia pilotem.",
   "permissions": { "lan": true },
   "settings": [
-    { "id": "keys", "type": "list", "label": "Dodatkowe klawisze pilota", "default": "Źródło | KEY_SOURCE\nHDMI | KEY_HDMI\nEkran główny | KEY_HOME", "help": "Jeden w wierszu: nazwa | kod" }
+    { "id": "keys", "type": "list", "label": "Dodatkowe klawisze pilota", "default": "Źródło | KEY_SOURCE\nHDMI | KEY_HDMI\nEkran główny | KEY_HOME", "more": true, "columns": [{"label": "Nazwa", "hint": "Źródło"}, {"label": "Kod", "hint": "KEY_SOURCE"}] }
   ],
-  "setup": [{ "id": "pair", "label": "Połącz telewizor", "help": "Włącz telewizor, naciśnij przycisk i wybierz pilotem „Zezwól”.", "fields": [{ "id": "ip", "type": "text", "label": "Adres IP (tylko gdy telewizor nie znajdzie się sam)" }] }]
+  "setup": [{ "id": "pair", "label": "Połącz telewizor", "help": "Włącz telewizor, naciśnij przycisk i wybierz pilotem „Zezwól”.", "fields": [{"id": "ip", "type": "text", "label": "Adres IP (tylko gdy telewizor nie znajdzie się sam)", "more": true}], "button": "Połącz" }]
 }

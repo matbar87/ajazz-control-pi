@@ -1,7 +1,7 @@
 {
   "id": "lgtv",
   "name": "Telewizor LG",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "api": 2,
   "icon": "tv",
   "description": "Włączanie, głośność, źródło i aplikacje.",
@@ -9,5 +9,5 @@
   "needs": "Telewizora LG z webOS i jednego potwierdzenia pilotem.",
   "permissions": { "lan": true },
   "settings": [],
-  "setup": [{ "id": "pair", "label": "Połącz telewizor", "help": "Włącz telewizor, naciśnij przycisk i potwierdź pilotem pytanie na ekranie.", "fields": [{ "id": "ip", "type": "text", "label": "Adres IP (tylko gdy telewizor nie znajdzie się sam)" }] }]
+  "setup": [{ "id": "pair", "label": "Połącz telewizor", "help": "Włącz telewizor, naciśnij przycisk i potwierdź pilotem pytanie na ekranie.", "fields": [{"id": "ip", "type": "text", "label": "Adres IP (tylko gdy telewizor nie znajdzie się sam)", "more": true}], "button": "Połącz" }]
 }

@@ -1,8 +1,8 @@
 {
   "id": "mqtt",
   "name": "MQTT i Zigbee2MQTT",
-  "version": "1.0.0",
-  "api": 2,
+  "version": "1.0.1",
+  "api": 6,
   "icon": "wifi",
   "description": "Urządzenia Zigbee i wszystko, co mówi po MQTT.",
   "about": "Pobiera z Zigbee2MQTT listę lamp, gniazdek, rolet i czujników razem z nazwami i stanami. Możesz też dodać własne tematy MQTT.",
@@ -10,10 +10,10 @@
   "permissions": { "lan": true },
   "settings": [
     { "id": "host", "type": "text", "label": "Adres IP serwera", "help": "Na przykład 192.168.1.10 albo 192.168.1.10:1883" },
-    { "id": "tls", "type": "checkbox", "label": "Połączenie szyfrowane (zwykle port 8883)" },
-    { "id": "user", "type": "text", "label": "Użytkownik" },
-    { "id": "password", "type": "password", "label": "Hasło" },
-    { "id": "base", "type": "text", "label": "Temat Zigbee2MQTT", "default": "zigbee2mqtt" },
-    { "id": "own", "type": "list", "label": "Własne tematy", "help": "Jeden w wierszu: nazwa | temat stanu | temat polecenia | włącz | wyłącz. Sam odczyt: nazwa | temat. Pole z JSON-a podasz po znaku #. Na przykład: Pompa | dom/pompa/stan | dom/pompa/ustaw | ON | OFF" }
+    { "id": "tls", "type": "checkbox", "label": "Połączenie szyfrowane (zwykle port 8883)", "more": true },
+    { "id": "user", "type": "text", "label": "Użytkownik", "more": true },
+    { "id": "password", "type": "password", "label": "Hasło", "more": true },
+    { "id": "base", "type": "text", "label": "Temat Zigbee2MQTT", "default": "zigbee2mqtt", "more": true },
+    { "id": "own", "type": "list", "label": "Własne tematy", "help": "Do samego odczytu wystarczą dwa pierwsze pola. Pole z JSON-a podasz po znaku #.", "more": true, "columns": [{"label": "Nazwa", "hint": "Pompa"}, {"label": "Temat stanu", "hint": "dom/pompa/stan"}, {"label": "Temat polecenia", "hint": "dom/pompa/ustaw"}, {"label": "Włącz", "hint": "ON"}, {"label": "Wyłącz", "hint": "OFF"}] }
   ]
 }

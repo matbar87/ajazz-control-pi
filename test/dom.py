@@ -267,12 +267,13 @@ def ewelink():
 def midea():
     """Szyfry, podpisy i odczyt stanu pochodzą z biblioteki msmart-ng."""
     from msmart.lan import Security, _Packet
-    from msmart.cloud import NetHomePlusCloud
+    from msmart.cloud import NetHomePlusCloud, SmartHomeCloud
     from msmart.device.AC.command import Response, crc8
     from msmart.frame import Frame
     from Crypto.Util.strxor import strxor
     sha = lambda b: hashlib.sha256(b).digest(); sec = NetHomePlusCloud._Security()
     KEYS = {}  # udpid → (token, klucz)
+    ctl = STATE["mideacloud"] = {"nethome": True, "owner": True}
 
     class AC:
         def __init__(self, name, ip, ident, v, endian="little"):
@@ -331,6 +332,7 @@ def midea():
                     a = _Packet.encode(self.id, self.command(_Packet.decode(p))); tx(3, a) if self.v == 3 else c.sendall(a)
             except Exception as e: note("midea błąd", repr(e))
             finally: c.close()
+    IDS = {str(0x9A3F2A11C0B7)}
     AC("midea3", "127.0.0.53", 0x9A3F2A11C0B7, 3, "big"); AC("midea2", "127.0.0.54", 0x1122334455, 2)
 
     def cloud(h, u, q):
@@ -341,8 +343,27 @@ def midea():
         if u.path == "/v1/user/login/id/get": return h.reply({"errorCode": "0", "result": {"loginId": "log-1"}}) if o["loginAccount"] == "jan+dom@example.com" else bad(3102, "account does not exist")
         if u.path == "/v1/user/login": return h.reply({"errorCode": "0", "result": {"sessionId": "ses-1"}}) if o["password"] == sec.encrypt_password("log-1", "Haslo&1=") else bad(3101, "password error")
         if o["sessionId"] != "ses-1": return bad(3106, "invalid session")
+        if not ctl["nethome"]: return bad(9999, "system error")
         if o["udpid"] not in KEYS: return bad(3004, "value is illegal")
-        t, k = KEYS[o["udpid"]]; h.reply({"errorCode": "0", "result": {"tokenlist": [{"udpId": "inny", "token": "", "key": ""}, {"udpId": o["udpid"], "token": t, "key": k}]}})
+        h.reply({"errorCode": "0", "result": tokens(o["udpid"])})
+    def tokens(u): t, k = KEYS[u]; return {"tokenlist": [{"udpId": "inny", "token": "", "key": ""}, {"udpId": u, "token": t.upper(), "key": k.upper()}]}
+
+    smart = SmartHomeCloud._Security()
+    def proxy(h, u, q):
+        bad = lambda c, m: h.reply({"code": str(c), "msg": m}); path = q["alias"]; o = json.loads(h.sent); note("smarthome", path)
+        if smart.sign(h.sent, h.headers["random"]) != h.headers["sign"] or h.headers["secretVersion"] != "1": return bad(3000, "sign illegal")
+        if path == "/mj/user/login":
+            i = o["iotData"]; assert o["data"]["platform"] == 2 and i["appId"] == "1010"
+            if i["password"] != smart.encrypt_password("log-2", "Haslo&1=") or i["iampwd"] != smart.encrypt_iam_password("log-2", "Haslo&1="): return bad(3102, "wrong password")
+            return h.reply({"code": 0, "data": {"mdata": {"accessToken": "acc-1"}}})
+        assert o["appId"] == "1010" and len(o["stamp"]) == 14 and len(o["reqId"]) == 32
+        if path == "/v1/user/login/id/get": return h.reply({"code": 0, "data": {"loginId": "log-2"}}) if o["loginAccount"] in ("jan+dom@example.com", "smart@example.com") else bad(3102, "account does not exist")
+        assert path == "/v1/iot/secure/getToken"
+        if h.headers["accessToken"] != "acc-1": return bad(40002, "invalid token")
+        if o.get("applianceCodes") not in IDS: return bad(3004, "value is illegal")
+        if not ctl["owner"]: return bad(3201, "You have no permissions.")
+        h.reply({"code": 0, "data": tokens(o["udpid"])}) if o["udpid"] in KEYS else bad(3004, "value is illegal")
+    fakes.HOSTS["mp-prod.appsmb.com"] = proxy
     fakes.HOSTS["mapp.appsmb.com"] = cloud
 
 

@@ -1,7 +1,7 @@
 {
   "id": "sonoff",
   "name": "Sonoff",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "api": 3,
   "icon": "power",
   "description": "Gniazdka i przekaźniki eWeLink.",
@@ -9,20 +9,8 @@
   "needs": "Trybu DIY albo konta eWeLink i klucza aplikacji z dev.ewelink.cc.",
   "permissions": { "lan": true, "http": ["eu-apia.coolkit.cc", "us-apia.coolkit.cc", "as-apia.coolkit.cc", "cn-apia.coolkit.cn"] },
   "setup": [
-    {
-      "id": "login",
-      "label": "Zaloguj do eWeLink",
-      "help": "Na dev.ewelink.cc zaloguj się kontem z aplikacji eWeLink i utwórz aplikację OAuth2.0 z adresem przekierowania http://127.0.0.1:8888/callback. Przepisz stamtąd APP ID i APP SECRET, panel użyje ich raz. Po zalogowaniu przeglądarka pokaże błąd połączenia z 127.0.0.1. Tak ma być: skopiuj wtedy cały adres z paska.",
-      "fields": [
-        { "id": "appId", "type": "text", "label": "APP ID" },
-        { "id": "secret", "type": "password", "label": "APP SECRET" }
-      ]
-    },
-    {
-      "id": "finish",
-      "label": "Dokończ logowanie",
-      "fields": [{ "id": "url", "type": "text", "label": "Skopiowany adres (zaczyna się od http://127.0.0.1:8888)" }]
-    },
+    { "id": "login", "label": "Zaloguj do eWeLink", "help": "eWeLink nie pozwala wejść samym kontem: każdy musi raz założyć u nich dostęp dla swojego panelu.\n1. Otwórz dev.ewelink.cc i zaloguj się kontem z aplikacji eWeLink.\n2. Utwórz aplikację OAuth2.0, a jako adres przekierowania wpisz http://127.0.0.1:8888/callback\n3. Przepisz APP ID i APP SECRET. Panel użyje ich raz.", "fields": [{"id": "appId", "type": "text", "label": "APP ID"}, {"id": "secret", "type": "password", "label": "APP SECRET"}], "button": "Zaloguj", "link": {"label": "Otwórz stronę eWeLink", "url": "https://dev.ewelink.cc"}, "copy": {"label": "Kopiuj adres przekierowania", "text": "http://127.0.0.1:8888/callback"} },
+    { "id": "finish", "label": "Dokończ logowanie", "fields": [{"id": "url", "type": "text", "label": "Skopiowany adres"}], "button": "Połącz", "help": "Po zalogowaniu przeglądarka pokaże, że nie może otworzyć strony 127.0.0.1. Tak ma być. Dotknij paska adresu, skopiuj cały adres i wklej go tutaj." },
     {
       "id": "key",
       "more": true,

@@ -75,7 +75,7 @@ hasło awaryjne jest w pliku `HASLO.txt` na karcie.
 | Czas i minutniki | stoper, minutniki, data, zegary świata | niczego |
 | Kalendarz | Google i Outlook przez adres iCal | adresu iCal |
 | Klimatyzacja Sinclair | klimatyzatory z aplikacji Gree+ i EWPE Smart | klimatyzatora w domowym Wi-Fi |
-| Klimatyzacja NetHome Plus | Sinclair, Midea i inne z aplikacji NetHome Plus | konta NetHome Plus, tylko do pobrania klucza |
+| Klimatyzacja NetHome Plus | Sinclair, Midea i inne z aplikacji NetHome Plus i SmartHome | konta SmartHome (dawniej MSmartHome), tylko do pobrania klucza |
 | Pralka hON | stan i czas do końca prania w urządzeniach Haier, Candy i Hoover | konta hON (e-mail i hasło) |
 | Xiaomi | odkurzacz, kamera (usypianie, monitoring), czujniki temperatury, gniazdka | konta Xiaomi |
 

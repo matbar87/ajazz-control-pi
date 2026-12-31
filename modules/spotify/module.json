@@ -1,18 +1,18 @@
 {
   "id": "spotify",
   "name": "Spotify",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "api": 4,
   "icon": "note",
   "description": "Odtwarzanie, okładki, playlisty, polubienia.",
   "about": "Pokazuje okładkę i tytuł tego, co gra, i steruje odtwarzaniem na telefonie, komputerze i głośnikach Spotify Connect. Utwory, zapisane albumy i playlisty wybierzesz pokrętłem, patrząc na okładki. Głośnikami Sonos i Symfonisk steruje moduł Sonos, bo Spotify na to nie pozwala.",
-  "needs": "Konta Premium i własnego identyfikatora aplikacji Spotify.",
+  "needs": "Konta Premium. Logowanie wymaga jednorazowego założenia dostępu na stronie Spotify, poprowadzę Cię krok po kroku.",
   "permissions": { "http": ["api.spotify.com", "accounts.spotify.com", "*.scdn.co", "*.spotifycdn.com"] },
-  "settings": [
-    { "id": "clientId", "type": "text", "label": "Client ID", "help": "Na developer.spotify.com/dashboard utwórz aplikację, zaznacz Web API i dodaj Redirect URI: http://127.0.0.1:8888/callback" }
-  ],
   "setup": [
-    { "id": "login", "label": "Zaloguj do Spotify", "help": "Otworzy się strona Spotify. Po zgodzie przeglądarka pokaże błąd połączenia z 127.0.0.1. Tak ma być: skopiuj wtedy cały adres z paska." },
-    { "id": "code", "label": "Dokończ logowanie", "fields": [{ "id": "url", "type": "text", "label": "Skopiowany adres (zaczyna się od http://127.0.0.1:8888)" }] }
+    { "id": "login", "label": "Zaloguj do Spotify", "button": "Zaloguj",
+      "help": "Spotify nie pozwala wejść samym kontem: każdy musi raz założyć u nich dostęp dla swojego panelu.\n1. Otwórz developer.spotify.com/dashboard, zaloguj się swoim kontem i wybierz Create app.\n2. Wpisz dowolną nazwę i opis, a w Redirect URIs dodaj http://127.0.0.1:8888/callback\n3. Zaznacz Web API i zapisz. Skopiuj Client ID i wklej go poniżej.",
+      "link": { "label": "Otwórz stronę Spotify", "url": "https://developer.spotify.com/dashboard" }, "copy": { "label": "Kopiuj Redirect URI", "text": "http://127.0.0.1:8888/callback" },
+      "fields": [{ "id": "clientId", "type": "text", "label": "Client ID (tylko za pierwszym razem)" }] },
+    { "id": "code", "label": "Dokończ logowanie", "button": "Połącz", "help": "Po zgodzie przeglądarka pokaże, że nie może otworzyć strony 127.0.0.1. Tak ma być. Dotknij paska adresu, skopiuj cały adres i wklej go tutaj.", "fields": [{ "id": "url", "type": "text", "label": "Skopiowany adres" }] }
   ]
 }

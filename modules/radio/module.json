@@ -1,18 +1,18 @@
 {
   "id": "radio",
   "name": "Radio internetowe",
-  "version": "1.0.0",
-  "api": 2,
+  "version": "1.0.1",
+  "api": 6,
   "icon": "radio",
   "description": "Stacje radiowe na Sonosie i Chromecaście.",
   "about": "Włącza stacje na głośnikach z modułów Sonos i Chromecast. Pokrętłem możesz zmieniać stacje, jak w zwykłym radiu. Stacje znajdziesz po nazwie w otwartej bazie Radio Browser albo wpiszesz ich adresy.",
   "needs": "Głośnika lub ekranu z modułu Sonos albo Chromecast.",
   "permissions": { "http": ["*.api.radio-browser.info"], "players": true },
   "settings": [
-    { "id": "own", "type": "list", "label": "Własne stacje", "help": "Jedna w wierszu: nazwa | adres strumienia MP3 lub AAC" }
+    { "id": "own", "type": "list", "label": "Własne stacje", "help": "Stacja spoza wyszukiwarki, strumień MP3 lub AAC.", "more": true, "columns": [{"label": "Nazwa", "hint": "Moje radio"}, {"label": "Adres strumienia", "hint": "https://…"}] }
   ],
   "setup": [
-    { "id": "find", "label": "Dodaj stację", "help": "Wpisz nazwę, na przykład: Radio 357", "fields": [{ "id": "name", "type": "text", "label": "Nazwa stacji" }] },
-    { "id": "remove", "label": "Usuń stację", "fields": [{ "id": "name", "type": "text", "label": "Nazwa stacji" }] }
+    { "id": "find", "label": "Dodaj stację", "help": "Wpisz nazwę, na przykład: Radio 357", "fields": [{"id": "name", "type": "text", "label": "Nazwa stacji"}], "button": "Dodaj" },
+    { "id": "remove", "label": "Usuń stację", "fields": [{"id": "name", "type": "text", "label": "Nazwa stacji"}], "button": "Usuń", "more": true }
   ]
 }

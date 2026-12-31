@@ -411,8 +411,8 @@ func TestSonosCovers(t *testing.T) {
 func TestSpotifyCovers(t *testing.T) {
 	r := newRig(t)
 	fake(t, obj{"calls": nil, "spotify": obj{"playing": true, "device": true, "track": "Pierwszy", "down": false, "context": obj{"uri": "spotify:album:a2"}}})
-	r.m.Host.Load = func(string) map[string]any { return obj{"auth": obj{"refresh": "R1"}} }
-	if err := r.m.Configure("spotify", obj{"clientId": "ID"}); err != nil {
+	r.m.Host.Load = func(string) map[string]any { return obj{"auth": obj{"refresh": "R1"}, "client": "ID"} }
+	if err := r.m.Configure("spotify", obj{}); err != nil {
 		t.Fatal(err)
 	}
 	r.until("okładka", func() bool { return r.ent("spotify:cover").Cover != "" })
@@ -506,12 +506,11 @@ func TestCastAndWeather(t *testing.T) {
 func TestSpotify(t *testing.T) {
 	r := newRig(t)
 	fake(t, obj{"spotify": obj{"playing": true, "device": true, "track": "Pierwszy", "liked": false, "volume": 40, "down": false}})
-	if err := r.m.Configure("spotify", obj{"clientId": "ID"}); err != nil {
-		t.Fatal(err)
-	}
+	r.setup("spotify", "login", obj{"clientId": ""}, "Wklej Client ID")
+	r.setup("spotify", "login", obj{"clientId": "http://127.0.0.1"}, "nie wygląda")
 	var open string
 	r.until("adres logowania", func() bool {
-		res, err := r.m.Setup("spotify", "login", obj{})
+		res, err := r.m.Setup("spotify", "login", obj{"clientId": " ID "})
 		if err == nil {
 			open = res.(map[string]any)["open"].(string)
 		}
@@ -845,11 +844,19 @@ func TestMidea(t *testing.T) {
 		t.Errorf("odczyt: %+v %+v", x, r.ent(b+".out"))
 	}
 	r.until("nowsza wersja czeka na klucz", func() bool {
-		return r.ent(a).Status == "Czeka na klucz" && r.status("midea") == "Pobierz klucz z konta NetHome Plus"
+		return r.ent(a).Status == "Czeka na klucz" && r.status("midea") == "Pobierz klucz z konta SmartHome"
 	})
+	const pass = "Haslo&1="
 	r.setup("midea", "pair", obj{"email": "jan@example.com", "password": "x"}, "account does not exist")
 	r.setup("midea", "pair", obj{"email": "jan+dom@example.com", "password": "x"}, "password error")
-	r.setup("midea", "pair", obj{"email": "jan+dom@example.com", "password": "Haslo&1="}, "Połączono: Klimatyzator C0B7")
+	// NetHome Plus wpuszcza, ale nie wydaje kluczy, a konto SmartHome nie ma tego klimatyzatora.
+	fake(t, obj{"mideacloud": obj{"nethome": false, "owner": false}})
+	r.setup("midea", "pair", obj{"email": "jan+dom@example.com", "password": pass}, "Dodaj go w aplikacji SmartHome i spróbuj ponownie (NetHome Plus 9999, SmartHome 3201)")
+	fake(t, obj{"mideacloud": obj{"owner": true}})
+	r.setup("midea", "pair", obj{"email": "smart@example.com", "password": pass}, "Połączono: Klimatyzator C0B7") // konto tylko w SmartHome
+	r.until("klucz ze SmartHome", func() bool { return r.ent(a).State == "off" })
+	fake(t, obj{"mideacloud": obj{"nethome": true}})
+	r.setup("midea", "pair", obj{"email": "jan+dom@example.com", "password": pass}, "Połączono: Klimatyzator C0B7")
 	r.until("nowsza wersja", func() bool { return r.ent(a).State == "off" })
 	for id, s := range map[string]string{a: "midea3", b: "midea2"} {
 		r.do(id, "mode:heat", "")
