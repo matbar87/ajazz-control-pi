@@ -207,8 +207,8 @@ func TestScreenSize(t *testing.T) {
 		x = x*1664525 + 1013904223
 		im.Pix[i] = byte(x >> 24)
 	}
-	b, err := screen2.Encode(im, im.Rect)
-	if err != nil || len(b) == 0 || len(b) > 0xFFFF {
+	b, _, err := screen2.Encode(im, im.Rect)
+	if err != nil || len(b) == 0 || len(b) > MaxImage {
 		t.Fatalf("%d B, %v", len(b), err)
 	}
 	c, err := jpeg.DecodeConfig(bytes.NewReader(b))

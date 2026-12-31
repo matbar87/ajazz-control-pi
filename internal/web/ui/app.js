@@ -919,7 +919,7 @@ function drawSystem() {
   const steps = (less, more) => Array.from({ length: 17 }, (_, i) => i - 8).map(n => [n, n ? `${Math.abs(n)} px ${n < 0 ? less : more}` : 'Bez przesunięcia']);
   const sizes = [[0, 'Dobierz automatycznie']].concat([60, 64, 68, 72, 76, 80, 84, 88, 96, 104, 112, 126].map(n => [n, `${n} × ${n} pikseli`]));
   const fresh = h('div.col', null,
-    field('Wielkość ikon', select([[0, 'Na cały klawisz'], [72, 'Trochę mniejsze'], [66, 'Mniejsze'], [58, 'Małe'], [50, 'Bardzo małe']], p.iconSize || 0, v => saveImage({ iconSize: +v }))),
+    field('Wielkość ikon', select([[0, 'Na cały klawisz'], [68, 'Trochę mniejsze'], [62, 'Mniejsze'], [56, 'Małe'], [50, 'Bardzo małe']], !p.iconSize ? 0 : p.iconSize > 65 ? 68 : p.iconSize > 59 ? 62 : p.iconSize > 53 ? 56 : 50, v => saveImage({ iconSize: +v }))),
     field('Przesuń obraz w poziomie', select(steps('w lewo', 'w prawo'), p.shiftX || 0, v => saveImage({ shiftX: +v }))),
     field('Przesuń obraz w pionie', select(steps('w górę', 'w dół'), p.shiftY || 0, v => saveImage({ shiftY: +v })), 'Gdyby ikony nie były dokładnie na środku klawiszy. Zmiana działa od razu.'));
   const old = field('Wielkość obrazków na klawiszach', select(sizes, p.imageSize || 0, v => saveImage({ imageSize: +v })), 'Panel rysuje obrazek od lewego dolnego rogu klawisza, dlatego większy będzie ucięty z prawej i od góry.');

@@ -1,11 +1,12 @@
-1.4.1
+1.4.2
+- Koniec z kolorowymi pasami po prawej stronie: obraz mieści się teraz w pamięci panelu.
+- Ikony i napisy są równo na środku klawiszy, a podpisy nie dochodzą do krawędzi.
 - Prostsze ustawianie modułów: logowanie jest na samej górze i prowadzi krok po kroku, a rzadko potrzebne ustawienia są zwinięte.
 - Podpowiedzi przy wpisywaniu: miejscowości, stacje pomiarowe, stacje radiowe, przystanki, linie, kierunki, strefy czasowe i inne.
 - Radio pokazuje listę Twoich stacji z przyciskiem Usuń przy każdej.
 - Listy (przystanki, komputery, polecenia, śmieci) mają osobne pola zamiast wpisywania „nazwa | adres”.
 - Klimatyzacja NetHome Plus: klucz pobierzesz też z konta SmartHome, bo NetHome Plus przestał je wydawać.
 - Błąd logowania zostaje na ekranie i mówi, co zrobić dalej.
-- Obraz wypełnia całe klawisze i jest na ich środku. Wielkość ikon i drobne przesunięcie ustawisz w System, Panel.
 - Ekran sterowania: przytrzymaj klawisz urządzenia, a pokrętła i klawisze zmienią jego głośność, temperaturę, jasność, tryb i inne.
 - „Wyłącz za”: urządzenie wyłączy się samo po wybranym czasie.
 - Ustawianie klawiszy na panelu od nowa: naciskasz klawisz, a potem to, co widzisz. Jest też przenoszenie i usuwanie.

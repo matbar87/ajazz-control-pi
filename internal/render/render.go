@@ -47,7 +47,7 @@ type Bar struct {
 	Fill float64 `json:"fill"` // zapełnienie tego klawisza, 0–1
 }
 
-// Panel rysuje obrazek 64 × 64 w okienku, które pokazuje około 76 × 77 pikseli, i go nie skaluje.
+// Panel rysuje obrazek klawisza w okienku, które pokazuje około 75 × 76 pikseli, i go nie skaluje.
 // Czarne tło zlewa się z tą ramką; ciemnoszare świeciłoby jako mniejszy kwadrat.
 var palette = map[string][2]string{
 	"on":      {"#FFB020", "#1A1300"},
@@ -108,13 +108,23 @@ func face(bold bool, size float64) font.Face {
 	return f
 }
 
+// fit zwraca największy rozmiar pisma, przy którym napis mieści się w maxW, ale nie mniejszy niż minSize.
+func fit(s string, bold bool, size, minSize, maxW float64) float64 {
+	for font.MeasureString(face(bold, size), s) > fixed.Int26_6(maxW*64) && size > minSize {
+		size = max(minSize, size-0.5)
+	}
+	return size
+}
+
+// middle rysuje napis, którego cyfry i wielkie litery mają środek na wysokości cy, także gdy trzeba go zmniejszyć.
+func middle(dst *image.RGBA, s string, size, minSize, cx, cy, maxW float64, c color.Color) {
+	size = fit(s, true, size, minSize, maxW)
+	text(dst, s, true, size, size, cx, cy+size*0.35, maxW, c) // wielkie litery mają 0,7 rozmiaru pisma
+}
+
 // text rysuje wyśrodkowany napis; zmniejsza go do minSize, a potem ucina wielokropkiem.
 func text(dst *image.RGBA, s string, bold bool, size, minSize, cx, baseline, maxW float64, c color.Color) {
-	f := face(bold, size)
-	for font.MeasureString(f, s) > fixed.Int26_6(maxW*64) && size > minSize {
-		size = max(minSize, size-0.5)
-		f = face(bold, size)
-	}
+	f := face(bold, fit(s, bold, size, minSize, maxW))
 	if font.MeasureString(f, s) > fixed.Int26_6(maxW*64) {
 		r := []rune(s)
 		for len(r) > 1 && font.MeasureString(f, strings.TrimSpace(string(r))+"…") > fixed.Int26_6(maxW*64) {
@@ -134,17 +144,17 @@ func paragraph(dst *image.RGBA, s string, size, minSize, cx, top, bottom, maxW f
 	for ; ; size -= 1 {
 		size = max(size, minSize)
 		f := face(true, size)
-		wide := func(s string) bool { return font.MeasureString(f, s) > fixed.Int26_6(maxW*64) }
+		tooWide := func(s string) bool { return font.MeasureString(f, s) > fixed.Int26_6(maxW*64) }
 		room, fits := max(int((bottom-top)/(size*1.12)), 1), true
 		lines = nil
 		for _, w := range strings.Fields(s) {
 			last := len(lines) - 1
 			switch {
-			case last >= 0 && !wide(lines[last]+" "+w):
+			case last >= 0 && !tooWide(lines[last]+" "+w):
 				lines[last] += " " + w
 			default:
 				lines = append(lines, w)
-				fits = fits && !wide(w)
+				fits = fits && !tooWide(w)
 			}
 		}
 		if fits && len(lines) <= room {
@@ -292,6 +302,9 @@ func round(im *image.RGBA, r float64) {
 	}
 }
 
+// wide to największa szerokość napisu. Pod kątem widać o parę pikseli mniej z jednej strony klawisza.
+const wide = 0.9
+
 func drawKey(l Look, n int) *image.RGBA {
 	im := image.NewRGBA(image.Rect(0, 0, n, n))
 	t := theme(l.Theme)
@@ -349,12 +362,12 @@ func drawKey(l Look, n int) *image.RGBA {
 		return im
 	}
 	if l.Text != "" {
-		bottom := s * 0.95
+		bottom := s * 0.93
 		if l.Label != "" {
-			bottom = s * 0.74
-			text(im, l.Label, false, s*0.2, s*0.17, s/2, s*0.92, s*0.94, fg)
+			bottom = s * 0.71
+			text(im, l.Label, false, s*0.2, s*0.17, s/2, s*0.88, s*wide, fg)
 		}
-		paragraph(im, l.Text, s*0.27, s*0.17, s/2, s*0.05, bottom, s*0.94, ink)
+		paragraph(im, l.Text, s*0.27, s*0.17, s/2, s*0.07, bottom, s*wide, ink)
 		return im
 	}
 	icon := l.Icon != "" && l.Big == ""
@@ -366,7 +379,7 @@ func drawKey(l Look, n int) *image.RGBA {
 		pic.draw(im, im.Bounds(), tint)
 		if l.Label != "" { // napis na półprzezroczystym pasku
 			draw.Draw(im, image.Rect(0, n-n*30/100, n, n), image.NewUniform(color.NRGBA{0, 0, 0, 165}), image.Point{}, draw.Over)
-			text(im, l.Label, false, s*0.235, s*0.19, s/2, s*0.925, s*0.94, color.White)
+			text(im, l.Label, false, s*0.235, s*0.19, s/2, s*0.91, s*wide, color.White)
 		}
 		return im
 	}
@@ -381,14 +394,14 @@ func drawKey(l Look, n int) *image.RGBA {
 	case l.Label == "" && icon:
 		glyph(s*0.18, s*0.18, s*0.64, 1.9)
 	case l.Label == "":
-		text(im, l.Big, true, s*0.62, s*0.24, s/2, s*0.71, s*0.92, ink)
+		middle(im, l.Big, s*0.62, s*0.24, s/2, s*0.5, s*wide, ink)
 	default:
 		if icon {
-			glyph(s*0.235, s*0.10, s*0.53, 2)
+			glyph(s*0.235, s*0.085, s*0.53, 2)
 		} else {
-			text(im, l.Big, true, s*0.46, s*0.22, s/2, s*0.53, s*0.92, ink)
+			middle(im, l.Big, s*0.46, s*0.22, s/2, s*0.35, s*wide, ink)
 		}
-		text(im, l.Label, false, s*0.235, s*0.19, s/2, s*0.88, s*0.94, fg)
+		text(im, l.Label, false, s*0.235, s*0.19, s/2, s*0.86, s*wide, fg)
 	}
 	return im
 }

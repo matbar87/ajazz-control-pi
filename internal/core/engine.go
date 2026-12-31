@@ -616,9 +616,10 @@ func (e *Engine) draw() {
 		}
 	}
 	images := map[int][]byte{}
+	var screen []byte
 	var err error
 	if s := dev.Rev.Screen; s != nil && pcfg.Fill != config.FillOld && f.Rotate == dev.Rev.Format.Rotate {
-		images, err = e.paint(s, pcfg, want, changed, had == nil)
+		screen, images, err = e.paint(s, pcfg, want, changed, had == nil)
 	} else {
 		for _, i := range changed {
 			jpg, bad := f.Encode(render.Key(want[i], f.Size))
@@ -633,6 +634,9 @@ func (e *Engine) draw() {
 	if wipe {
 		err = dev.Clear()
 	}
+	if screen != nil {
+		err = errors.Join(err, dev.Show(map[int][]byte{0: screen}))
+	}
 	if len(images) > 0 {
 		err = errors.Join(err, dev.Show(images))
 	}
@@ -646,8 +650,9 @@ func (e *Engine) draw() {
 }
 
 // paint rysuje zmienione klawisze na wspólnym ekranie i zwraca obrazki do wysłania: małe, gdy wystarczą, a gdy zmienia się
-// brzeg, którego nie obejmują, albo większość klawiszy, jeden na cały ekran.
-func (e *Engine) paint(s *panel.Screen, p config.Panel, want Looks, changed []int, fresh bool) (map[int][]byte, error) {
+// brzeg, którego nie obejmują, albo większość klawiszy, jeden na cały ekran. Gdy po zmieszczeniu się w buforze panelu
+// traci on ostrość, np. przy okładkach, zwraca też małe, które trzeba pokazać po nim.
+func (e *Engine) paint(s *panel.Screen, p config.Panel, want Looks, changed []int, fresh bool) ([]byte, map[int][]byte, error) {
 	all := image.Rectangle{Max: s.Size}
 	if e.canvas == nil || fresh {
 		e.canvas = image.NewRGBA(all)
@@ -664,7 +669,7 @@ func (e *Engine) paint(s *panel.Screen, p config.Panel, want Looks, changed []in
 		old = slices.Clone(e.canvas.Pix)
 	}
 	for _, i := range changed {
-		size, can := cmp.Or(p.IconSize, 76), all
+		size, can := cmp.Or(p.IconSize, 74), all
 		if tiles {
 			size, can = cmp.Or(p.IconSize, 66), s.Tile(i)
 		}
@@ -680,17 +685,25 @@ func (e *Engine) paint(s *panel.Screen, p config.Panel, want Looks, changed []in
 		}
 	}
 	images := map[int][]byte{}
-	if whole && !tiles {
-		b, err := s.Encode(e.canvas, all)
-		images[0] = b
-		return images, err
-	}
+	var screen []byte
 	var err error
+	if whole && !tiles {
+		var q int
+		if screen, q, err = s.Encode(e.canvas, all); err != nil || q >= panel.Sharp {
+			return screen, nil, err
+		}
+		changed = nil
+		for i := range want {
+			if want[i] != (render.Look{State: "empty"}) {
+				changed = append(changed, i)
+			}
+		}
+	}
 	for _, i := range changed {
-		b, bad := s.Encode(e.canvas, s.Tile(i))
+		b, _, bad := s.Encode(e.canvas, s.Tile(i))
 		images[i], err = b, errors.Join(err, bad)
 	}
-	return images, err
+	return screen, images, err
 }
 
 func sameLook(a, b render.Look) bool {

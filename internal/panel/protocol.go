@@ -191,7 +191,7 @@ func (p *Panel) Show(images map[int][]byte) error {
 		if key < 0 || key >= KeyCount {
 			return fmt.Errorf("nie ma klawisza LCD nr %d", key)
 		}
-		if len(jpg) == 0 || len(jpg) > 0xFFFF {
+		if len(jpg) == 0 || len(jpg) > MaxImage {
 			return fmt.Errorf("obrazek klawisza %d ma niedozwolony rozmiar %d B", key, len(jpg))
 		}
 		if err := p.commandLocked("BAT", 0, 0, byte(len(jpg)>>8), byte(len(jpg)), byte(key+1)); err != nil {

@@ -2,6 +2,7 @@ package panel
 
 import (
 	"bytes"
+	"fmt"
 	"image"
 	"image/jpeg"
 )
@@ -23,8 +24,9 @@ type Screen struct {
 
 var screen2 = &Screen{
 	Size: image.Pt(320, 240),
-	Windows: []image.Rectangle{image.Rect(13, 20, 89, 98), image.Rect(120, 20, 199, 98), image.Rect(228, 20, 307, 98),
-		image.Rect(13, 130, 89, 207), image.Rect(120, 130, 199, 207), image.Rect(228, 130, 307, 207)},
+	// Zmierzone na zdjęciach działającego panelu; zależnie od kąta patrzenia krawędzie przesuwają się o 1–2 piksele.
+	Windows: []image.Rectangle{image.Rect(13, 19, 88, 95), image.Rect(120, 19, 196, 95), image.Rect(229, 19, 305, 95),
+		image.Rect(13, 127, 88, 203), image.Rect(120, 127, 196, 203), image.Rect(229, 127, 305, 203)},
 	Origins: []image.Point{{20, 92}, {124, 92}, {228, 92}, {20, 195}, {124, 195}, {228, 195}},
 }
 
@@ -34,8 +36,37 @@ func (s *Screen) Tile(key int) image.Rectangle {
 	return image.Rect(o.X, o.Y-80, o.X+88, o.Y)
 }
 
+// MaxImage to pojemność bufora panelu. Dalsze bajty obrazka przepadają, a na ekranie zostają po nich barwne pasy.
+const MaxImage = 8192
+
+// Sharp to jakość JPEG, od której na napisach nie widać strat.
+const Sharp = 75
+
+// pack zapisuje obrazek jako JPEG najlepszej jakości, przy której mieści się w buforze panelu, i zwraca tę jakość.
+func pack(im image.Image) ([]byte, int, error) {
+	var b bytes.Buffer
+	for q := 90; ; {
+		b.Reset()
+		if err := jpeg.Encode(&b, im, &jpeg.Options{Quality: q}); err != nil {
+			return nil, q, err
+		}
+		if b.Len() <= MaxImage {
+			return b.Bytes(), q, nil
+		}
+		if q == 1 {
+			return nil, q, fmt.Errorf("obrazek ma %d bajtów, a panel przyjmuje najwyżej %d", b.Len(), MaxImage)
+		}
+		step := 5
+		if b.Len() > MaxImage*3/2 { // kodowanie trwa, więc daleko od celu krok jest większy
+			step = 15
+		}
+		q = max(q-step, 1)
+	}
+}
+
 // Encode wycina część ekranu i zapisuje ją w położeniu, w jakim oczekuje jej panel: obróconą o 90° w prawo.
-func (s *Screen) Encode(src *image.RGBA, r image.Rectangle) ([]byte, error) {
+// Zwraca też jakość, bo szczegółowy obraz całego ekranu mieści się tylko mocno skompresowany.
+func (s *Screen) Encode(src *image.RGBA, r image.Rectangle) ([]byte, int, error) {
 	dst := image.NewRGBA(image.Rect(0, 0, r.Dy(), r.Dx()))
 	for y := range r.Dy() {
 		for x := range r.Dx() {
@@ -43,13 +74,7 @@ func (s *Screen) Encode(src *image.RGBA, r image.Rectangle) ([]byte, error) {
 			copy(dst.Pix[dst.PixOffset(r.Dy()-1-y, x):], src.Pix[i:i+4])
 		}
 	}
-	var b bytes.Buffer
-	for q := 90; ; q -= 15 { // panel podaje długość w dwóch bajtach, a szczegółowa okładka może się nie zmieścić
-		b.Reset()
-		if err := jpeg.Encode(&b, dst, &jpeg.Options{Quality: q}); err != nil || b.Len() <= 0xFFFF || q < 20 {
-			return b.Bytes(), err
-		}
-	}
+	return pack(dst)
 }
 
 // Encode obraca kwadratowy obrazek o boku Size i zapisuje go jako JPEG.
@@ -73,7 +98,6 @@ func (f ImageFormat) Encode(src *image.RGBA) ([]byte, error) {
 			}
 		}
 	}
-	var b bytes.Buffer
-	err := jpeg.Encode(&b, dst, &jpeg.Options{Quality: 90})
-	return b.Bytes(), err
+	b, _, err := pack(dst)
+	return b, err
 }

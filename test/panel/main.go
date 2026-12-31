@@ -96,6 +96,9 @@ func main() {
 				fail("obcy pakiet %x", d[:12])
 			case string(d[5:8]) == "BAT":
 				key, left = int(d[12])-1, int(d[10])<<8|int(d[11])
+				if left > 8192 { // prawdziwy panel gubi resztę i pokazuje barwne pasy
+					fail("obrazek ma %d B", left)
+				}
 				pend[key] = nil
 			case string(d[5:8]) == "LIG":
 				s.Brightness = int(d[10])
@@ -182,8 +185,8 @@ func paint(screen *image.RGBA, key int, jpg []byte) error {
 // windows to widok przez sześć okienek obudowy.
 func windows(screen *image.RGBA) (out [6][]byte) {
 	for k := range out {
-		x, y := []int{142, 33}[k/3], []int{13, 120, 228}[k%3]
-		im := image.NewRGBA(image.Rect(0, 0, 77, 77))
+		x, y := []int{145, 37}[k/3], []int{13, 120, 229}[k%3]
+		im := image.NewRGBA(image.Rect(0, 0, 76, 76))
 		draw.Draw(im, im.Rect, screen, image.Pt(x, y), draw.Src)
 		var b bytes.Buffer
 		_ = jpeg.Encode(&b, im, &jpeg.Options{Quality: 95})

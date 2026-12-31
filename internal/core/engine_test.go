@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"image/color"
+	"image/draw"
 	"image/jpeg"
 	"image/png"
 	"io"
@@ -1041,6 +1043,9 @@ func lcd(t *testing.T, raw []byte, sizes map[image.Point]int) *image.RGBA {
 			pend = nil
 		case string(d[:8]) == "CRT\x00\x00BAT":
 			n, key := int(d[10])<<8|int(d[11]), int(d[12])-1
+			if n > 8192 {
+				t.Errorf("obrazek ma %d B, a bufor panelu 8192", n)
+			}
 			var b []byte
 			for len(b) < n {
 				b = append(b, raw[1:1025]...)
@@ -1127,7 +1132,8 @@ func TestScreen(t *testing.T) {
 			continue
 		}
 		in := white(o, w)
-		if l, r := in.Min.X-w.Min.X, w.Max.X-in.Max.X; l < 2 || r < 2 || max(l-r, r-l) > 2 {
+		l, r, up, down := in.Min.X-w.Min.X, w.Max.X-in.Max.X, in.Min.Y-w.Min.Y, w.Max.Y-in.Max.Y
+		if l < 3 || r < 3 || max(l-r, r-l) > 2 || down < 5 || up < 5 {
 			t.Errorf("klawisz %d: %v w okienku %v", i+1, in, w)
 		}
 	}
@@ -1147,4 +1153,51 @@ func TestScreen(t *testing.T) {
 	}
 	set(func(c *config.Config) { c.Panel.Fill, c.Panel.ImageSize = config.FillOld, 64 })
 	view(map[image.Point]int{full: 2, tile: 7, image.Pt(64, 64): 6})
+}
+
+// Szczegółowe obrazki na wszystkich klawiszach nie mieszczą się w buforze panelu w dobrej jakości, więc po całym ekranie
+// idą jeszcze klawisze osobno.
+func TestScreenPhotos(t *testing.T) {
+	e, _, _ := setup(t, true)
+	rev, _ := panel.RevisionFor(0x0300, 0x3002)
+	pic := image.NewRGBA(image.Rect(0, 0, 192, 192))
+	x := uint32(1)
+	for v := range 192 {
+		for u := range 192 {
+			x = x*1664525 + 1013904223
+			pic.SetRGBA(u, v, color.RGBA{uint8(u + int(x>>27)), uint8(v + int(x>>26&31)), uint8(u*v/150 + 40), 255})
+		}
+	}
+	for i := range 40 {
+		draw.Draw(pic, image.Rect(i*9%180, i*31%180, i*9%180+12, i*31%180+7), image.White, image.Point{}, draw.Src)
+	}
+	var b bytes.Buffer
+	_ = png.Encode(&b, pic)
+	render.Custom.Load(t.TempDir())
+	name, err := render.Custom.Add(b.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var l Looks
+	for i := range l {
+		l[i] = render.Look{State: "on", Icon: name, Full: true, Label: "Składanka"}
+	}
+	l[5] = render.Look{State: "empty"}
+	e.Takeover(&l)
+	u := &usb{stop: make(chan struct{})}
+	defer u.Close()
+	go e.Attach(panel.New(u, rev))
+	time.Sleep(600 * time.Millisecond)
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	got := map[image.Point]int{}
+	o := lcd(t, u.out.Bytes(), got)
+	if want := (map[image.Point]int{{X: 320, Y: 240}: 1, {X: 88, Y: 80}: 5}); !maps.Equal(got, want) {
+		t.Errorf("wysłane obrazki: %v, powinno być %v", got, want)
+	}
+	if d := os.Getenv("ZRZUT"); d != "" {
+		f, _ := os.Create(d + "-okladki.png")
+		_ = png.Encode(f, o)
+		f.Close()
+	}
 }
