@@ -204,7 +204,7 @@ func Key(l Look, n int) *image.RGBA {
 func marks(im *image.RGBA, l Look, w image.Rectangle, out int) {
 	all := w.Inset(-out)
 	if l.Frame {
-		d := max(3, w.Dx()/16)
+		d := max(3, w.Dx()/15)
 		c, _ := Color("#FFB020")
 		if im.RGBAAt(w.Min.X+d, w.Min.Y+w.Dy()/2) == c { // na takim samym tle nie byłoby jej widać
 			c, _ = Color("#FFFFFF")
@@ -249,7 +249,7 @@ func Paint(dst *image.RGBA, win, can image.Rectangle, l Look, size int) {
 		size = min(max(win.Dx(), win.Dy()), see.Dx()+bleed, see.Dy()+bleed)
 	}
 	if l.Frame && !whole { // napis nie może dotykać ramki
-		size = min(size, win.Dx()-2*max(3, win.Dx()/16))
+		size = min(size, win.Dx()-2*max(3, win.Dx()/15))
 	}
 	// Napis kończy się trochę nad dolną krawędzią rysunku, a po bokach zostaje margines.
 	room := see.Inset(-size / 20)

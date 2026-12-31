@@ -1201,3 +1201,42 @@ func TestScreenPhotos(t *testing.T) {
 		f.Close()
 	}
 }
+
+// W trybie ustawiania ramki mają wszystkie klawisze naraz. Obraz jest wtedy duży, a ramka ma być równa z każdej strony.
+func TestScreenFrames(t *testing.T) {
+	e, _, _ := setup(t, true)
+	rev, _ := panel.RevisionFor(0x0300, 0x3002)
+	var l Looks
+	for i, n := range []string{"speaker", "coffee", "", "timer", "", "clock"} {
+		l[i] = render.Look{State: "info", Icon: n, Label: "Telewizor", Frame: true}
+		if n == "" {
+			l[i] = render.Look{State: "empty", Big: "+", Frame: true}
+		}
+	}
+	e.Takeover(&l)
+	u := &usb{stop: make(chan struct{})}
+	defer u.Close()
+	go e.Attach(panel.New(u, rev))
+	time.Sleep(500 * time.Millisecond)
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	o := lcd(t, u.out.Bytes(), map[image.Point]int{})
+	if d := os.Getenv("ZRZUT"); d != "" {
+		f, _ := os.Create(d + "-ramki.png")
+		_ = png.Encode(f, o)
+		f.Close()
+	}
+	for i, w := range rev.Screen.Windows {
+		x, y := (w.Min.X+w.Max.X)/2, w.Min.Y+12 // z dala od rysunku
+		var got [4]int
+		for k, d := range []image.Point{{1, 0}, {-1, 0}, {0, 1}, {0, -1}} {
+			p := []image.Point{{w.Min.X, y}, {w.Max.X - 1, y}, {x, w.Min.Y}, {x, w.Max.Y - 1}}[k]
+			for ; o.RGBAAt(p.X, p.Y).R > 128 && got[k] < 20; p = p.Add(d) {
+				got[k]++
+			}
+		}
+		if slices.Min(got[:]) < 4 || slices.Max(got[:]) > 6 {
+			t.Errorf("klawisz %d: ramka ma z lewej, prawej, góry i dołu %v pikseli", i+1, got)
+		}
+	}
+}
