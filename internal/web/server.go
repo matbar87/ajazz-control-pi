@@ -44,6 +44,7 @@ type Server struct {
 	Net       *netcfg.Manager // nil poza Raspberry Pi
 	Client    *update.Client
 	Boot      *update.Boot
+	started   time.Time
 	Backup    *Backup
 	Log       func() string
 	Takeover  func(who string, l *core.Looks)
@@ -113,6 +114,9 @@ func body(r *http.Request, v any) error {
 	return nil
 }
 
+// Restart w czasie próby cofnąłby aktualizację.
+var errTrial = errors.New("nowa wersja jest jeszcze sprawdzana, spróbuj za minutę")
+
 // inSetup mówi, czy panel działa jako własna sieć Wi-Fi.
 func (s *Server) inSetup() bool { return s.Net != nil && s.Net.Status().Mode == "setup" }
 
@@ -132,6 +136,7 @@ func fromAP(r *http.Request) bool {
 }
 
 func (s *Server) Handler() http.Handler {
+	s.started = time.Now()
 	pub, priv := http.NewServeMux(), http.NewServeMux()
 
 	pub.Handle("GET /tv/{key}/{id}", s.Boards)
@@ -488,6 +493,9 @@ func (s *Server) private(m *http.ServeMux) {
 		return nil, nil
 	})
 	post("/api/restart", func(*http.Request) (any, error) {
+		if s.Boot.Trial() {
+			return nil, errTrial
+		}
 		time.AfterFunc(time.Second, s.Restart)
 		return nil, nil
 	})
@@ -506,6 +514,9 @@ func (s *Server) private(m *http.ServeMux) {
 		_, _ = w.Write(b)
 	})
 	post("/api/restore", func(r *http.Request) (any, error) {
+		if s.Boot.Trial() {
+			return nil, errTrial
+		}
 		b, err := io.ReadAll(io.LimitReader(r.Body, 32<<20))
 		if err != nil {
 			return nil, err

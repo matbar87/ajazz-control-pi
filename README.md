@@ -110,7 +110,8 @@ Raz, przed pierwszym wydaniem:
 
 Potem:
 
-- **Nowa wersja systemu:** *Actions → Wydanie → Run workflow*, podaj numer i opis zmian.
+- **Nowa wersja systemu:** zmień numer i opis w pliku [`WERSJA`](WERSJA) na gałęzi `main`. Wydanie zbuduje się i opublikuje samo,
+  a poprzednie zniknie, więc na GitHubie leży zawsze tylko najnowsze.
 - **Moduły w sklepie:** publikują się same po zmianie w katalogu `modules/` na gałęzi `main`. Zmieniony moduł musi mieć wyższy numer wersji.
 
 Budowanie u siebie (Linux): `os/build.sh 1.0.0`, wynik w `dist/`.

@@ -2,7 +2,7 @@
 const NAME = bytes.b64(bytes.from('Panel Ajazz')), RC = 'urn:schemas-upnp-org:service:RenderingControl:1';
 const APPS = [['Netflix', '3201907018807'], ['Netflix', '11101200001'], ['YouTube', '111299001912'], ['Prime Video', '3201910019365'], ['Disney+', '3201901017640'], ['Spotify', '3201606009684'], ['Max', '3202301029760']];
 const keys = String(settings.keys || '').split('\n').map(l => l.split('|').map(x => x.trim())).filter(l => l[0] && /^KEY_\w+$/.test(l[1] || ''));
-const tvs = (store.get('tvs') || []).map(t => Object.assign({ wake: 0, state: '' }, t)), seen = {}; // {id, ip, name, mac, token, secure}
+const tvs = (store.get('tvs') || []).map(t => Object.assign({ wake: 0, state: '', fails: 0 }, t)), seen = {}; // {id, ip, name, mac, token, secure}
 const save = () => store.set('tvs', tvs.map(t => ({ id: t.id, ip: t.ip, name: t.name, mac: t.mac, token: t.token, secure: t.secure })));
 const on = t => t.state === 'on';
 

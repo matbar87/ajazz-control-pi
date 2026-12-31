@@ -178,10 +178,10 @@ module.exports = {
   },
   async action(id, what) {
     const [d, p] = find(id);
-    if (p.kind === 'cover' && what === 'toggle') what = p.moving ? 'stop' : p.pos === undefined ? (p.last === 'open' ? 'close' : 'open') : p.pos > 0 ? 'close' : 'open';
+    if (p.kind === 'cover' && what === 'toggle') what = p.moving ? 'stop' : p.pos === undefined ? ((d.last || {})[p.ch] === 'open' ? 'close' : 'open') : p.pos > 0 ? 'close' : 'open';
     else if (what === 'toggle') what = p.on ? 'off' : 'on';
     await SEND[d.type](d, p, what);
-    p.last = what;
+    if (p.kind === 'cover') d.last = Object.assign({}, d.last, { [p.ch]: what }); // części powstają od nowa przy każdym odczycie
     if (p.kind !== 'cover') { p.on = what === 'on'; d.hold = Date.now() + 800; }
     publish(); setTimeout(() => read(d).then(publish, () => {}), 1000);
   },

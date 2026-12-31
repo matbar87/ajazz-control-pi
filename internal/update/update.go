@@ -353,6 +353,17 @@ func (b *Boot) Try() error {
 
 var fileRE = regexp.MustCompile(`^(kernel7?\.img|initramfs|cmdline\.txt|version\.txt|bcm27[0-9a-z-]+\.dtb)$`)
 
+const unfinished = "nowa"
+
+// Clean usuwa kopię, której pobieranie przerwał zanik zasilania.
+func (b *Boot) Clean() error {
+	dir := filepath.Join(b.Dir, unfinished)
+	if _, err := os.Stat(dir); err != nil {
+		return nil
+	}
+	return b.writable(func() error { return os.RemoveAll(dir) })
+}
+
 // Install pobiera wydanie do nieużywanej kopii i sprawdza je. Nie uruchamia go jeszcze.
 func (b *Boot) Install(ctx context.Context, c *Client, r *Release, progress func(done, total int64)) error {
 	run := b.Running()
@@ -365,15 +376,14 @@ func (b *Boot) Install(ctx context.Context, c *Client, r *Release, progress func
 	slot := other(run)
 	dir := filepath.Join(b.Dir, slot)
 	return b.writable(func() (err error) {
-		if err := os.RemoveAll(dir); err != nil {
-			return err
-		}
-		if err := os.MkdirAll(dir, 0o755); err != nil {
+		// Kopia dostaje właściwą nazwę dopiero po sprawdzeniu, więc niepełna nie udaje poprzedniej wersji.
+		tmp := filepath.Join(b.Dir, unfinished)
+		if err := errors.Join(os.RemoveAll(tmp), os.RemoveAll(dir), os.MkdirAll(tmp, 0o755)); err != nil {
 			return err
 		}
 		defer func() {
-			if err != nil { // niepełna kopia nie może udawać poprzedniej wersji
-				err = errors.Join(err, os.RemoveAll(dir))
+			if err != nil {
+				err = errors.Join(err, os.RemoveAll(tmp))
 			}
 		}()
 		body, _, err := c.open(ctx, r.base+r.file.File)
@@ -393,7 +403,7 @@ func (b *Boot) Install(ctx context.Context, c *Client, r *Release, progress func
 			}
 			return len(p), nil
 		}))
-		sums, err := unpack(src, dir, slot)
+		sums, err := unpack(src, tmp, slot)
 		if err != nil {
 			return fmt.Errorf("pobieranie: %w", err)
 		}
@@ -404,7 +414,10 @@ func (b *Boot) Install(ctx context.Context, c *Client, r *Release, progress func
 			return errors.New("pobrany plik jest uszkodzony, spróbuj ponownie")
 		}
 		progress(done, done)
-		return verify(dir, sums)
+		if err := verify(tmp, sums); err != nil {
+			return err
+		}
+		return os.Rename(tmp, dir)
 	})
 }
 

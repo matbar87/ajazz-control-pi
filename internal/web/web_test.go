@@ -13,6 +13,7 @@ import (
 	"errors"
 	"github.com/matbar87/ajazz-control-pi/internal/render"
 	"image"
+	"image/color"
 	"image/png"
 	"io"
 	"net"
@@ -176,6 +177,16 @@ func TestAccess(t *testing.T) {
 	r.call(c, "POST", "/api/password", map[string]string{"code": "12345678", "password": "krótkie"}, 400)
 	r.call(c, "POST", "/api/password", map[string]string{"code": "", "password": "długiehasło"}, 400)
 	r.call(c, "POST", "/api/login", map[string]string{"password": ""}, 400)
+	r.s.CardPass, r.s.started = "87654321", time.Now() // zaraz po starcie panel mógł się jeszcze nie zgłosić
+	open := map[string]string{"code": "12345678", "password": "krótkie"}
+	if v := r.call(c, "POST", "/api/password", open, 400); strings.Contains(v["error"].(string), "8 znaków") {
+		t.Error("jawne hasło działa tuż po starcie")
+	}
+	r.s.started = time.Now().Add(-time.Minute)
+	if v := r.call(c, "POST", "/api/password", open, 400); !strings.Contains(v["error"].(string), "8 znaków") {
+		t.Error("jawne hasło nie działa bez panelu", v)
+	}
+	r.s.CardPass = ""
 	r.call(c, "POST", "/api/code", nil, 200)
 	code := r.shown()
 	if len(code) != 6 {
@@ -360,6 +371,15 @@ func TestIconsNamesThemes(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.call(c, "DELETE", "/api/icons/"+url.PathEscape(name), nil, 200)
+	for i := range 100 { // pełny zestaw innych ikon nie może przeszkodzić kopii i znika po jej wczytaniu
+		im := image.NewRGBA(image.Rect(0, 0, 8, 8))
+		im.Set(i%8, i/8%8, color.RGBA{uint8(i), 200, 0, 255})
+		var one bytes.Buffer
+		_ = png.Encode(&one, im)
+		if _, err := render.Custom.Add(one.Bytes()); err != nil {
+			t.Fatal(i, err)
+		}
+	}
 	if stopped, err := bk.Import(raw); err != nil || !stopped {
 		t.Fatal(stopped, err)
 	}
@@ -377,7 +397,7 @@ func TestIconsNamesThemes(t *testing.T) {
 		t.Errorf("zostały pliki tymczasowe: %v", left)
 	}
 	os.Remove(dir)
-	if l := render.Custom.List(); !slices.Contains(l, name) || r.s.Cfg.Get().Names["core:clock"] != "Która godzina" {
+	if l := render.Custom.List(); !slices.Equal(l, []string{name}) || r.s.Cfg.Get().Names["core:clock"] != "Która godzina" {
 		t.Errorf("kopia nie przywróciła ikony %q lub nazwy: %v %v", name, l, r.s.Cfg.Get().Names)
 	}
 	r.call(c, "PUT", "/api/name", map[string]any{"entity": "core:clock", "name": ""}, 200)
@@ -478,7 +498,8 @@ func TestSystemUpdate(t *testing.T) {
 	}
 	clean := func(what string) {
 		t.Helper()
-		if _, err := os.Stat(filepath.Join(boot.Dir, "b")); !errors.Is(err, os.ErrNotExist) || boot.Default() != "a" {
+		left, _ := filepath.Glob(filepath.Join(boot.Dir, "nowa"))
+		if _, err := os.Stat(filepath.Join(boot.Dir, "b")); !errors.Is(err, os.ErrNotExist) || boot.Default() != "a" || len(left) > 0 {
 			t.Errorf("%s: zostały resztki", what)
 		}
 		if err := boot.Try(); err == nil {
@@ -512,6 +533,16 @@ func TestSystemUpdate(t *testing.T) {
 		t.Error("przyjęto paczkę bez jądra")
 	}
 	clean("bez jądra")
+	// Zanik zasilania zostawia niepełną kopię; następny start ją usuwa.
+	_ = os.MkdirAll(filepath.Join(boot.Dir, "nowa"), 0o755)
+	_ = os.WriteFile(filepath.Join(boot.Dir, "nowa", "version.txt"), []byte("1.1.0"), 0o644)
+	if boot.CanTry() == nil {
+		t.Error("niepełna kopia udaje poprzednią wersję")
+	}
+	if err := boot.Clean(); err != nil {
+		t.Error(err)
+	}
+	clean("zanik zasilania")
 	r.release("0.9.0", good("0.9.0"), nil)
 	r.call(c, "POST", "/api/update/check", nil, 200)
 	r.call(c, "POST", "/api/update/install", nil, 400) // starsza wersja
@@ -537,6 +568,11 @@ func TestSystemUpdate(t *testing.T) {
 	_ = os.WriteFile(boot.Cmdline, []byte(read("b/cmdline.txt")), 0o644) // udawany start kopii b
 	if !boot.Trial() || install() == nil || boot.Try() == nil {
 		t.Fatal("wersja próbna pozwala na kolejną aktualizację")
+	}
+	for _, p := range []string{"/api/restart", "/api/restore"} { // restart cofnąłby niezatwierdzoną wersję
+		if v := r.call(c, "POST", p, nil, 400); !strings.Contains(v["error"].(string), "sprawdzana") {
+			t.Error(p, v)
+		}
 	}
 	if err := boot.Commit(); err != nil || boot.Trial() || boot.Default() != "b" || read("config.txt") != "[all]\nos_prefix=b/\narm_64bit=0\n" {
 		t.Fatalf("%v %q", err, read("config.txt"))

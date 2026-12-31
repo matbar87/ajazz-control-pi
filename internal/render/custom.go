@@ -152,6 +152,7 @@ func (p *pictures) Restore(name string, b []byte) error {
 }
 
 func (p *pictures) save(id string, b []byte) (string, error) {
+	fresh := id == "" // kopia zastępuje ikony, więc ich liczbę sprawdza Import
 	x, err := decode(b)
 	if err != nil {
 		return "", err
@@ -169,7 +170,7 @@ func (p *pictures) save(id string, b []byte) (string, error) {
 	if _, ok := p.m[id]; ok {
 		return "u:" + id, nil
 	}
-	if len(p.m) >= customMax {
+	if fresh && len(p.m) >= customMax {
 		return "", errors.New("możesz mieć najwyżej 100 własnych ikon")
 	}
 	if err := os.MkdirAll(p.dir, 0o700); err != nil {
@@ -182,6 +183,9 @@ func (p *pictures) save(id string, b []byte) (string, error) {
 	p.m[id] = x
 	return "u:" + id, nil
 }
+
+// Fits mówi, czy tyle ikon wolno mieć.
+func (p *pictures) Fits(n int) bool { return n <= customMax }
 
 // Remove usuwa ikonę.
 func (p *pictures) Remove(name string) error {

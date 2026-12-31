@@ -1,14 +1,10 @@
 # Buduje system, sprawdza go w emulatorze i publikuje. Panel sam zaproponuje aktualizację po wejściu w konfigurację.
 name: Wydanie
 on:
+  push:
+    branches: [main]
+    paths: [WERSJA] # pierwszy wiersz to numer, dalej opis zmian
   workflow_dispatch:
-    inputs:
-      wersja:
-        description: 'Numer wersji, np. 1.0.1'
-        required: true
-      opis:
-        description: 'Co się zmieniło (zobaczysz to w konfiguratorze)'
-        required: true
 concurrency: wydanie
 permissions:
   contents: write
@@ -21,12 +17,15 @@ jobs:
     needs: testy
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    env:
-      WERSJA: ${{ inputs.wersja }}
     steps:
-      - name: Numer wersji
-        run: '[[ $WERSJA =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Podaj wersję w postaci 1.2.3"; exit 1; }'
       - uses: actions/checkout@v7
+      - name: Numer wersji i klucz
+        env: { AJAZZ_KLUCZ: '${{ secrets.AJAZZ_KLUCZ }}' }
+        run: |
+          WERSJA=$(head -1 WERSJA)
+          [[ $WERSJA =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Pierwszy wiersz pliku WERSJA to numer w postaci 1.2.3"; exit 1; }
+          [ -n "$AJAZZ_KLUCZ" ] || { echo "::error::Dodaj sekret AJAZZ_KLUCZ: Settings, Secrets and variables, Actions"; exit 1; }
+          echo "WERSJA=$WERSJA" >> "$GITHUB_ENV"
       - uses: actions/setup-go@v7
         with: { go-version-file: go.mod }
       - run: sudo apt-get update -q && sudo apt-get install -yq mtools dosfstools cpio bison flex pkg-config qemu-system-arm
@@ -47,5 +46,10 @@ jobs:
       - name: Publikacja
         env:
           GH_TOKEN: ${{ github.token }}
-          OPIS: ${{ inputs.opis }}
-        run: gh release create "v$WERSJA" --target "$GITHUB_SHA" --title "Wersja $WERSJA" --notes "$OPIS" "dist/system-$WERSJA.tar" dist/system.json dist/system.json.sig "dist/ajazz-control-pi-$WERSJA.img.zip"
+        run: |
+          tail -n +2 WERSJA > opis.txt
+          gh release create "v$WERSJA" --target "$GITHUB_SHA" --latest --title "Wersja $WERSJA" --notes-file opis.txt "dist/system-$WERSJA.tar" dist/system.json dist/system.json.sig "dist/ajazz-control-pi-$WERSJA.img.zip"
+          # Zostaje tylko najnowsze wydanie i sklep.
+          for t in $(gh release list --limit 100 --json tagName --jq '.[].tagName'); do
+            [[ $t = v* && $t != "v$WERSJA" ]] && gh release delete "$t" --yes --cleanup-tag || true
+          done

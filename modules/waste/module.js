@@ -11,23 +11,24 @@ const cal = { items: [], error: '' };
 
 // Wiersz terminów → funkcja, która podaje pierwszy termin nie wcześniejszy niż dany dzień.
 function rule(text) {
-  const t = now(), one = s => {
+  // Termin → funkcja, która dla danego dnia podaje najbliższą taką datę. Rok zgadujemy przy każdym pytaniu,
+  // bo tuż po włączeniu panelu zegar pokazuje jeszcze dawną datę.
+  const one = s => {
     const iso = /^(\d{4})-(\d\d)-(\d\d)$/.exec(s), m = /^(\d{1,2})\.(\d{1,2})\.?(\d{4})?$/.exec(s);
-    if (iso) return day(+iso[1], +iso[2], +iso[3]);
-    if (!m) return NaN;
-    if (m[3]) return day(+m[3], +m[2], +m[1]);
-    const d = day(t.year, +m[2], +m[1]);
-    return d < t.today - 60 ? day(t.year + 1, +m[2], +m[1]) : d; // bez roku: najbliższy taki dzień
+    const at = iso ? day(+iso[1], +iso[2], +iso[3]) : m && m[3] ? day(+m[3], +m[2], +m[1]) : NaN;
+    if (at >= 0) return { at, next: d => at >= d ? at : undefined };
+    if (iso || !m || m[3] || !(day(2028, +m[2], +m[1]) >= 0)) return null;
+    return { next: d => { const y = new Date(d * DAY).getUTCFullYear(); return [0, 1, 2, 3, 4].map(i => day(y + i, +m[2], +m[1])).find(x => x >= d); } };
   };
   const every = /^co\s+(?:(\d+)\s+)?(dni|dzień|tydzień|tygodnie|tygodni)\s+od\s+([\d.-]+)$/i.exec(text);
   if (every) {
-    const n = +(every[1] || 1) * (/^ty/i.test(every[2]) ? 7 : 1), from = one(every[3]);
+    const n = +(every[1] || 1) * (/^ty/i.test(every[2]) ? 7 : 1), from = (one(every[3]) || {}).at; // bez roku nie wiadomo, który to tydzień
     return n > 0 && from >= 0 ? d => d <= from ? from : from + Math.ceil((d - from) / n) * n : null;
   }
   const days = text.split(/[,;\s]+/).filter(Boolean), names = days.map(x => WEEK.findIndex(w => plain(w) === plain(x).replace(/^(sobote|srode|niedziele)$/, k => ({ sobote: 'sobota', srode: 'sroda', niedziele: 'niedziela' })[k])));
   if (days.length && names.every(x => x >= 0)) return d => { while (!names.includes(wday(d))) d++; return d; };
-  const list = days.map(one).sort((a, b) => a - b);
-  return list.length && list.every(x => x >= 0) ? d => list.find(x => x >= d) : null;
+  const list = days.map(one);
+  return list.length && list.every(Boolean) ? d => list.map(x => x.next(d)).filter(x => x >= 0).sort((a, b) => a - b)[0] : null;
 }
 const plan = [], bad = [];
 for (const l of String(settings.plan || '').split('\n').map(x => x.trim()).filter(Boolean)) {

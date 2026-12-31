@@ -89,6 +89,9 @@ func run(data, bootDir string, port int, pi bool, logs *ring) error {
 		return err
 	}
 	boot := update.NewBoot(bootDir)
+	if err := boot.Clean(); err != nil {
+		log.Printf("sprzątanie po przerwanej aktualizacji: %v", err)
+	}
 	boards := modules.NewBoards(port)
 	mgr := &modules.Manager{Cfg: cfg, Engine: engine, Dir: filepath.Join(data, "moduly"),
 		Host: &modules.Host{Client: client, MDNS: mdns.New(ctx, hostname, port), Boards: boards}}
@@ -137,7 +140,7 @@ func run(data, bootDir string, port int, pi bool, logs *ring) error {
 		n.Blind, srv.Diagnosis = c.blind, c.diagnosis
 		go c.run(ctx)
 		go n.Run(ctx)
-		// Moduły internetowe potrzebują dobrej daty; po jej ustawieniu od razu próbują jeszcze raz.
+		// Klawisze z godziną i datą od razu pokazują dobry czas.
 		go netcfg.SyncTime(ctx, func() { log.Print("zegar ustawiony"); engine.Reload() })
 		go watchdog(ctx, engine)
 		go h.confirm(ctx)

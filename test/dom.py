@@ -38,7 +38,7 @@ def wol():
 # ---- Shelly i Tasmota ----
 def shelly(zc):
     one = STATE["shelly1"] = {"on": False, "bri": 40, "light": True}
-    two = STATE["shelly2"] = {"on": True, "pos": 30, "state": "stopped", "light": False, "bri": 70}
+    two = STATE["shelly2"] = {"on": True, "pos": 30, "state": "stopped", "light": False, "bri": 70, "cal": True}
     tas = STATE["tasmota"] = {"on": True, "dim": 55}
     PASS = "tajne-haslo"
 
@@ -67,7 +67,7 @@ def shelly(zc):
                 self.send_response(401); self.send_header("WWW-Authenticate", f'Digest qop="auth", realm="shellyplus-1", nonce="{nonce}", algorithm=SHA-256'); self.send_header("Content-Length", "0"); self.end_headers(); return
             m = u.path.removeprefix("/rpc/")
             if m == "Shelly.GetConfig": return self.reply({"sys": {"device": {"name": "Salon"}}, "switch:0": {"id": 0, "name": "Gniazdko"}, "cover:0": {"id": 0, "name": "Roleta"}, "light:0": {"id": 0, "name": None}})
-            if m == "Shelly.GetStatus": return self.reply({"sys": {}, "wifi": {}, "switch:0": {"id": 0, "output": two["on"], "apower": 101.6}, "cover:0": {"id": 0, "state": two["state"], "current_pos": two["pos"], "pos_control": True}, "light:0": {"id": 0, "output": two["light"], "brightness": two["bri"]}, "temperature:100": {"id": 100, "tC": 21.37}, "humidity:100": {"id": 100, "rh": 45.4}})
+            if m == "Shelly.GetStatus": return self.reply({"sys": {}, "wifi": {}, "switch:0": {"id": 0, "output": two["on"], "apower": 101.6}, "cover:0": {"id": 0, "state": two["state"], "current_pos": two["pos"] if two["cal"] else None, "pos_control": two["cal"]}, "light:0": {"id": 0, "output": two["light"], "brightness": two["bri"]}, "temperature:100": {"id": 100, "tC": 21.37}, "humidity:100": {"id": 100, "rh": 45.4}})
             note("shelly2", m, json.dumps(q)); assert q["id"] == "0"
             if m == "Switch.Set": two["on"] = q["on"] == "true"
             elif m == "Light.Set": two["light"] = q["on"] == "true"; two["bri"] = int(q.get("brightness", two["bri"]))
@@ -241,7 +241,7 @@ def tuya_qr():
         if u.path == "/v1.0/m/life/users/homes": return out([{"ownerId": 11, "name": "Dom"}, {"ownerId": 12, "name": "Działka"}])
         if u.path == "/v1.0/m/token/terminal/expire": q["expired"] = arg == {"accessToken": "AT", "terminalId": "term"}; return out(True)
         assert u.path == "/v1.0/m/life/ha/home/devices"
-        names = {"bfgniazdko33aaaa": ("Lampka biurko", "cz"), "bflampa34bbbbbbb": ("Lampa salon", "dj"), "bflistwa35cccccc": ("Listwa TV", "pc"), "20031eccccdddddd": ("Stare gniazdko", "cz")}
+        names = {"bfgniazdko33aaaa": ("Lampka biurko", "cz"), "bflampa34bbbbbbb": ("Lampa salon", "dj"), "bflistwa35cccccc": ("Listwa TV", "pc"), "20031eccccdddddd": ("Stare gniazdko", "cz"), "bfsciemniaczeeee": ("Ściemniacz", "tgq")}
         out([] if arg["homeId"] == "12" else [{"id": i, "name": n, "category": c, "local_key": fakes.TUYA[i].key.decode(), "sub": False, "status": []} for i, (n, c) in names.items()] + [{"id": "sub1", "name": "Czujnik", "category": "mcs", "local_key": "y" * 16, "sub": True, "status": []}])
     fakes.HOSTS["apigw.iotbing.com"] = login; fakes.HOSTS["apigw.tuyaeu.com"] = apigw
 
@@ -434,16 +434,21 @@ async def aio(tls):
         dev("0x3", "Czujnik żółty", [{"type": "numeric", "name": "temperature", "property": "temperature"}, {"type": "numeric", "name": "humidity", "property": "humidity"}, {"type": "numeric", "name": "linkquality", "property": "linkquality"}]),
         dev("0x4", "Okno", [{"type": "binary", "name": "contact", "property": "contact", "value_on": False, "value_off": True}])]
     names = {"lampa/salon": "lampa", "Roleta": "roleta", "Czujnik żółty": "czujnik", "Okno": "okno"}
-    cl = MQTTClient(config={"auto_reconnect": False}); await cl.connect("mqtt://127.0.0.69:1883/")
+    async def join():
+        nonlocal cl
+        cl = MQTTClient(config={"auto_reconnect": False}); await cl.connect("mqtt://127.0.0.69:1883/")
+        await cl.subscribe([("zigbee2mqtt/+/set", 0), ("zigbee2mqtt/+/+/set", 0), ("zigbee2mqtt/+/+/get", 0), ("dom/pompa/ustaw", 0), ("test/odejdz", 0)])
+    cl = None; await join()
     pub = lambda t, v, r=True: cl.publish("zigbee2mqtt/" + t if t[0] != "/" else t[1:], (v if isinstance(v, str) else json.dumps(v)).encode(), retain=r)
     await pub("bridge/state", {"state": "online"}); await pub("bridge/devices", devices); await pub("bridge/groups", [{"id": 3, "friendly_name": "Parter", "members": [{"ieee_address": "0x1"}], "scenes": [{"id": 1, "name": "Kolacja"}]}])
     for n, k in names.items():
         if k != "lampa": await pub(n, z[k])
     await pub("/dom/pompa/stan", {"praca": {"stan": "tak"}})
-    await cl.subscribe([("zigbee2mqtt/+/set", 0), ("zigbee2mqtt/+/+/set", 0), ("zigbee2mqtt/+/+/get", 0), ("dom/pompa/ustaw", 0), ("test/odejdz", 0)])
     async def z2m():
         while True:
-            m = await cl.deliver_message(); t, d = m.topic, m.data.decode(); note("mqtt", t, d)
+            m = await cl.deliver_message()
+            if not m: await join(); continue  # biblioteka zrywa bezczynne połączenie
+            t, d = m.topic, m.data.decode(); note("mqtt", t, d)
             if t == "dom/pompa/ustaw": await pub("/dom/pompa/stan", {"praca": {"stan": d}}); continue
             n = t.removeprefix("zigbee2mqtt/").rsplit("/", 1)[0]
             if n in names:

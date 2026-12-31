@@ -624,7 +624,7 @@ function drawSystem() {
   };
   const band = () => {
     const u = sys.update;
-    let head = `Masz wersję ${u.running}`, text = u.checked ? 'To najnowsza wersja.' : 'Nie sprawdzałem jeszcze, czy jest nowsza.', extra = null;
+    let head = `Masz wersję ${u.running}`, text = u.error ? 'Nie wiem, czy jest nowsza.' : u.checked ? 'To najnowsza wersja.' : 'Nie sprawdzałem jeszcze, czy jest nowsza.', extra = null;
     if (u.trial) { head = `Sprawdzam wersję ${u.running}`; text = 'Jeśli coś nie zadziała, panel sam wróci do poprzedniej wersji.'; timer = setTimeout(load, 3000); }
     else if (u.stage === 'download') { head = `Pobieranie wersji ${u.latest}`; text = 'Panel działa normalnie. Podpis pliku jest sprawdzany przed instalacją.'; extra = h('progress', { max: 100, value: u.percent }); extra.value = u.percent; }
     else if (u.stage === 'reboot') { head = 'Uruchamianie nowej wersji'; text = 'To potrwa około minuty.'; }

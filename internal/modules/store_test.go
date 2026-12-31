@@ -229,6 +229,14 @@ func TestShelly(t *testing.T) {
 	r.until("roleta", r.is(b+"cover:0", "on", "70%"))
 	r.do(b+"cover:0", "toggle", "")
 	r.until("zamknięta", r.is(b+"cover:0", "off", "Zamknięta"))
+	fake(t, obj{"shelly2": obj{"cal": false, "pos": 0}}) // roleta bez kalibracji nie podaje położenia
+	r.until("bez kalibracji", func() bool { return r.ent(b+"cover:0").Big == "" && r.ent(b+"cover:0").Status != "Zamknięta" })
+	r.do(b+"cover:0", "toggle", "")
+	r.until("otwarta", func() bool { return fake(t, nil)["shelly2"]["pos"] == 100.0 })
+	time.Sleep(4 * time.Second) // odczyt stanu tworzy części od nowa
+	r.do(b+"cover:0", "toggle", "")
+	r.until("zamknięta bez kalibracji", func() bool { return fake(t, nil)["shelly2"]["pos"] == 0.0 })
+	fake(t, obj{"shelly2": obj{"cal": true}})
 	r.do(c+"POWER1", "toggle", "")
 	r.called("tasmota POWER1 OFF")
 	r.do(c+"POWER2", "level:brightness", "10")
@@ -284,6 +292,7 @@ func TestHue(t *testing.T) {
 
 func TestMQTT(t *testing.T) {
 	r := newRig(t)
+	fake(t, obj{"z2m": obj{"lampa": obj{"state": "OFF", "brightness": 127, "color_temp": 250}, "roleta": obj{"state": "OPEN", "position": 60}}, "calls": nil})
 	r.install("mqtt", obj{"host": "127.0.0.69", "own": "Pompa | dom/pompa/stan#praca.stan | dom/pompa/ustaw | tak | nie\nStan pompy | dom/pompa/stan#praca.stan"})
 	lamp := "mqtt:0x1.state"
 	r.until("lampa", r.is(lamp, "off", "Wyłączone")) // stan przychodzi dopiero po zapytaniu
@@ -405,13 +414,16 @@ func TestWaste(t *testing.T) {
 		_, _ = io.WriteString(w, "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART;VALUE=DATE:"+d(-14, "20060102")+"\r\nRRULE:FREQ=WEEKLY;INTERVAL=2\r\nEXDATE;VALUE=DATE:"+d(0, "20060102")+"\r\nSUMMARY:Popiół\\, żużel\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")
 	}))
 	defer ics.Close()
-	r.install("waste", obj{"hour": "", "url": ics.URL + "/k.ics", "plan": "Papier | " + d(1, "2.01") + ", " + d(40, "2.01.2006") + "\nSzkło | co 14 dni od " + d(-11, "2.01.2006") + "\nBio | co tydzień od " + d(-2, "2006-01-02") + "\nStare | 1.01.2020\nZłe | kiedyś"})
+	r.install("waste", obj{"hour": "", "url": ics.URL + "/k.ics", "plan": "Papier | " + d(1, "2.01") + ", " + d(40, "2.01.2006") + "\nSzkło | co 14 dni od " + d(-11, "2.01.2006") + "\nBio | co tydzień od " + d(-2, "2006-01-02") + "\nStare | 1.01.2020\nZa rok | " + d(-100, "2.01") + "\nZłe | kiedyś\nBez roku | co 14 dni od 5.01"})
 	r.until("terminy", func() bool { return r.ent("waste:next").Status == "Jutro: Papier" })
 	if x := r.ent("waste:next"); x.Label != "Jutro" || x.Color != "#1565c0" || r.ent("waste:k.Szkło").Big != "3 dni" || r.ent("waste:k.Bio").Big != "5 dni" || r.ent("waste:k.Stare").ID != "" {
 		t.Errorf("%+v %+v", x, r.ent("waste:k.Szkło"))
 	}
+	if x := r.ent("waste:k.Za rok"); !strings.HasSuffix(x.Big, " dni") && x.Status == "" {
+		t.Errorf("termin bez roku, który już minął: %+v", x)
+	}
 	r.until("kalendarz", func() bool { return r.ent("waste:k.Popiół, żużel").Big == "14 dni" })
-	if !strings.Contains(r.status("waste"), "Złe") {
+	if !strings.Contains(r.status("waste"), "Złe, Bez roku") {
 		t.Error(r.status("waste"))
 	}
 	r.e.Do(config.Action{})

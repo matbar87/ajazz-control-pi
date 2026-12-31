@@ -337,7 +337,7 @@ def bezpanelu():
     """Panel się nie odzywa: hasło i diagnoza w pliku na karcie, wejście do konfiguratora tym hasłem, zniknięcie pliku."""
     p = Pi("bezpanelu", pid=""); p.boot(); p.up(); time.sleep(50); p.off()
     t = p.read("HASLO.txt").decode("utf-8-sig"); code = re.search(r"Hasło: (\d{8})", t)[1]; print(t[:1800]); assert t.count(code) == 1 and "== System ==" in t
-    p.boot(); p.up(); s = p.api("GET", "/api/session"); assert not s["panel"] and "USB" in s["why"] and code not in s["report"] and code == "12345678"
+    p.boot(); p.up(); s = p.api("GET", "/api/session"); assert not s["panel"] and "USB" in s["why"] and code not in s["report"] and code == "12345678"; time.sleep(12)  # jawne hasło działa dopiero, gdy panel miał czas się zgłosić
     p.api("POST", "/api/password", {"code": "00000000", "password": "haslo-testowe"}, want=400)
     p.api("POST", "/api/password", {"code": code, "password": "haslo-testowe", "timeZone": "Europe/Warsaw"}); assert "why" not in p.api("GET", "/api/session"); time.sleep(50); p.off()
     code = re.search(r"Hasło: (\d{8})", p.read("HASLO.txt").decode("utf-8-sig"))[1]; assert code != "12345678"

@@ -180,8 +180,8 @@ type obj = map[string]any
 
 func TestTuya(t *testing.T) {
 	r := newRig(t)
-	ids := []string{"bfgniazdko33aaaa", "bflampa34bbbbbbb", "bflistwa35cccccc", "20031eccccdddddd"}
-	fake(t, obj{ids[0]: obj{"1": false}, ids[1]: obj{"20": true, "22": 505}, ids[2]: obj{"1": true, "2": false}, ids[3]: obj{"1": false}})
+	ids := []string{"bfgniazdko33aaaa", "bflampa34bbbbbbb", "bflistwa35cccccc", "20031eccccdddddd", "bfsciemniaczeeee"}
+	fake(t, obj{ids[4]: obj{"1": true, "2": 505, "3": 10}, ids[0]: obj{"1": false}, ids[1]: obj{"20": true, "22": 505}, ids[2]: obj{"1": true, "2": false}, ids[3]: obj{"1": false}})
 	r.until("wykrycie bez kluczy", func() bool {
 		return r.ent("tuya:"+ids[0]).Status == "Czeka na klucz" && r.ent("tuya:"+ids[2]).Icon == "key"
 	})
@@ -189,7 +189,7 @@ func TestTuya(t *testing.T) {
 		t.Fatalf("zły sekret: %v", err)
 	}
 	res, err := r.m.Setup("tuya", "cloud", obj{"region": "eu", "accessId": " cid123", "secret": "tajne456"})
-	if err != nil || !strings.Contains(res.(map[string]any)["message"].(string), "urządzenia: 4") {
+	if err != nil || !strings.Contains(res.(map[string]any)["message"].(string), "urządzenia: 5") {
 		t.Fatalf("pobranie kluczy: %v %v", res, err)
 	}
 	for _, id := range ids {
@@ -212,6 +212,16 @@ func TestTuya(t *testing.T) {
 	}
 	if s := r.ent("tuya:" + ids[0]).Status; s != "Włączone, 123 W" {
 		t.Errorf("pobór mocy: %q", s)
+	}
+	dim := func() any { return fake(t, nil)[ids[4]]["2"] }
+	if x := r.ent("tuya:" + ids[4]); x.Big != "51%" {
+		t.Errorf("ściemniacz: %+v", x)
+	}
+	r.do("tuya:"+ids[4], "level:brightness", "20")
+	r.until("przygaszony", func() bool { return r.ent("tuya:"+ids[4]).Big == "20%" })
+	r.do("tuya:"+ids[4], "level:brightness", "100")
+	if d := fake(t, nil)[ids[4]]; dim() != 1000.0 || d["3"] != 10.0 {
+		t.Errorf("ściemniacz: %v", d)
 	}
 	r.do("tuya:"+ids[1], "level:brightness", "100") // lampa jest zgaszona, więc ma się też włączyć
 	r.until("jasność 100%", func() bool { return r.ent("tuya:"+ids[1]).Big == "100%" })
@@ -677,7 +687,7 @@ func TestTuyaAccount(t *testing.T) {
 		t.Fatal(res, err)
 	}
 	fake(t, obj{"tuyaqr": obj{"scanned": true}})
-	r.setup("tuya", "scan", nil, "Połączone urządzenia: 4. Pominięto urządzenia za bramką (Zigbee, Bluetooth): 1.")
+	r.setup("tuya", "scan", nil, "Połączone urządzenia: 5. Pominięto urządzenia za bramką (Zigbee, Bluetooth): 1.")
 	if fake(t, nil)["tuyaqr"]["expired"] != true {
 		t.Error("panel nie wylogował się z konta")
 	}

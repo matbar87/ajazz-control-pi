@@ -55,6 +55,7 @@ module.exports = {
     publish();
     if (!rows.length) return;
     setInterval(publish, 10000);
+    let early = 10; // po włączeniu panelu sieć i zegar dopiero wstają, więc pierwsze próby są częstsze
     for (;;) { // serwis utrzymują wolontariusze, więc pytamy tylko tak często, jak to coś zmienia
       let slow = false;
       for (const s of rows) {
@@ -62,7 +63,7 @@ module.exports = {
         try { await load(s); } catch (e) { s.error = String(e.message || e); s.dead = e.final; slow = slow || e.slow; }
         publish();
       }
-      await sleep(slow ? 900000 : rows.some(s => s.live) ? 60000 : 300000);
+      await sleep(!slow && early-- > 0 && rows.some(s => s.error && !s.dead) ? 30000 : slow ? 900000 : rows.some(s => s.live) ? 60000 : 300000);
     }
   }
 };

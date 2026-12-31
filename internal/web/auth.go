@@ -161,7 +161,8 @@ func (s *Server) Dismiss() {
 
 func (s *Server) checkCode(v string) bool {
 	first, blind := s.password() == "", s.Engine.View().Panel == ""
-	if first && blind && s.CardPass != "" && v == netcfg.DefaultPass {
+	// Tuż po starcie panel mógł się jeszcze nie zgłosić, a wtedy jawne hasło nie może działać.
+	if first && blind && s.CardPass != "" && time.Since(s.started) > 12*time.Second && v == netcfg.DefaultPass {
 		return true
 	}
 	if s.CardPass != "" && (first || blind) && subtle.ConstantTimeCompare([]byte(v), []byte(s.CardPass)) == 1 {

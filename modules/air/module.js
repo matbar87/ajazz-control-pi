@@ -63,7 +63,7 @@ module.exports = {
         status(String(e.message || e), false);
         if (e.final) return;
         if (!good || time.mono() - good > 3 * 3600000) entities.set([{ id: 'index', name: 'Jakość powietrza', kind: 'value', icon: 'leaf', state: 'offline', status: 'Brak danych' }]);
-        wait = 5;
+        wait = good ? 5 : 0.5; // po włączeniu panelu sieć i zegar dopiero wstają
       }
       await sleep(wait * 60000);
     }

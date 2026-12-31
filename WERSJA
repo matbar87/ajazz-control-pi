@@ -1,0 +1,6 @@
+1.2.1
+- Konto Smart Life łączysz kodem QR, a Sonoff logowaniem do eWeLink. Nie trzeba już przepisywać identyfikatorów i kluczy.
+- Kolor ikony, napisu i tła ustawisz dla każdego klawisza.
+- Nowy moduł: klimatyzacja z aplikacji NetHome Plus.
+- Nowe moduły w sklepie, czarne tło klawiszy.
+- Zanik zasilania w czasie aktualizacji nie blokuje już następnych.

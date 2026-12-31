@@ -230,8 +230,12 @@ function parts(dev, dps) {
   if (isLight) {
     const p = { dp: '20' in dps ? '20' : '1', light: true };
     if (typeof dps[22] === 'number') Object.assign(p, { level: '22', min: 10, max: 1000 });
-    else if (p.dp === '1' && typeof dps[3] === 'number') Object.assign(p, { level: '3', min: 25, max: 255 });
-    else if (p.dp === '1' && typeof dps[2] === 'number') Object.assign(p, dps[2] > 255 ? { level: '2', min: 10, max: 1000 } : { level: '2', min: 25, max: 255 });
+    else if (p.dp === '1') {
+      // Ściemniacze mają jasność w punkcie 2, a w 3 najniższy poziom. Starsze żarówki trzymają w 2 tryb, a jasność w 3.
+      const level = ['2', '3'].find(k => typeof dps[k] === 'number');
+      if (level && dps[level] > 255 && !dev.wide) { dev.wide = true; save(); } // skali nie widać, gdy lampa jest przygaszona
+      if (level) Object.assign(p, dev.wide || dev.category === 'tgq' ? { level, min: 10, max: 1000 } : { level, min: 25, max: 255 });
+    }
     return [p];
   }
   const sw = Object.keys(dps).filter(k => /^[1-8]$/.test(k) && typeof dps[k] === 'boolean');

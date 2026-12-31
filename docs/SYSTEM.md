@@ -18,7 +18,7 @@ Ustawienia zapisują się do nowego pliku, który dopiero potem zastępuje stary
 ## Aktualizacja
 
 1. Konfigurator pyta GitHuba o najnowsze wydanie i sprawdza podpis pliku `system.json` (Ed25519).
-2. Paczka trafia do nieużywanej kopii. Program porównuje jej sumę SHA-256, a potem jeszcze raz czyta zapisane pliki z karty.
+2. Paczka trafia do katalogu `nowa`, który dopiero po sprawdzeniu zastępuje nieużywaną kopię. Zanik zasilania niczego więc nie psuje. Program porównuje jej sumę SHA-256, a potem jeszcze raz czyta zapisane pliki z karty.
 3. Restart z poleceniem `0 tryboot` jednorazowo czyta `tryboot.txt`, który wskazuje nową kopię.
 4. Nowa wersja zatwierdza się, gdy przez 15 sekund działają konfigurator oraz panel i sieć, o ile działały przed aktualizacją.
 5. Gdy to się nie uda w 4 minuty, następuje zwykły restart i wraca poprzednia kopia. Tak samo kończy się panika jądra,

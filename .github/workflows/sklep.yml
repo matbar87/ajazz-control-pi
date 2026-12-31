@@ -23,7 +23,9 @@ jobs:
         with: { go-version-file: go.mod }
       - name: Podpis
         env: { AJAZZ_KLUCZ: '${{ secrets.AJAZZ_KLUCZ }}' }
-        run: go run ./cmd/wydanie sklep modules dist/sklep
+        run: |
+          [ -n "$AJAZZ_KLUCZ" ] || { echo "::error::Dodaj sekret AJAZZ_KLUCZ: Settings, Secrets and variables, Actions"; exit 1; }
+          go run ./cmd/wydanie sklep modules dist/sklep
       - name: Publikacja
         run: |
           gh release view sklep >/dev/null 2>&1 ||

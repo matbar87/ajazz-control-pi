@@ -142,7 +142,8 @@ def tuya():
             ("bfgniazdko33aaaa", "0123456789abcdef", 3.3, {"1": False, "9": 0, "18": 512, "19": 1234, "20": 2301}),
             ("bflampa34bbbbbbb", "k<y'34&%$#@!x+)7", 3.4, {"20": True, "21": "white", "22": 505, "23": 0}),
             ("bflistwa35cccccc", "Zażółćgęśl"[:0] + "q[8u$Fv-3.5;lKey", 3.5, {"1": True, "2": False, "3": True, "9": 0}),
-            ("20031eccccdddddd", "aaaabbbbccccdddd", 3.1, {"1": False, "2": 0})]):
+            ("20031eccccdddddd", "aaaabbbbccccdddd", 3.1, {"1": False, "2": 0}),
+            ("bfsciemniaczeeee", "eeeeffff00001111", 3.3, {"1": True, "2": 505, "3": 10})]):
         TUYA[gid] = Tuya(f"127.0.0.{11 + i}", gid, key, ver, dps)
 
 
@@ -381,7 +382,7 @@ class Internet(Web):
         text = CLOUD[0] + tok + h["t"] + "GET\n" + hashlib.sha256(b"").hexdigest() + "\n\n" + path
         if h["client_id"] != CLOUD[0] or h["sign"] != hmac.new(CLOUD[1].encode(), text.encode(), hashlib.sha256).hexdigest().upper(): return self.reply({"success": False, "code": 1004, "msg": "sign invalid"})
         if u.path == "/v1.0/token": return self.reply({"success": True, "t": 1, "result": {"access_token": "T", "expire_time": 7200}})
-        cat = {"bfgniazdko33aaaa": ("Lampka biurko", "cz"), "bflampa34bbbbbbb": ("Lampa salon", "dj"), "bflistwa35cccccc": ("Listwa TV", "pc"), "20031eccccdddddd": ("Stare gniazdko", "cz")}
+        cat = {"bfgniazdko33aaaa": ("Lampka biurko", "cz"), "bflampa34bbbbbbb": ("Lampa salon", "dj"), "bflistwa35cccccc": ("Listwa TV", "pc"), "20031eccccdddddd": ("Stare gniazdko", "cz"), "bfsciemniaczeeee": ("Ściemniacz", "tgq")}
         devs = [{"id": i, "name": cat[i][0], "category": cat[i][1], "local_key": d.key.decode(), "sub": False} for i, d in TUYA.items()] + [{"id": "sub1", "name": "Czujnik", "category": "mcs", "local_key": "x" * 16, "sub": True}]
         page = devs[2:] if "last_row_key" in u.query else devs[:2]
         self.reply({"success": True, "result": {"devices": page, "has_more": page is not devs[2:] and len(page) == 2 and "last_row_key" not in u.query, "last_row_key": "abc=="}})

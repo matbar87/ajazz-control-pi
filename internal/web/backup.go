@@ -64,6 +64,9 @@ func (b *Backup) Import(raw []byte) (stopped bool, err error) {
 			return false, errors.New("kopia zawiera niedozwoloną nazwę modułu")
 		}
 	}
+	if !render.Custom.Fits(len(f.Icons)) {
+		return false, errors.New("kopia ma za dużo własnych ikon")
+	}
 	for n, x := range f.Icons {
 		if err := render.Custom.Restore(n, x); err != nil {
 			return false, err
@@ -99,6 +102,11 @@ func (b *Backup) Import(raw []byte) (stopped bool, err error) {
 	}
 	for _, p := range staged {
 		err = errors.Join(err, os.Rename(p+".nowy", p))
+	}
+	for _, n := range render.Custom.List() { // ikon spoza kopii nic już nie używa
+		if _, ok := f.Icons[n]; !ok {
+			err = errors.Join(err, render.Custom.Remove(n))
+		}
 	}
 	return true, err
 }
