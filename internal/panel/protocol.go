@@ -28,7 +28,8 @@ type Revision struct {
 	VID, PID     uint16
 	SendsRelease bool // panel zgłasza też puszczenie klawisza
 	Format       ImageFormat
-	Packet       int // wielkość pakietu; 0 to packetSize
+	Screen       *Screen // nil: położenia klawiszy na ekranie nie są znane
+	Packet       int     // wielkość pakietu; 0 to packetSize
 }
 
 // RevisionFor dobiera ustawienia po identyfikatorze USB. Nowsza, nieznana odmiana dostaje ustawienia
@@ -39,7 +40,7 @@ func RevisionFor(vid, pid uint16) (Revision, bool) {
 	case 0x0300_1001, 0x0300_1002, 0x0300_1003, 0x6602_1000, 0x6602_1002, 0x0B00_1001:
 		r.Name, r.Format = "rewizja 1", ImageFormat{Size: 60, Rotate: 0}
 	case 0x0300_3002, 0x0300_3003, 0x6603_1002, 0x6603_1003, 0x1500_3001, 0x5548_1001, 0x0200_2000:
-		r.Name, r.Format, r.SendsRelease = "rewizja 2", ImageFormat{Size: 64, Rotate: 90}, true
+		r.Name, r.Format, r.SendsRelease, r.Screen = "rewizja 2", ImageFormat{Size: 64, Rotate: 90}, true, screen2
 	default:
 		return r, false
 	}

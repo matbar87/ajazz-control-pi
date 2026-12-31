@@ -192,7 +192,7 @@ func (e *Engine) pick(b *browse) {
 // playing to wbudowane urządzenie, które pokazuje to, co właśnie gra, obojętnie w którym module.
 const playing = "core:playing"
 
-var coverActions = []Choice{{"toggle", "Odtwórz lub wstrzymaj"}, {"@cover", "Pokaż dużą okładkę"}, {"next", "Następny utwór"}, {"prev", "Poprzedni utwór"}}
+var coverActions = []Choice{{ID: "toggle", Label: "Odtwórz lub wstrzymaj"}, {ID: "@cover", Label: "Pokaż dużą okładkę"}, {ID: "next", Label: "Następny utwór"}, {ID: "prev", Label: "Poprzedni utwór"}, controlChoice}
 
 // playing szuka okładki tego, co gra; wymaga trzymania mu. Gdy gra kilka naraz, zostaje przy poprzedniej.
 func (e *Engine) playing() (Entity, bool) {

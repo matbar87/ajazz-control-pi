@@ -2,7 +2,6 @@ package core
 
 import (
 	"cmp"
-	"errors"
 	"strconv"
 	"time"
 
@@ -10,14 +9,19 @@ import (
 	"github.com/matbar87/ajazz-control-pi/internal/panel"
 )
 
-// Ustawianie czasu minutnika: zajmuje cały ekran i wszystkie pokrętła, dopóki ktoś nie uruchomi odliczania albo nie zrezygnuje.
+// Ustawianie czasu, np. minutnika: zajmuje cały ekran i wszystkie pokrętła, dopóki ktoś nie zatwierdzi albo nie zrezygnuje.
 
 const dialIdle = time.Minute
 
 type dial struct {
-	entity, name, icon string
-	min, sec, top      int
-	secs               bool // pokrętło zmienia sekundy
+	name, icon    string
+	min, sec, top int
+	secs          bool      // pokrętło zmienia sekundy
+	run           func(int) // dostaje sekundy; wołane pod mu
+}
+
+func newDial(name, icon string, secs int, run func(int)) *dial {
+	return &dial{name: name, icon: cmp.Or(icon, "timer"), min: secs / 60, sec: secs % 60, top: max(180, secs/60), run: run}
 }
 
 // dials mówi, czy polecenie „step” ma teraz otworzyć ustawianie; w trakcie odliczania trafia do modułu. Wymaga trzymania mu.
@@ -26,19 +30,18 @@ func (e *Engine) dials(entity string) bool {
 	return ok && x.Dial > 0 && x.State != "on" && x.State != "offline"
 }
 
-// openDial otwiera ustawianie; wymaga trzymania mu.
+// openDial otwiera ustawianie minutnika; wymaga trzymania mu.
 func (e *Engine) openDial(entity string) error {
-	switch {
-	case e.takeover != nil:
-		return errors.New("panel pokazuje teraz coś innego")
-	case e.edit != nil:
-		return errors.New("na panelu trwa ustawianie klawiszy")
+	if err := e.free(); err != nil {
+		return err
 	}
 	x, _ := e.entity(entity)
 	e.dropBrowse()
 	e.wake()
-	e.overlay, e.follow, e.saver = nil, nil, false
-	e.dial = &dial{entity: entity, name: cmp.Or(x.Label, x.Name), icon: x.Icon, min: x.Dial / 60, sec: x.Dial % 60, top: max(180, x.Dial/60)}
+	e.overlay, e.follow, e.control, e.saver = nil, nil, nil, false
+	e.dial = newDial(cmp.Or(x.Label, x.Name), x.Icon, x.Dial, func(n int) {
+		go e.runFor(config.Action{Entity: entity, Do: "start", Value: strconv.Itoa(n)}, "", -1)
+	})
 	e.touch()
 	return nil
 }
@@ -70,7 +73,7 @@ func (e *Engine) dialInput(ev panel.Event) {
 		switch ev.Index {
 		case 1, 2:
 			d.secs = ev.Index == 2
-		case 3:
+		case backKey:
 			e.dial = nil
 		case 5:
 			e.startDial()
@@ -86,7 +89,7 @@ func (e *Engine) startDial() {
 		return
 	}
 	e.dial = nil
-	go e.runFor(config.Action{Entity: d.entity, Do: "start", Value: strconv.Itoa(n)}, "", -1)
+	d.run(n)
 }
 
 func (e *Engine) dialLooks() Looks {
@@ -95,8 +98,8 @@ func (e *Engine) dialLooks() Looks {
 	if d.sec < 10 {
 		sec = "0" + sec
 	}
-	o := Looks{{State: "info", Icon: cmp.Or(d.icon, "timer"), Label: d.name}, {State: "info", Big: strconv.Itoa(d.min), Label: "minuty", Frame: !d.secs}, {State: "info", Big: sec, Label: "sekundy", Frame: d.secs},
-		{State: "nav", Icon: "back", Label: "Anuluj"}, {State: "info", Text: "kręć i naciśnij", Label: "Pokrętło"}, {State: "info", Icon: "play", Label: "Start", Bg: "#1E7B34", Fg: "#FFFFFF"}}
+	o := Looks{{State: "info", Icon: d.icon, Label: d.name}, {State: "info", Big: strconv.Itoa(d.min), Label: "minuty", Frame: !d.secs}, {State: "info", Big: sec, Label: "sekundy", Frame: d.secs},
+		back("Anuluj"), {State: "info", Text: "kręć i naciśnij", Label: "Pokrętło"}, {State: "info", Icon: "play", Label: "Start", Bg: "#1E7B34", Fg: "#FFFFFF"}}
 	for i := range o {
 		o[i].Theme = e.pcfg.Theme
 	}

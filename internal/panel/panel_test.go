@@ -198,3 +198,26 @@ func TestUnknownRevision(t *testing.T) {
 		}
 	}
 }
+
+// Nawet szum na całym ekranie musi się zmieścić w jednym obrazku.
+func TestScreenSize(t *testing.T) {
+	im := image.NewRGBA(image.Rectangle{Max: screen2.Size})
+	x := uint32(1)
+	for i := range im.Pix {
+		x = x*1664525 + 1013904223
+		im.Pix[i] = byte(x >> 24)
+	}
+	b, err := screen2.Encode(im, im.Rect)
+	if err != nil || len(b) == 0 || len(b) > 0xFFFF {
+		t.Fatalf("%d B, %v", len(b), err)
+	}
+	c, err := jpeg.DecodeConfig(bytes.NewReader(b))
+	if err != nil || c.Width != 240 || c.Height != 320 {
+		t.Errorf("%+v %v", c, err)
+	}
+	for k := range screen2.Windows {
+		if r := screen2.Tile(k); !r.In(im.Rect) || r.Dx() > 320-r.Min.X || r.Min.Y < 0 {
+			t.Errorf("klawisz %d: %v", k, r)
+		}
+	}
+}

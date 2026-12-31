@@ -293,7 +293,7 @@ function publish() {
     if (m.prop.on) {
       const cam = /\.camera\./.test(d.model), on = !!v.on;
       add(d.did, { kind: cam ? 'camera' : m.prop.brightness ? 'light' : 'switch', detail: cam ? 'kamera' : m.prop.brightness ? 'lampa' : 'urządzenie', icon: cam ? 'camera' : m.prop.brightness ? 'lamp' : 'power', state: on ? 'on' : 'off', status: cam ? on ? 'Nagrywa i czuwa' : 'Uśpiona' : on ? 'Włączone' : 'Wyłączone',
-        actions: (cam ? [{ id: 'toggle', label: 'Obudź lub uśpij' }, { id: 'on', label: 'Obudź' }, { id: 'off', label: 'Uśpij' }] : TG).concat(m.prop.motion ? [{ id: 'motion', label: 'Włącz lub wyłącz monitoring' }] : [], m.prop.led ? [{ id: 'led', label: 'Włącz lub wyłącz diodę' }] : []),
+        actions: (cam ? [{ id: 'toggle', label: 'Obudź lub uśpij' }, { id: 'on', label: 'Obudź' }, { id: 'off', label: 'Uśpij' }] : TG).concat(m.prop.motion ? [{ id: 'motion', label: 'Włącz lub wyłącz monitoring', on: !!v.motion }] : [], m.prop.led ? [{ id: 'led', label: 'Włącz lub wyłącz diodę', on: !!v.led }] : []),
         levels: m.prop.brightness ? [{ id: 'brightness', label: 'Jasność', value: pct(m, v.brightness) }] : [] });
     }
     if (m.prop.motion) add(d.did + '.m', { name: d.name + ': monitoring', label: 'Monitoring', kind: 'camera', detail: 'monitoring', icon: 'shield', state: v.motion ? 'on' : 'off', status: v.motion ? 'Monitoring włączony' : 'Monitoring wyłączony', actions: TG });

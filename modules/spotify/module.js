@@ -126,7 +126,7 @@ function publish() {
   const off = failed && (!now || misses > 2); // po chwili bez odpowiedzi nie wiadomo już, czy coś gra
   entities.set([
     Object.assign({}, base, { id: 'player', name: 'Spotify', kind: 'player', icon: playing ? 'pause' : 'play', label: playing ? 'Pauza' : 'Graj', state: off ? 'offline' : playing ? 'on' : 'off', status: failed || text, levels, card, lists: browse(item),
-      actions: [{ id: 'toggle', label: 'Odtwórz lub wstrzymaj' }, { id: 'next', label: 'Następny utwór' }, { id: 'prev', label: 'Poprzedni utwór' }, { id: 'mute', label: 'Wycisz lub przywróć' }, { id: 'like', label: 'Polub lub cofnij' }] }),
+      actions: [{ id: 'toggle', label: 'Odtwórz lub wstrzymaj' }, { id: 'next', label: 'Następny utwór' }, { id: 'prev', label: 'Poprzedni utwór' }, { id: 'mute', label: 'Wycisz lub przywróć', on: !!dev && vol === 0 }, { id: 'like', label: 'Polub lub cofnij', on: !!item && liked }] }),
     Object.assign({}, base, { id: 'cover', name: 'Okładka ze Spotify', kind: 'cover', icon: 'note', label: item ? item.name : 'Cisza', state: off ? 'offline' : playing ? 'info' : 'off', status: text, card,
       actions: [{ id: 'toggle', label: 'Odtwórz lub wstrzymaj' }, { id: '@cover', label: 'Pokaż dużą okładkę' }, { id: 'next', label: 'Następny utwór' }, { id: 'prev', label: 'Poprzedni utwór' }] }),
     Object.assign({}, base, { id: 'title', name: 'Co gra w Spotify', kind: 'value', icon: 'note', label: item ? item.name : 'Cisza', state: off ? 'offline' : 'info', status: text, actions: [{ id: 'next', label: 'Następny utwór' }] }),

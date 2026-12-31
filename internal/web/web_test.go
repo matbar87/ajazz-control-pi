@@ -574,6 +574,9 @@ func TestSystemUpdate(t *testing.T) {
 			t.Error(p, v)
 		}
 	}
+	if s := r.s; s.autoDue(time.Now()) {
+		t.Error("aktualizacja w trakcie wersji próbnej")
+	}
 	if err := boot.Commit(); err != nil || boot.Trial() || boot.Default() != "b" || read("config.txt") != "[all]\nos_prefix=b/\narm_64bit=0\n" {
 		t.Fatalf("%v %q", err, read("config.txt"))
 	}
@@ -631,5 +634,60 @@ func TestFromAP(t *testing.T) {
 		if got := fromAP(q.WithContext(context.WithValue(q.Context(), http.LocalAddrContextKey, net.Addr(to)))); got != x.want {
 			t.Errorf("%+v: %v", x, got)
 		}
+	}
+}
+
+func TestAutoUpdate(t *testing.T) {
+	r := newRig(t, "127.0.0.1:0")
+	c := browser()
+	r.call(c, "POST", "/api/code", nil, 200)
+	r.call(c, "POST", "/api/password", map[string]string{"code": r.shown(), "password": "długiehasło"}, 200)
+	_ = r.s.Cfg.Update(func(c *config.Config) error { c.TimeZone = "Europe/Warsaw"; return nil })
+	at := time.Date(2026, 5, 1, 1, 20, 0, 0, time.UTC) // w Polsce 3:20
+	if r.s.Cfg.Get().Updates.Hour != 3 || r.s.autoDue(at) {
+		t.Fatal("automatyczna aktualizacja ma być domyślnie wyłączona")
+	}
+	r.call(c, "PUT", "/api/updates", map[string]any{"auto": true, "hour": 24}, 400)
+	r.call(c, "PUT", "/api/updates", map[string]any{"auto": true}, 200)
+	if u := r.s.Cfg.Get().Updates; !u.Check || !u.Modules || !u.Auto || u.Hour != 3 {
+		t.Fatalf("%+v", u)
+	}
+	if r.s.autoDue(at) {
+		t.Error("aktualizacja, gdy ktoś używa panelu")
+	}
+	was := autoIdle
+	autoIdle = 0
+	defer func() { autoIdle = was }()
+	if !r.s.autoDue(at) || r.s.autoDue(at.Add(time.Hour)) || r.s.autoDue(time.Unix(2*3600+600, 0)) {
+		t.Error("zła pora aktualizacji")
+	}
+	r.release("1.1.0", map[string]string{"kernel.img": "k", "kernel7.img": "k", "initramfs": "i", "cmdline.txt": "c", "version.txt": "1.1.0", "bcm2708-rpi-zero-w.dtb": "d", "bcm2710-rpi-zero-2-w.dtb": "d"}, nil)
+	stays := func(why string) {
+		t.Helper()
+		r.s.autoUpdate(context.Background())
+		if u := r.s.updateState(); u.Stage != "" || u.Latest != "1.1.0" {
+			t.Fatalf("%s: %+v", why, u)
+		}
+	}
+	r.s.Failed = "1.1.0"
+	stays("wersja, która nie działała")
+	r.s.Failed = ""
+	if err := r.s.Cfg.Update(func(c *config.Config) error { c.Updates.Skip = "1.1.0"; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	r.call(c, "PUT", "/api/updates", map[string]any{"auto": true, "skip": ""}, 200)
+	stays("wersja, z której wrócił użytkownik")
+	_ = r.s.Cfg.Update(func(c *config.Config) error { c.Updates.Skip = "1.0.5"; return nil })
+	r.s.autoUpdate(context.Background())
+	select {
+	case a := <-r.reboots:
+		if a != "0 tryboot" {
+			t.Fatal(a)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatalf("%+v", r.s.updateState())
+	}
+	if r.s.Engine.View().Takeover {
+		t.Error("nocna aktualizacja zajęła ekrany")
 	}
 }

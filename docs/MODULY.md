@@ -90,13 +90,15 @@ i uruchomiony ponownie.
 | `color` | *api 2*: tło klawisza, np. `'#c62828'`, gdy kolor coś znaczy; działa w stanach `on` i `info`, kolor napisu dobierze się sam |
 | `plays`, `media` | *api 2*: `true`, gdy głośnik odtworzy adres z innego modułu; `media` to adres, który teraz gra na takie zlecenie |
 | `detail`, `link` | drobny opis i sposób połączenia, np. `Lokalnie` |
-| `actions` | `[{ id: 'toggle', label: 'Przełącz' }]` |
+| `actions` | `[{ id: 'toggle', label: 'Przełącz' }]`; `on: true` przy poleceniu, które włącza funkcję, np. tryb cichy, oznacza, że teraz działa |
 | `levels` | `[{ id: 'volume', label: 'Głośność', value: 32 }]`; inny zakres: `min`, `max`, `unit`, np. `16`, `30`, `'°'`. Miejsce w utworze ma `id: 'position'`, `unit: 'time'`, `value` i `max` w sekundach (`max: 0`, gdy nie da się przewijać) oraz `at`: chwilę odczytu w ms, jeśli utwór gra. *Api 3*: `step` to stała zmiana na jeden ząbek; taki poziom ustawia się tylko pokrętłem, bo może zmieniać znaczenie |
 | `card` | *api 4*: co teraz gra: `{ name, detail, art }`, czyli tytuł, wykonawca i adres okładki. Obrazek pobiera panel, więc jego adres musi być objęty zgodą `http` |
 | `dial` | *api 5*: ustawiony czas minutnika w sekundach. Polecenie `step` otwiera wtedy na panelu ustawianie minut i sekund pokrętłem, a wybrany czas przychodzi jako `action(id, 'start', '150')`. Gdy `state` to `on`, `step` trafia do modułu |
 | `lists` | *api 4*: listy do przeglądania pokrętłem: `[{ id: 'albums', label: 'Wybór albumu', at: 3, items: [{ id, name, detail, art }] }]`. `at` to numer bieżącej pozycji (`-1`, gdy żadna), najwyżej 100 pozycji. Wybór wywołuje `action(id, 'pick:albums', <id pozycji>)` |
 
 Pierwsze polecenie z `actions` trafia na klawisz jako domyślne. Co gra, niech ma polecenia `toggle`, `next`, `prev` i `mute` oraz poziomy `volume` i `position`. Z nich konfigurator układa gotowe zestawy dla pokręteł. *Api 4*: polecenie `@cover` pokazuje dużą okładkę z `card` i nie trafia do modułu.
+
+**Ekran sterowania** (przytrzymanie klawisza) powstaje sam z `levels`, `lists` i `actions`. Pierwszy poziom trafia na duże pokrętło, drugi na lewe, trzeci na prawe. Polecenia o znanych nazwach dostają ikonę i krótki napis: `toggle power open stop close start pause dock fan find mode:next prev next mute like motion led quiet turbo eco sleep swing light`. Pozostałe widać pod ich `label`, a gdy zawiera dwukropek, pod tym, co jest po nim. „Wyłącz za” pojawia się przy włączonych urządzeniach, które mają `toggle` lub `power` oraz `off`, `pause` albo `stop`.
 
 Ikony: `timer calendar thermometer ac vacuum camera lamp plug coffee strip play pause volume mute cast film tv image kettle fan
 heater gate power note playlist cloud rain storm fog sun moon snow wind drop next prev home speaker skip back download wifi stop

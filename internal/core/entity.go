@@ -59,6 +59,7 @@ const Time = "time"
 type Choice struct {
 	ID    string `json:"id"`
 	Label string `json:"label"`
+	On    bool   `json:"on,omitempty"` // funkcja jest teraz włączona, np. tryb cichy
 }
 
 // Level to wartość, którą można kręcić: 0–100% albo we własnym zakresie, np. 16–30°.

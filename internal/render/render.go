@@ -39,6 +39,7 @@ type Look struct {
 	Part  int    `json:"part,omitempty"`  // 1–4: ćwiartka obrazka rozłożonego na cztery klawisze
 	Text  string `json:"text,omitempty"`  // tekst w kilku wierszach zamiast ikony
 	Frame bool   `json:"frame,omitempty"` // ramka wokół klawisza wybranego podczas ustawiania
+	bare  bool   // samo tło
 }
 
 // Bar to wycinek paska poziomu, który zajmuje kilka klawiszy obok siebie.
@@ -182,17 +183,96 @@ func Key(l Look, n int) *image.RGBA {
 	mu.Lock()
 	defer mu.Unlock()
 	im := drawKey(l, n)
-	if l.Frame {
-		w := max(3, n/16)
-		amber, _ := Color("#FFB020")
-		for _, r := range []image.Rectangle{{Max: image.Pt(n, w)}, {Min: image.Pt(0, n-w), Max: image.Pt(n, n)}, {Max: image.Pt(w, n)}, {Min: image.Pt(n-w, 0), Max: image.Pt(n, n)}} {
-			fill(im, r, amber)
-		}
-	}
+	marks(im, l, im.Bounds(), 0)
 	if l.Bar == nil && l.Part == 0 {
 		round(im, float64(n)*0.14)
 	}
 	return im
+}
+
+// marks rysuje ramkę i pasek poziomu w widocznej części w, a przy krawędziach także w zapasie o szerokości out.
+func marks(im *image.RGBA, l Look, w image.Rectangle, out int) {
+	all := w.Inset(-out)
+	if l.Frame {
+		d := max(3, w.Dx()/16)
+		c, _ := Color("#FFB020")
+		if im.RGBAAt(w.Min.X+d, w.Min.Y+w.Dy()/2) == c { // na takim samym tle nie byłoby jej widać
+			c, _ = Color("#FFFFFF")
+		}
+		in := w.Inset(d)
+		for _, r := range []image.Rectangle{{all.Min, image.Pt(all.Max.X, in.Min.Y)}, {image.Pt(all.Min.X, in.Max.Y), all.Max}, {all.Min, image.Pt(in.Min.X, all.Max.Y)}, {image.Pt(in.Max.X, all.Min.Y), all.Max}} {
+			fill(im, r, c)
+		}
+	}
+	if l.Bar != nil && l.Big != "" { // poziom, który zmienia pokrętło: wartość i cienki pasek u góry
+		amber, _ := Color("#FFB020")
+		grey, _ := Color("#3A434A")
+		x := w.Min.X + int(min(max(l.Bar.Fill, 0), 1)*float64(w.Dx())+0.5)
+		top := image.Rect(all.Min.X, all.Min.Y, all.Max.X, w.Min.Y+w.Dy()/11)
+		fill(im, top, grey)
+		if x > w.Min.X {
+			top.Max.X = x
+			fill(im, top, amber)
+		}
+	}
+}
+
+const bleed = 6 // tyle pikseli wokół okienka dostaje tło klawisza, bo pod kątem widać trochę więcej
+
+// Paint rysuje klawisz na wspólnym ekranie. Tło wypełnia całe okienko win, a rysunek o boku size jest w jego środku,
+// o ile mieści się w obszarze can, który da się zmienić.
+func Paint(dst *image.RGBA, win, can image.Rectangle, l Look, size int) {
+	mu.Lock()
+	defer mu.Unlock()
+	area := win.Inset(-bleed).Intersect(dst.Bounds())
+	put := func(src *image.RGBA, at image.Point) {
+		r := src.Bounds().Add(at).Intersect(area)
+		draw.Draw(dst, r, src, r.Min.Sub(at), draw.Src)
+	}
+	_, own := find(l.Icon)
+	back := l
+	back.bare, back.Bar = true, nil
+	put(drawKey(back, max(area.Dx(), area.Dy())), area.Min)
+	whole := own && (l.Part > 0 || l.Full && l.Big == "" && l.Text == "")
+	see := win.Intersect(can)
+	if whole {
+		size = min(max(win.Dx(), win.Dy()), see.Dx()+bleed, see.Dy()+bleed)
+	}
+	if l.Frame && !whole { // napis nie może dotykać ramki
+		size = min(size, win.Dx()-2*max(3, win.Dx()/16))
+	}
+	// Napis kończy się trochę nad dolną krawędzią rysunku, a po bokach zostaje margines.
+	room := see.Inset(-size / 20)
+	if whole {
+		room = can
+	}
+	at := win.Min.Add(win.Size().Sub(image.Pt(size, size)).Div(2))
+	at.X = max(at.X, room.Min.X)
+	at.Y = min(at.Y, room.Max.Y-size)
+	switch {
+	case l.Bar != nil && l.Big == "":
+		strip := drawKey(l, size)
+		for y := range size { // pasek ciągnie się przez całą szerokość kilku klawiszy
+			for x := area.Min.X; x < area.Max.X; x++ {
+				sx := min(max((x-see.Min.X)*size/see.Dx(), 0), size-1)
+				if p := image.Pt(x, at.Y+y); p.In(area) {
+					dst.SetRGBA(p.X, p.Y, strip.RGBAAt(sx, y))
+				}
+			}
+		}
+	case whole:
+		put(drawKey(l, size), at)
+	default: // bez tła, bo jego wzór ma już całe okienko
+		im, empty := drawKey(l, size), drawKey(back, size)
+		for y := range size {
+			for x := range size {
+				if c, p := im.RGBAAt(x, y), at.Add(image.Pt(x, y)); c != empty.RGBAAt(x, y) && p.In(area) {
+					dst.SetRGBA(p.X, p.Y, c)
+				}
+			}
+		}
+	}
+	marks(dst, l, win, bleed)
 }
 
 // round zaokrągla rogi czernią, żeby kolorowy kafel wyglądał w większym okienku na zamierzony.
@@ -237,7 +317,7 @@ func drawKey(l Look, n int) *image.RGBA {
 	}
 	fill(im, im.Bounds(), bg)
 	s := float64(n)
-	if l.Bar != nil {
+	if l.Bar != nil && l.Big == "" {
 		amber, dark := t.state("on")
 		if t.glow {
 			amber = dark
@@ -258,6 +338,9 @@ func drawKey(l Look, n int) *image.RGBA {
 				}
 			}
 		}
+	}
+	if l.bare {
+		return im
 	}
 	if own && l.Part > 0 {
 		b := pic.im.Bounds()

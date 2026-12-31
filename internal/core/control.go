@@ -1,0 +1,380 @@
+package core
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"log"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/matbar87/ajazz-control-pi/internal/config"
+	"github.com/matbar87/ajazz-control-pi/internal/panel"
+	"github.com/matbar87/ajazz-control-pi/internal/render"
+)
+
+// Ekran sterowania: przytrzymany klawisz oddaje cały panel jednemu urządzeniu. Układ powstaje z poleceń
+// i poziomów modułu, więc działa też dla modułów, które o nim nie wiedzą.
+
+const (
+	controlDo   = "@panel"
+	controlIdle = 30 * time.Second
+	offWait     = 15 * time.Minute // tyle wyłącznik czasowy czeka na niedostępne urządzenie
+)
+
+var controlChoice = Choice{ID: controlDo, Label: "Otwórz ekran sterowania"}
+
+type control struct {
+	entity string
+	page   int
+}
+
+// short to krótki napis i ikona polecenia, które mają te same identyfikatory w wielu modułach. Kolejność to kolejność na ekranie.
+var short = []struct{ id, icon, label string }{
+	{"power", "power", ""}, {"toggle", "power", ""}, {"open", "", "Otwórz"}, {"open_cover", "", "Otwórz"}, {"stop", "stop", "Zatrzymaj"}, {"close", "", "Zamknij"}, {"close_cover", "", "Zamknij"},
+	{"start", "play", "Sprzątaj"}, {"pause", "pause", "Wstrzymaj"}, {"dock", "home", "Do stacji"}, {"fan", "fan", "Ssanie"}, {"find", "volume", "Odezwij się"},
+	{"mode:next", "ac", "Tryb"}, {"prev", "back", "Poprzedni"}, {"next", "skip", "Następny"}, {"mute", "mute", "Wycisz"}, {"like", "heart", "Polub"}, {"@cover", "image", "Okładka"},
+	{"motion", "shield", "Monitoring"}, {"led", "lamp", "Dioda"}, {"quiet", "mute", "Cichy"}, {"turbo", "wind", "Turbo"}, {"eco", "leaf", "Eco"}, {"sleep", "moon", "Nocny"}, {"swing", "gate", "Żaluzje"}, {"light", "sun", "Ekranik"},
+	{"fan:auto", "", "Nawiew auto"}, {"mode:cool", "snow", "Chłodzenie"}, {"mode:heat", "heater", "Grzanie"}, {"mode:dry", "drop", "Osuszanie"}, {"mode:fan", "wind", "Nawiew"}, {"mode:auto", "ac", "Auto"},
+	{"on", "power", "Włącz"}, {"off", "power", "Wyłącz"},
+}
+
+// levelNames to krótsze nazwy poziomów, które nie mieszczą się pod liczbą.
+var levelNames = map[string]string{"temp": "temp.", "warmth": "ciepło", "position": "położenie"}
+
+var listNames = map[string]string{"songs": "Utwór", "albums": "Album", "playlists": "Playlista", "favs": "Ulubione"}
+
+func (x *Entity) can(do string) bool {
+	return slices.ContainsFunc(x.Actions, func(a Choice) bool { return a.ID == do })
+}
+
+// steered mówi, czy urządzenie ma ekran sterowania.
+func (x *Entity) steered() bool {
+	switch x.Kind {
+	case "value", "button", "page", "scene", "timer":
+		return false
+	}
+	return !strings.HasPrefix(x.ID, "core:") && (len(x.Levels)+len(x.Lists) > 0 || len(x.Actions) > 1)
+}
+
+// target zamienia okładkę na odtwarzacz, bo to on ma głośność i listy; wymaga trzymania mu.
+func (e *Engine) target(id string) string {
+	if id == playing {
+		if _, ok := e.playing(); !ok && e.lastPlaying == "" {
+			return ""
+		}
+		id = e.lastPlaying
+	}
+	if e.entities[id].Kind != "cover" {
+		return id
+	}
+	module, _, _ := strings.Cut(id, ":")
+	for _, y := range []string{strings.TrimSuffix(id, ".cover"), module + ":player"} {
+		if x, ok := e.entities[y]; ok && x.Kind != "cover" {
+			return y
+		}
+	}
+	return id
+}
+
+// held to działanie po przytrzymaniu klawisza, któremu użytkownik nic nie przypisał; wymaga trzymania mu.
+func (e *Engine) held(k *config.Key) *config.Action {
+	x := e.entities[k.Entity]
+	switch {
+	case x.can(controlDo):
+		return &config.Action{Entity: k.Entity, Do: controlDo}
+	case x.Dial > 0 && x.can("step") && (k.Press == nil || k.Press.Do != "step"):
+		return &config.Action{Entity: k.Entity, Do: "step"}
+	}
+	return nil
+}
+
+// free mówi, czy można przejąć ekran; wymaga trzymania mu.
+func (e *Engine) free() error {
+	switch {
+	case e.takeover != nil:
+		return errors.New("panel pokazuje teraz coś innego")
+	case e.edit != nil:
+		return errors.New("na panelu trwa ustawianie klawiszy")
+	}
+	return nil
+}
+
+func (e *Engine) openControl(entity string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if err := e.free(); err != nil {
+		return err
+	}
+	id := e.target(entity)
+	switch x, ok := e.entity(id); {
+	case id == "":
+		return errors.New("nic teraz nie gra")
+	case !ok || x.State == "offline":
+		return errors.New("urządzenie jest niedostępne")
+	}
+	e.dropBrowse()
+	e.wake()
+	e.overlay, e.follow, e.saver, e.dial = nil, nil, false, nil
+	e.control = &control{entity: id}
+	e.touch()
+	return nil
+}
+
+func (e *Engine) closeControl() {
+	e.dropBrowse()
+	e.control, e.overlay = nil, nil
+}
+
+// knobs mówi, co zmieniają pokrętła: najważniejsze jest na dużym. Wolne pokrętła robią to samo co duże.
+func (x *Entity) knobs() (at [config.Knobs]string, own [config.Knobs]bool) {
+	var list, last []string
+	for i := range x.Levels {
+		switch lo, hi, unit := x.Levels[i].bounds(); {
+		case hi <= lo:
+		case unit == Time:
+			last = append(last, x.Levels[i].ID)
+		default:
+			list = append(list, x.Levels[i].ID)
+		}
+	}
+	for _, l := range x.Lists {
+		list = append(list, "list:"+l.ID)
+	}
+	list = append(list, last...)
+	for i, knob := range [...]int{big, left, right} {
+		if i < len(list) {
+			at[knob], own[knob] = list[i], true
+		} else if len(list) > 0 {
+			at[knob] = list[0]
+		}
+	}
+	return
+}
+
+// knobTile pokazuje, co zmienia pokrętło stojące w tej samej kolejności.
+func (e *Engine) knobTile(x *Entity, what string) tile {
+	if id, ok := strings.CutPrefix(what, "list:"); ok {
+		l := x.list(id)
+		return tile{look: render.Look{State: "info", Text: cmp.Or(l.playing().Name, "wybierz"), Label: cmp.Or(listNames[id], l.Label)}}
+	}
+	l := x.level(what)
+	lo, hi, unit := l.bounds()
+	v := l.Value
+	if l.At > 0 {
+		v += max(time.Since(time.UnixMilli(l.At)).Seconds(), 0)
+	}
+	if j := e.jobs[x.ID+"/"+what]; j != nil && j.max == hi && time.Now().Before(j.expires) {
+		v = j.target
+	}
+	v = min(max(v, lo), hi)
+	text := strconv.Itoa(int(v)) + unit
+	if unit == Time {
+		text = clock(v)
+	}
+	name := strings.ToLower(l.Label)
+	if short := levelNames[what]; short != "" && utf8.RuneCountInString(name) > 10 {
+		name = short
+	}
+	return tile{look: render.Look{State: "info", Big: text, Label: name, Bar: &render.Bar{Fill: (v - lo) / (hi - lo)}}}
+}
+
+// controlTiles układa polecenia urządzenia; wymaga trzymania mu.
+func (e *Engine) controlTiles(x *Entity) []tile {
+	run := func(a config.Action) func() {
+		return func() { go e.runFor(a, "", -2) }
+	}
+	music := x.Kind == "speaker" || x.Kind == "player"
+	extra := map[string]bool{"@panel": true, "refresh": true,
+		"on": x.can("toggle") || x.can("power"), "off": x.can("toggle") || x.can("power"), "play": x.can("toggle"), "pause": x.can("toggle") && !x.can("start"),
+		"warmer": x.level("temp") != nil, "cooler": x.level("temp") != nil, "volup": x.level("volume") != nil, "voldown": x.level("volume") != nil,
+		"fan:next": x.level("fan") != nil, "toggle": x.can("open") || x.can("open_cover") && !x.can("on") || x.can("start") && x.can("pause")}
+	mode := ""
+	for _, a := range x.Actions {
+		if a.On && strings.HasPrefix(a.ID, "mode:") {
+			mode = a.ID
+		}
+	}
+	var out []tile
+	done := map[string]bool{}
+	for _, s := range short {
+		i := slices.IndexFunc(x.Actions, func(a Choice) bool { return a.ID == s.id })
+		if i < 0 || extra[s.id] || strings.HasPrefix(s.id, "mode:") && s.id != "mode:next" && x.can("mode:next") { // tryby przełącza jeden kafelek
+			continue
+		}
+		done[s.id] = true
+		l := render.Look{State: "info", Icon: s.icon, Label: s.label}
+		switch {
+		case s.id == "mode:next" && mode != "": // widać, jaki tryb jest teraz
+			m := slices.IndexFunc(short, func(y struct{ id, icon, label string }) bool { return y.id == mode })
+			if m >= 0 {
+				l.Icon, l.Label = short[m].icon, short[m].label
+			}
+		case s.label == "" && (music || x.Kind == "screen" && s.id == "toggle"):
+			l.Icon, l.Label = "play", "Graj"
+			if x.State == "on" || x.State == "info" {
+				l.Icon, l.Label = "pause", "Pauza"
+			}
+			if x.Kind == "screen" { // telewizor nie mówi, czy film stoi
+				l.Icon, l.Label = "play", "Graj, pauza"
+			}
+		case s.label == "" && x.State == "on":
+			l.State, l.Label = "on", "Wyłącz"
+		case s.label == "":
+			l.Label = "Włącz"
+		}
+		if x.Actions[i].On {
+			l.State = "on"
+		}
+		if s.id == "on" || s.id == "off" { // np. zamek ma tu „Zamknij” i „Otwórz”
+			l.Label = x.Actions[i].Label
+		}
+		if x.Kind == "camera" && s.id == "toggle" {
+			l.Label = map[bool]string{true: "Uśpij", false: "Obudź"}[x.State == "on"]
+		}
+		if s.icon == "" {
+			l.Text, l.Label = l.Label, ""
+		}
+		out = append(out, tile{l, run(config.Action{Entity: x.ID, Do: s.id})})
+		if len(out) == 1 && x.level("brightness") != nil {
+			for _, v := range [...]string{"100", "50", "10"} {
+				out = append(out, tile{render.Look{State: "info", Big: v + "%"}, run(config.Action{Entity: x.ID, Do: "level:brightness", Value: v})})
+			}
+		}
+	}
+	if _, set := e.offAt[x.ID]; set || x.State == "on" && x.offDo() != "" {
+		at := 1
+		if music { // razem z następnym i poprzednim utworem
+			at = 4
+		}
+		out = slices.Insert(out, min(len(out), at), e.offTile(x))
+	}
+	for _, a := range x.Actions { // własne polecenia modułu, np. źródła i aplikacje telewizora
+		if !done[a.ID] && !extra[a.ID] && !(strings.HasPrefix(a.ID, "mode:") && x.can("mode:next")) {
+			l := named("", a.Label)
+			if _, name, ok := strings.Cut(a.Label, ": "); ok {
+				l.Text = name
+			}
+			if a.On {
+				l.State = "on"
+			}
+			out = append(out, tile{l, run(config.Action{Entity: x.ID, Do: a.ID})})
+		}
+	}
+	return out
+}
+
+func (e *Engine) controlGrid() (out [config.Keys]tile, pages int) {
+	c := e.control
+	x, ok := e.entity(c.entity)
+	if !ok || x.State == "offline" {
+		out[0] = tile{look: render.Look{State: "offline", Icon: cmp.Or(x.Icon, "alert"), Label: x.Name}}
+		out[backKey] = tile{back("Wstecz"), e.closeControl}
+		return out, 1
+	}
+	knobs, own := x.knobs()
+	var first [config.Keys]bool
+	copy(first[:], own[:])
+	out, c.page, pages = grid(e.controlTiles(&x), first, c.page, e.closeControl)
+	for i := range own {
+		if own[i] && c.page == 0 {
+			out[i] = e.knobTile(&x, knobs[i])
+		}
+	}
+	return
+}
+
+// controlInput obsługuje panel na ekranie sterowania; wymaga trzymania mu.
+func (e *Engine) controlInput(ev panel.Event) {
+	c := e.control
+	defer e.touch()
+	tiles, pages := e.controlGrid()
+	if ev.Kind != panel.Turn && e.browse != nil && !e.browse.picked { // widać okładkę: naciśnięcie ją wybiera, a cofnięcie zamyka
+		if ev.Kind == panel.Round || ev.Kind == panel.Key && ev.Index == backKey {
+			e.dropBrowse()
+		} else {
+			e.pick(e.browse)
+		}
+		e.overlay = nil
+		return
+	}
+	if ev.Kind != panel.Turn && e.overlay != nil && time.Now().Before(e.overEnd) {
+		e.overlay = nil
+		return
+	}
+	switch {
+	case ev.Kind == panel.Turn:
+		if x, ok := e.entity(c.entity); ok && x.State != "offline" {
+			if knobs, own := x.knobs(); knobs[ev.Index] != "" {
+				seen := c.page == 0 && (own[ev.Index] || knobs[ev.Index] == knobs[big])
+				e.turn(ev.Index, config.Turn{Entity: c.entity, Level: knobs[ev.Index], Quiet: seen}, ev.Delta)
+			}
+		}
+	case ev.Kind == panel.Round && ev.Index == right, ev.Kind == panel.Key && ev.Index == nextKey && pages > 1:
+		c.page = wrap(c.page, 1, pages)
+	case ev.Kind == panel.Round:
+		e.closeControl()
+	case ev.Kind == panel.Key && tiles[ev.Index].do != nil:
+		tiles[ev.Index].do()
+	}
+}
+
+// ---- wyłącznik czasowy ----
+
+// offDo to polecenie, które gasi urządzenie; puste, gdy wyłączanie po czasie nie ma sensu.
+func (x *Entity) offDo() string {
+	switch x.Kind {
+	case "vacuum", "camera", "cover":
+		return ""
+	}
+	if !x.can("toggle") && !x.can("power") {
+		return "" // zamek też ma „off”, ale to znaczy „otwórz”
+	}
+	for _, do := range [...]string{"off", "pause", "stop"} {
+		if x.can(do) && !x.can("open") {
+			return do
+		}
+	}
+	if x.Kind == "player" {
+		return "toggle"
+	}
+	return ""
+}
+
+func (e *Engine) offTile(x *Entity) tile {
+	id, name := x.ID, x.Name
+	if at, ok := e.offAt[id]; ok {
+		n := int(time.Until(at).Minutes()) + 1
+		return tile{render.Look{State: "on", Big: fmt.Sprintf("%d:%02d", n/60, n%60), Label: "do wyłącz."}, func() { delete(e.offAt, id) }}
+	}
+	return tile{render.Look{State: "info", Icon: "timer", Label: "Wyłącz za"}, func() {
+		e.dial = newDial("Wyłącz za", "timer", e.offLast, func(n int) {
+			e.offLast, e.offAt[id] = n, time.Now().Add(time.Duration(n)*time.Second)
+			log.Printf("%s wyłączy się za %d s", name, n)
+		})
+	}}
+}
+
+// offDue gasi to, czemu minął czas; wymaga trzymania mu.
+func (e *Engine) offDue(now time.Time) {
+	for id, at := range e.offAt {
+		if now.Before(at) {
+			continue
+		}
+		x, ok := e.entities[id]
+		if (!ok || x.State == "offline") && now.Sub(at) < offWait {
+			continue // chwilowy brak łączności albo ponowne uruchomienie modułu
+		}
+		delete(e.offAt, id)
+		if x.State == "on" && x.offDo() != "" {
+			go func() {
+				if err := e.Do(config.Action{Entity: id, Do: x.offDo()}); err != nil {
+					log.Printf("wyłącznik czasowy, %s: %v", x.Name, err)
+				}
+			}()
+		}
+	}
+}

@@ -295,7 +295,8 @@ func (s *Server) private(m *http.ServeMux) {
 			return nil, errors.New("niedozwolona wartość")
 		}
 		if p.Brightness < 0 || p.Brightness > 100 || p.SleepMin < 0 || p.SaverMin < 0 || p.SaverDay < 1 || p.SaverDay > 100 || p.SaverNight < 1 || p.SaverNight > 100 ||
-			p.NightFrom < 0 || p.NightFrom > 23 || p.NightTo < 0 || p.NightTo > 23 || p.ImageSize != 0 && (p.ImageSize < 32 || p.ImageSize > 128) {
+			p.NightFrom < 0 || p.NightFrom > 23 || p.NightTo < 0 || p.NightTo > 23 || p.ImageSize != 0 && (p.ImageSize < 32 || p.ImageSize > 128) ||
+			p.IconSize != 0 && (p.IconSize < 40 || p.IconSize > 80) || max(p.ShiftX, -p.ShiftX, p.ShiftY, -p.ShiftY) > 12 || p.Fill != "" && p.Fill != config.FillTiles && p.Fill != config.FillOld {
 			return nil, errors.New("niedozwolona wartość")
 		}
 		if p.Rotate != nil && *p.Rotate%90 != 0 {
@@ -357,11 +358,14 @@ func (s *Server) private(m *http.ServeMux) {
 		return map[string]any{"custom": render.Custom.List()}, nil
 	}))
 	m.HandleFunc("PUT /api/updates", s.json(func(r *http.Request) (any, error) {
-		var u config.Updates
+		u := s.Cfg.Get().Updates
 		if err := body(r, &u); err != nil {
 			return nil, err
 		}
-		return nil, s.Cfg.Update(func(c *config.Config) error { c.Updates = u; return nil })
+		if u.Hour < 0 || u.Hour > 23 {
+			return nil, errors.New("nie ma takiej godziny")
+		}
+		return nil, s.Cfg.Update(func(c *config.Config) error { u.Skip = c.Updates.Skip; c.Updates = u; return nil })
 	}))
 	post("/api/do", func(r *http.Request) (any, error) {
 		var a config.Action
@@ -477,12 +481,15 @@ func (s *Server) private(m *http.ServeMux) {
 		return s.Net.Status().Networks, nil
 	})
 	post("/api/update/check", func(r *http.Request) (any, error) { s.check(r.Context()); return s.updateState(), nil })
-	post("/api/update/install", func(*http.Request) (any, error) { return nil, s.startUpdate() })
+	post("/api/update/install", func(*http.Request) (any, error) { return nil, s.startUpdate(false) })
 	post("/api/update/previous", func(*http.Request) (any, error) {
 		if err := s.Boot.CanTry(); err != nil {
 			return nil, err
 		}
 		time.AfterFunc(time.Second, func() { // przeglądarka musi zdążyć dostać odpowiedź
+			if err := s.Cfg.Update(func(c *config.Config) error { c.Updates.Skip = s.Version; return nil }); err != nil {
+				log.Printf("poprzednia wersja: %v", err)
+			}
 			s.Prepare()
 			if err := s.Boot.Try(); err != nil {
 				log.Printf("poprzednia wersja: %v", err)
@@ -632,7 +639,54 @@ func (s *Server) install(ctx context.Context, id string) error {
 	return errors.New("nie ma takiego modułu w sklepie")
 }
 
-func (s *Server) startUpdate() error {
+// AutoUpdate raz na dobę o wybranej godzinie szuka nowej wersji systemu i ją instaluje, jeśli użytkownik to włączył.
+func (s *Server) AutoUpdate(ctx context.Context) {
+	last := time.Time{}
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Minute):
+		}
+		if now := time.Now(); now.Sub(last) >= autoRetry && s.autoDue(now) {
+			last = now
+			s.autoUpdate(ctx)
+		}
+	}
+}
+
+const autoRetry = 20 * time.Minute // tyle czeka następna próba w tej samej godzinie, gdy nie ma sieci albo ktoś używa panelu
+
+var autoIdle = 10 * time.Minute // tyle panel musi być nieużywany
+
+func (s *Server) autoDue(now time.Time) bool {
+	c := s.Cfg.Get()
+	u := c.Updates
+	if l, err := time.LoadLocation(c.TimeZone); err == nil {
+		now = now.In(l)
+	}
+	return u.Auto && now.Year() > 2024 && now.Hour() == u.Hour && !s.Boot.Trial() && s.Engine.Idle(autoIdle) // bez sieci zegar stoi w 1970 roku
+}
+
+func (s *Server) autoUpdate(ctx context.Context) {
+	s.check(ctx)
+	st := s.updateState()
+	switch {
+	case st.Error != "":
+		log.Printf("automatyczna aktualizacja: %s", st.Error)
+	case st.Latest == "":
+	case st.Latest == s.Failed, st.Latest == s.Cfg.Get().Updates.Skip:
+		log.Printf("automatyczna aktualizacja: pomijam wersję %s, bo panel się z niej wycofał", st.Latest)
+	default:
+		log.Printf("automatyczna aktualizacja do wersji %s", st.Latest)
+		if err := s.startUpdate(true); err != nil {
+			log.Printf("automatyczna aktualizacja: %v", err)
+		}
+	}
+}
+
+// startUpdate pobiera nową wersję i uruchamia ją próbnie. Automatyczna nie zajmuje ekranów, więc nie świeci w nocy.
+func (s *Server) startUpdate(auto bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.upd.Stage != "" {
@@ -648,6 +702,9 @@ func (s *Server) startUpdate() error {
 			s.mu.Lock()
 			s.upd.Percent = p
 			s.mu.Unlock()
+			if auto {
+				return
+			}
 			l := core.Looks{{State: "info", Icon: "download", Label: "Nowa wersja"}, {State: "info", Big: strconv.Itoa(p) + "%", Label: rel.Version}, {State: "empty"}}
 			for i := range 3 {
 				l[3+i] = render.Look{State: "empty", Bar: &render.Bar{Fill: float64(p)/100*3 - float64(i)}}
@@ -658,11 +715,16 @@ func (s *Server) startUpdate() error {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 		defer cancel()
 		err := s.Boot.Install(ctx, s.Client, rel, func(done, total int64) { show(int(done * 100 / total)) })
+		if err == nil && auto && !s.Engine.Idle(autoIdle) {
+			err = errors.New("ktoś używa panelu, więc nowa wersja poczeka")
+		}
 		if err == nil {
 			s.mu.Lock()
 			s.upd.Stage = "reboot"
 			s.mu.Unlock()
-			s.Takeover("aktualizacja", &core.Looks{{State: "nav", Icon: "power", Label: "Restart"}, {State: "empty"}, {State: "empty"}, {State: "empty"}, {State: "empty"}, {State: "empty"}})
+			if !auto {
+				s.Takeover("aktualizacja", &core.Looks{{State: "nav", Icon: "power", Label: "Restart"}, {State: "empty"}, {State: "empty"}, {State: "empty"}, {State: "empty"}, {State: "empty"}})
+			}
 			time.Sleep(1500 * time.Millisecond)
 			s.Prepare()
 			err = s.Boot.Try()

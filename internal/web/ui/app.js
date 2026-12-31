@@ -426,7 +426,9 @@ function range(entity, id) {
 }
 const fixed = l => l.id !== '@page' && l.unit !== 'time' && !l.step; // poziom, który ma sens ustawić jednym naciśnięciem
 // Wybór polecenia: urządzenie, a potem co ma zrobić.
-function actionEditor(label, value, set, prefer) {
+// Przytrzymanie bez własnego polecenia otwiera ekran sterowania albo ustawianie minutnika.
+const heldName = o => { const e = byId[o.entity], can = id => ((e || {}).actions || []).some(a => a.id === id); return can('@panel') ? 'Domyślnie: ekran sterowania' : e && e.dial && can('step') && (o.press || {}).do !== 'step' ? 'Domyślnie: ustaw inny czas' : 'Nic'; };
+function actionEditor(label, value, set, prefer, none) {
   const can = e => (e.actions || []).length || (e.levels || []).some(fixed);
   const e = value && byId[value.entity];
   const pickEntity = id => {
@@ -434,7 +436,7 @@ function actionEditor(label, value, set, prefer) {
     const x = byId[id];
     set({ entity: id, do: x.actions && x.actions.length ? x.actions[0].id : 'level:' + x.levels[0].id, value: x.actions && x.actions.length ? undefined : range(id, x.levels[0].id).mid });
   };
-  const kids = [entitySelect(value ? value.entity : '', pickEntity, can, 'Nic')];
+  const kids = [entitySelect(value ? value.entity : '', pickEntity, can, none || 'Nic')];
   if (value && e) {
     const list = (e.actions || []).map(a => [a.id, a.label]).concat((e.levels || []).filter(fixed).map(l => ['level:' + l.id, 'Ustaw: ' + l.label.toLowerCase()]));
     if (!list.some(o => o[0] === value.do)) list.unshift([value.do, value.do]);
@@ -446,7 +448,7 @@ function actionEditor(label, value, set, prefer) {
     !value && prefer && h('button.btn.small', { type: 'button', onclick: () => pickEntity(prefer) }, 'Steruj tym urządzeniem'));
 }
 const holdEditor = (o) => view.panel && !view.hold ? h('p.hint', null, 'Ta wersja panelu nie wykrywa przytrzymania.')
-  : actionEditor('Po przytrzymaniu', o.hold, v => change(() => { o.hold = v; }));
+  : actionEditor('Po przytrzymaniu', o.hold, v => change(() => { o.hold = v; }), null, heldName(o));
 
 const SW = [['#000000', '#EEF1F3', 'Czarne'], ['#FFB020', '#1A1300', 'Bursztynowe'], ['#262C31', '#C3CCD2', 'Grafitowe'], ['#1F5FD0', '#FFFFFF', 'Niebieskie'], ['#0E6B5C', '#FFFFFF', 'Morskie'], ['#A3211B', '#FFFFFF', 'Czerwone'], ['#EEF1F3', '#14181B', 'Białe']];
 
@@ -820,7 +822,15 @@ function drawSystem() {
   const p = cfg.panel, savePanel = async v => { await api('PUT', 'panel', v); Object.assign(p, v); };
   const quiet = f => e => f(e).catch(x => toast(x.message, true));
   const saveImage = v => savePanel(v).catch(x => toast(x.message, true));
+  const steps = (less, more) => Array.from({ length: 17 }, (_, i) => i - 8).map(n => [n, n ? `${Math.abs(n)} px ${n < 0 ? less : more}` : 'Bez przesunięcia']);
   const sizes = [[0, 'Dobierz automatycznie']].concat([60, 64, 68, 72, 76, 80, 84, 88, 96, 104, 112, 126].map(n => [n, `${n} × ${n} pikseli`]));
+  const fresh = h('div.col', null,
+    field('Wielkość ikon', select([[0, 'Na cały klawisz'], [72, 'Trochę mniejsze'], [66, 'Mniejsze'], [58, 'Małe'], [50, 'Bardzo małe']], p.iconSize || 0, v => saveImage({ iconSize: +v }))),
+    field('Przesuń obraz w poziomie', select(steps('w lewo', 'w prawo'), p.shiftX || 0, v => saveImage({ shiftX: +v }))),
+    field('Przesuń obraz w pionie', select(steps('w górę', 'w dół'), p.shiftY || 0, v => saveImage({ shiftY: +v })), 'Gdyby ikony nie były dokładnie na środku klawiszy. Zmiana działa od razu.'));
+  const old = field('Wielkość obrazków na klawiszach', select(sizes, p.imageSize || 0, v => saveImage({ imageSize: +v })), 'Panel rysuje obrazek od lewego dolnego rogu klawisza, dlatego większy będzie ucięty z prawej i od góry.');
+  const fillBox = () => { fresh.hidden = p.fill === 'stary'; old.hidden = p.fill !== 'stary'; };
+  fillBox();
   const panelCard = h('section.card', null, h('h2', null, 'Panel'), h('p.dim', null, view.panel ? 'Podłączony: AKP03E, ' + view.panel : 'Panel nie jest podłączony.'),
     field('Jasność', h('input', { type: 'range', min: 5, max: 100, value: ((byId['core:panel'] || {}).levels || [{ value: p.brightness }])[0].value, onchange: quiet(e => savePanel({ brightness: +e.target.value })) })),
     field('Wygaś ekrany po', select([[5, '5 minutach'], [10, '10 minutach'], [30, '30 minutach'], [60, 'godzinie'], [0, 'nigdy']], p.sleepMin, v => savePanel({ sleepMin: +v }).catch(x => toast(x.message, true)))),
@@ -828,7 +838,8 @@ function drawSystem() {
     act('Ustaw klawisze na samym panelu', 'small', () => api('POST', 'do', { entity: 'core:panel', do: 'setup' }), { disabled: !view.panel }),
     h('p.dim', null, 'To samo otwiera przytrzymanie środkowego okrągłego przycisku przez 2 sekundy.'),
     field('Pierwsze naciśnięcie po wygaszeniu', select([['', 'Tylko budzi panel'], ['1', 'Budzi i działa']], p.wakeActs ? '1' : '', v => savePanel({ wakeActs: !!v }).catch(x => toast(x.message, true)))),
-    field('Wielkość obrazków na klawiszach', select(sizes, p.imageSize || 0, v => saveImage({ imageSize: +v })), 'Zmiana działa od razu. Producent używa 64 × 64. Jeśli przy innej wielkości obraz się rozsypie, wróć do niej, a w razie potrzeby odłącz i podłącz panel.'),
+    field('Obraz na klawiszach', select([['', 'Na całym klawiszu, wyśrodkowany'], ['osobno', 'Wyśrodkowany, bez lewego i dolnego brzegu'], ['stary', 'Jak w wersji 1.3']], p.fill || '', async v => { await saveImage({ fill: v }); fillBox(); }), 'Gdyby na całym klawiszu obraz się rozsypał, wybierz drugą możliwość.'), fresh,
+    old,
     field('Obrót obrazków', select([['', 'Dobierz automatycznie'], [0, 'Bez obrotu'], [90, '90°'], [180, '180°'], [270, '270°']], p.rotate ?? '', v => saveImage({ rotate: v === '' ? null : +v }))));
   const u = cfg.updates, saveUpd = v => { Object.assign(u, v); return api('PUT', 'updates', u); };
   const file = h('input', { type: 'file', accept: 'application/json', hidden: true, onchange: async e => {
@@ -836,9 +847,12 @@ function drawSystem() {
     if (!f || !confirm('Zastąpić obecne ustawienia kopią? Panel uruchomi się ponownie.')) return;
     try { await api('POST', 'restore', await f.text()); waitForReboot(); } catch (x) { toast(x.message, true); }
   } });
+  const autoBox = h('div', { hidden: !u.auto }, field('Godzina aktualizacji', select(Array.from({ length: 24 }, (_, n) => [n, n + ':00']), u.hour, v => saveUpd({ hour: +v }).catch(x => toast(x.message, true))),
+    'Panel sam pobierze nową wersję i uruchomi się ponownie, jeśli nikt go wtedy nie używa i nie działa minutnik. Gdy nowa wersja nie zadziała, wróci poprzednia.'));
   const updCard = h('section.card', null, h('h2', null, 'Aktualizacje i kopia'),
-    h('label.check', null, h('input', { type: 'checkbox', checked: u.check, onchange: quiet(e => saveUpd({ check: e.target.checked })) }), 'Sprawdzaj GitHub po wejściu do konfiguracji'),
+    h('label.check', null, h('input', { type: 'checkbox', checked: u.check, onchange: quiet(e => saveUpd({ check: e.target.checked })) }), 'Sprawdzaj, czy jest nowa wersja, po wejściu do konfiguracji'),
     h('label.check', null, h('input', { type: 'checkbox', checked: u.modules, onchange: quiet(e => saveUpd({ modules: e.target.checked })) }), 'Aktualizuj też moduły'),
+    h('label.check', null, h('input', { type: 'checkbox', checked: u.auto, onchange: quiet(async e => { await saveUpd({ auto: e.target.checked }); autoBox.hidden = !u.auto; }) }), 'Aktualizuj system automatycznie'), autoBox,
     h('hr'), h('p.hint', null, 'Kopia zawiera klucze urządzeń. Trzymaj ją w bezpiecznym miejscu.'),
     h('div.row', null, h('a.btn.small', { href: '/api/backup', style: 'display:flex;align-items:center;text-decoration:none;color:inherit' }, 'Pobierz kopię'), h('button.btn.small', { type: 'button', onclick: () => file.click() }, 'Wczytaj kopię'), file),
     h('hr'), h('div.row', null, act('Uruchom ponownie', 'small', async () => { if (confirm('Uruchomić panel ponownie?')) { await api('POST', 'restart', {}); waitForReboot(); } }),

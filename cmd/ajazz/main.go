@@ -144,6 +144,7 @@ func run(data, bootDir string, port int, pi bool, logs *ring) error {
 		go netcfg.SyncTime(ctx, func() { log.Print("zegar ustawiony"); engine.Reload() })
 		go watchdog(ctx, engine)
 		go h.confirm(ctx)
+		go srv.AutoUpdate(ctx)
 	}
 
 	pkgs, err := modules.LoadDir(builtin.FS)

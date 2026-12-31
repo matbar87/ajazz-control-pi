@@ -5,8 +5,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image"
+	"image/jpeg"
+	"image/png"
 	"io"
-	"reflect"
+	"maps"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -15,6 +19,7 @@ import (
 
 	"github.com/matbar87/ajazz-control-pi/internal/config"
 	"github.com/matbar87/ajazz-control-pi/internal/panel"
+	"github.com/matbar87/ajazz-control-pi/internal/render"
 )
 
 // module zapisuje polecenia, które dostał.
@@ -293,7 +298,7 @@ func TestKnobMusic(t *testing.T) {
 	}
 	e.Reload()
 	track := func(length float64, at time.Time) {
-		e.SetEntities("m", []Entity{{ID: "radio", Name: "Radio", State: "on", Icon: "speaker", Actions: []Choice{{"next", "Następny utwór"}},
+		e.SetEntities("m", []Entity{{ID: "radio", Name: "Radio", State: "on", Icon: "speaker", Actions: []Choice{{ID: "next", Label: "Następny utwór"}},
 			Levels: []Level{{ID: "position", Label: "Przewijanie", Unit: Time, Value: 50, Max: length, At: at.UnixMilli()}}}})
 	}
 	track(200, time.Now().Add(-10*time.Second))
@@ -496,78 +501,137 @@ func TestImageSize(t *testing.T) {
 func TestEditOnPanel(t *testing.T) {
 	e, m, _ := setup(t, true)
 	e.Title = func(string) string { return "Moduł M" }
-	e.SetEntities("m", []Entity{
-		{ID: "lampa", Name: "Lampa", Kind: "light", State: "on", Icon: "lamp", Actions: []Choice{{"toggle", "Przełącz"}, {"off", "Wyłącz"}}},
-		{ID: "radio", Name: "Radio", State: "off", Icon: "radio", Actions: []Choice{{"play", "Graj"}, {"stop", "Zatrzymaj"}}}})
-	turn := func(k, d int) { e.Input(panel.Event{Kind: panel.Turn, Index: k, Delta: d}) }
-	looks := func() Looks { return e.View().Looks }
-	keys := func() [6]*config.Key { return e.Cfg.Get().Pages[0].Keys }
-
-	e.press(panel.Round, 1, editHold+100*time.Millisecond)
-	if v := e.View(); !v.Editing || v.Looks[1].Text != "wybór klawisza" {
-		t.Fatalf("ustawianie się nie włączyło: %+v", v)
+	list := []Entity{
+		{ID: "lampa", Name: "Lampa", Kind: "light", State: "on", Icon: "lamp", Actions: []Choice{{ID: "toggle", Label: "Przełącz"}, {ID: "off", Label: "Wyłącz"}}},
+		{ID: "okl", Name: "Okładka", Kind: "cover", State: "off", Icon: "note", Actions: []Choice{{ID: "toggle", Label: "Graj"}}}}
+	for i := range 7 {
+		list = append(list, Entity{ID: fmt.Sprint("r", i), Name: fmt.Sprint("Radio ", i), State: "off", Icon: "radio", Actions: []Choice{{ID: "play", Label: "Graj"}, {ID: "stop", Label: "Zatrzymaj"}}})
 	}
-	turn(big, 1) // chowa opis
-	if l := looks(); !l[0].Frame || l[3].Big != "+" {
+	e.SetEntities("m", list)
+	turn := func(d int) { e.Input(panel.Event{Kind: panel.Turn, Index: big, Delta: d}) }
+	keys := func(p int) [6]*config.Key { return e.Cfg.Get().Pages[p].Keys }
+	// tap naciska kafelek z podanym napisem, tak jak człowiek.
+	tap := func(name string) {
+		t.Helper()
+		for i, l := range e.View().Looks {
+			if l.Label == name || l.Text == name {
+				e.press(panel.Key, i, 0)
+				return
+			}
+		}
+		t.Fatalf("nie widać kafelka %q: %+v", name, e.View().Looks)
+	}
+
+	hint := func() bool { return e.View().Looks[1].Text == "trzymaj dalej" }
+	e.Input(panel.Event{Kind: panel.Round, Index: 1, Down: true})
+	until(t, "podpowiedź o trzymaniu", hint)
+	e.Input(panel.Event{Kind: panel.Round, Index: 1})
+	if hint() || e.View().Editing {
+		t.Error("podpowiedź została po puszczeniu")
+	}
+	e.Input(panel.Event{Kind: panel.Round, Index: 1, Down: true})
+	until(t, "ustawianie", func() bool { return e.View().Editing })
+	e.Input(panel.Event{Kind: panel.Round, Index: 1})
+	if l := e.View().Looks; l[1].Text != "Dom" || l[1].Label != "1 z 4" || l[3].Label != "Zakończ" {
+		t.Errorf("opis: %+v", l)
+	}
+	e.press(panel.Key, 0, 0) // chowa opis, a nie otwiera klawisza, którego nie widać
+	if l := e.View().Looks; !l[0].Frame || l[3].Big != "+" {
 		t.Errorf("widok strony: %+v", l)
 	}
-	for range 3 {
-		turn(big, 1)
+	e.press(panel.Key, 3, 0) // wolny klawisz: moduł, urządzenie, gotowe
+	tap("Moduł M")
+	if l := e.View().Looks; l[5].Label != "1 z 3" || l[3].Label != "Wstecz" {
+		t.Errorf("urządzenia: %+v", l)
 	}
-	e.press(panel.Knob, big, 0) // klawisz 4, dotąd wolny
-	if l := looks(); l[1].Text != "Pusty klawisz" || l[2].Text != "Nic" {
-		t.Errorf("pusty klawisz: %+v", l)
+	turn(1)
+	tap("Radio 3")
+	k := keys(0)[3]
+	if k == nil || k.Entity != "m:r3" || k.Press == nil || k.Press.Do != "play" || e.View().Layout != 1 {
+		t.Fatalf("nowy klawisz: %+v", k)
 	}
-	turn(left, 1)
-	turn(big, 1)
-	turn(right, 1)
-	if l := looks(); l[1].Text != "Moduł M" || l[2].Text != "Radio" || l[3].Text != "Zatrzymaj" || l[0].Icon != "radio" {
-		t.Errorf("wybór: %+v", l)
-	}
-	e.press(panel.Key, 4, 0) // wygląd
-	turn(big, 2)
-	turn(right, 1)
-	if keys()[3] != nil {
-		t.Error("klawisz zapisał się przed zatwierdzeniem")
-	}
-	e.press(panel.Key, 5, 0) // zapisz
-	k := keys()[3]
-	if k == nil || k.Entity != "m:radio" || k.Press == nil || k.Press.Do != "stop" || k.Hold == nil || k.Hold.Do != "play" || k.Looks["on"].Bg != "#FFB020" {
-		t.Fatalf("zapisany klawisz: %+v", k)
-	}
-	if e.View().Layout != 1 {
-		t.Error("przeglądarka nie dowie się o zmianie")
+	if l := e.View().Looks; l[4].Big != "+" {
+		t.Errorf("po wyborze powinna być strona: %+v", l)
 	}
 
-	// Klawisz z niedostępnym urządzeniem i cofnięcie bez zmian.
-	e.press(panel.Key, 2, 0)
-	if l := looks(); l[1].Text != "Niedostępne" {
-		t.Errorf("niedostępne urządzenie: %+v", l)
+	e.press(panel.Key, 3, 0) // zajęty: menu
+	tap("Działanie")
+	tap("Naciśnięcie")
+	tap("Zatrzymaj")
+	tap("Trzymanie")
+	tap("Graj")
+	e.press(panel.Round, left, 0) // z działania do menu
+	tap("Wygląd")
+	tap("Kolor tła")
+	tap("Bursztyn")
+	if k := keys(0)[3]; k.Press.Do != "stop" || k.Hold == nil || k.Hold.Do != "play" || k.Looks["on"].Bg != "#FFB020" || k.Looks["off"].Bg != "" {
+		t.Errorf("zmieniony klawisz: %+v", k)
 	}
-	turn(right, 1)
-	turn(left, 1)
-	e.press(panel.Round, left, 0)
-	if k := keys()[2]; k == nil || k.Entity != "m:brak" || k.Name != "Stara" {
-		t.Errorf("cofnięcie zmieniło klawisz: %+v", k)
+	tap("Ikona")
+	for range 200 {
+		turn(1)
 	}
-	turn(left, 1) // przesunięcie klawisza 3 na miejsce 4
-	e.press(panel.Round, left, 0)
-	if k := keys(); k[3].Entity != "m:brak" || k[2].Entity != "m:radio" {
-		t.Error("klawisze nie zamieniły się miejscami")
+	e.press(panel.Key, 0, 0)
+	if k := keys(0)[3]; k.Looks["off"].Icon == "" || k.Looks["on"].Bg != "#FFB020" {
+		t.Errorf("ikona: %+v", k)
 	}
+	tap("Wstecz")
+	tap("Zmień")
+	tap("Moduł M")
+	tap("Okładka")
+	tap("Wygląd")
+	tap("Kolor tła")
+	tap("Bursztyn") // w ciszy, ale musi być widać także, gdy coś gra
+	if k := keys(0)[3]; k.Entity != "m:okl" || k.Looks["info"].Bg != "#FFB020" {
+		t.Errorf("okładka: %+v", k)
+	}
+	tap("Wstecz")
+
+	tap("Przenieś") // na inną stronę, z zamianą
+	turn(1)
+	if l := e.View().Looks; l[1].Text != "Dwa" || l[3].Label != "Wstecz" {
+		t.Errorf("strona przy przenoszeniu: %+v", l)
+	}
+	e.press(panel.Key, 0, 0)
+	e.press(panel.Key, 5, 0)
+	if a, b := keys(0)[3], keys(1)[5]; a != nil || b == nil || b.Entity != "m:okl" {
+		t.Errorf("przeniesienie: %+v %+v", a, b)
+	}
+	e.press(panel.Key, 5, 0)
+	tap("Usuń")
+	tap("Wstecz")
+	if keys(1)[5] == nil {
+		t.Error("cofnięcie usunęło klawisz")
+	}
+	tap("Usuń")
+	tap("Usuń")
+	if keys(1)[5] != nil {
+		t.Error("klawisz nie został usunięty")
+	}
+
+	for range 2 { // wygaszacz jest za ostatnią stroną i nie ma poleceń
+		turn(1)
+	}
+	e.press(panel.Key, 0, 0)
+	e.press(panel.Key, 0, 0)
+	if l := e.View().Looks; slices.ContainsFunc(l[:], func(l render.Look) bool { return l.Label == "Działanie" }) {
+		t.Error("wygaszacz nie wykonuje poleceń")
+	}
+	tap("Zmień")
+	tap("Moduł M")
+	tap("Lampa")
+	if k := e.Cfg.Get().Saver.Keys[0]; k.Entity != "m:lampa" || k.Press != nil {
+		t.Errorf("wygaszacz: %+v", k)
+	}
+	e.press(panel.Round, big, 0) // środkowy kończy z każdego miejsca
 	if e.View().Editing || len(m.take()) != 0 {
 		t.Error("ustawianie wykonało polecenie albo się nie skończyło")
 	}
-	e.press(panel.Round, 1, 0) // krótkie naciśnięcie działa po staremu
-	e.press(panel.Key, 2, 0)
-	expect(t, m, "radio stop")
 }
 
 func TestEditSurvivesChanges(t *testing.T) {
 	e, _, _ := setup(t, true)
-	lamp := Entity{ID: "lampa", Name: "Lampa", State: "on", Icon: "lamp", Actions: []Choice{{"toggle", "Przełącz"}, {"off", "Wyłącz"}}}
-	okl := Entity{ID: "okl", Name: "Okładka", Kind: "cover", State: "off", Icon: "note", Actions: []Choice{{"toggle", "Graj"}}}
-	e.SetEntities("m", []Entity{lamp, okl})
+	lamp := Entity{ID: "lampa", Name: "Lampa", State: "on", Icon: "lamp", Actions: []Choice{{ID: "toggle", Label: "Przełącz"}, {ID: "off", Label: "Wyłącz"}}}
 	start := func() {
 		t.Helper()
 		e.mu.Lock()
@@ -580,67 +644,199 @@ func TestEditSurvivesChanges(t *testing.T) {
 		if v := e.View(); !v.Editing || v.Asleep {
 			t.Fatalf("ustawianie się nie utrzymało: %+v", v)
 		}
-		e.press(panel.Key, 5, 0) // chowa opis
+		e.press(panel.Key, 0, 0) // chowa opis
 	}
-	turn := func(k, d int) { e.Input(panel.Event{Kind: panel.Turn, Index: k, Delta: d}) }
+	set := func(f func(*config.Config)) {
+		t.Helper()
+		if err := e.Cfg.Update(func(c *config.Config) error { f(c); return nil }); err != nil {
+			t.Fatal(err)
+		}
+		e.Reload()
+	}
+	e.SetEntities("m", []Entity{lamp})
+	// Urządzenie znika na każdym z ekranów.
+	for v := viewHome; v <= viewDevices; v++ {
+		start()
+		e.press(panel.Key, 0, 0)
+		e.mu.Lock()
+		e.edit.show(v)
+		e.edit.group, e.edit.from, e.edit.page = "m", "dom", 1
+		e.mu.Unlock()
+		e.SetEntities("m", nil)
+		_ = e.View()
+		e.press(panel.Key, 5, 0)
+		e.press(panel.Key, 0, 0)
+		_ = e.View()
+		e.SetEntities("m", []Entity{lamp})
+		set(func(c *config.Config) {
+			c.Pages[0].Keys = [6]*config.Key{{Entity: "m:lampa"}, {Entity: "m:lampa"}}
+		})
+		if err := e.Do(config.Action{Entity: "core:page.dwa", Do: "open"}); err != nil {
+			t.Fatal(err)
+		}
+		if e.View().Editing {
+			t.Error("zmiana strony nie zakończyła ustawiania")
+		}
+		_ = e.Do(config.Action{Entity: "core:page.dom", Do: "open"})
+	}
 	start()
-	e.press(panel.Key, 3, 0)
-	turn(left, 1)
-	turn(right, 1)
-	e.SetEntities("m", []Entity{{ID: "lampa", Name: "Lampa", State: "on"}}) // moduł wstał bez poleceń
-	_ = e.View()
-	e.press(panel.Key, 4, 0)
-	_ = e.View()
-	e.SetEntities("m", nil)
-	_ = e.View()
-	before := e.Cfg.Get().Pages
-	if err := e.Do(config.Action{Entity: "core:page.dwa", Do: "open"}); err != nil {
-		t.Fatal(err)
+	e.press(panel.Key, 1, 0)
+	set(func(c *config.Config) { c.Pages[0].Keys[1] = nil }) // usunięty w przeglądarce
+	if l := e.View().Looks; l[1].Big != "+" {
+		t.Errorf("menu usuniętego klawisza: %+v", l)
 	}
-	if e.View().Editing || !reflect.DeepEqual(before, e.Cfg.Get().Pages) {
-		t.Error("zmiana strony nie zakończyła ustawiania klawisza")
-	}
-
-	// Niezapisana zamiana przetrwa zmianę ustawień, a skasowana strona kończy ustawianie.
-	e.SetEntities("m", []Entity{lamp, okl})
-	if err := e.Do(config.Action{Entity: "core:page." + before[0].ID, Do: "open"}); err != nil {
-		t.Fatal(err)
-	}
-	start()
-	turn(left, 1)
-	turn(left, -1)
-	was := e.View().Looks
-	turn(left, 1)
-	e.Reload()
-	if now := e.View().Looks; !e.View().Editing || now[1].Label != was[0].Label {
-		t.Errorf("zamiana zniknęła: %+v", now)
-	}
-	if err := e.Cfg.Update(func(c *config.Config) error { c.Pages = c.Pages[1:]; return nil }); err != nil {
-		t.Fatal(err)
-	}
-	e.Reload()
+	set(func(c *config.Config) { c.Pages = c.Pages[1:] })
 	if e.View().Editing {
 		t.Error("ustawianie strony, której nie ma")
 	}
+}
 
-	// Tło okładki ustawione w ciszy widać także wtedy, gdy coś gra.
-	start()
-	e.press(panel.Key, 3, 0)
-	turn(left, 1)
-	turn(big, 1)
-	e.press(panel.Key, 4, 0)
-	turn(big, 2)
-	e.press(panel.Key, 5, 0)
-	if k := e.Cfg.Get().Pages[0].Keys[3]; k == nil || k.Entity != "m:okl" || k.Looks["info"].Bg != "#FFB020" {
-		t.Errorf("tło okładki: %+v", k)
+func TestControl(t *testing.T) {
+	e, m, _ := setup(t, true)
+	set := func(bri float64, state string) {
+		var many []Choice
+		for i := range 6 {
+			many = append(many, Choice{ID: fmt.Sprint("app:", i), Label: fmt.Sprint("Włącz: Program ", i)})
+		}
+		e.SetEntities("m", []Entity{
+			{ID: "lampa", Name: "Lampa", Kind: "light", State: state, Icon: "lamp", Actions: []Choice{{ID: "toggle", Label: "Przełącz"}, {ID: "on", Label: "Włącz"}, {ID: "off", Label: "Wyłącz"}}, Levels: []Level{{ID: "brightness", Label: "Jasność", Value: bri}}},
+			{ID: "klima", Name: "Klima", Kind: "climate", State: "on", Icon: "ac", Actions: append([]Choice{{ID: "toggle", Label: "Przełącz"}, {ID: "off", Label: "Wyłącz"}, {ID: "warmer", Label: "Cieplej"}, {ID: "mode:cool", Label: "Chłodzenie", On: true}, {ID: "mode:next", Label: "Następny tryb"}, {ID: "quiet", Label: "Cichy", On: true}}, many...),
+				Levels: []Level{{ID: "temp", Label: "Temperatura", Value: 22, Min: 16, Max: 30, Unit: "°"}, {ID: "fan", Label: "Nawiew", Value: 40}}},
+			{ID: "zamek", Name: "Zamek", Kind: "switch", State: "on", Icon: "key", Actions: []Choice{{ID: "on", Label: "Zamknij"}, {ID: "off", Label: "Otwórz"}}},
+			{ID: "gra", Name: "Gra", Kind: "speaker", State: "on", Icon: "speaker", Actions: []Choice{{ID: "toggle", Label: "Graj"}, {ID: "pause", Label: "Wstrzymaj"}}, Levels: []Level{{ID: "volume", Label: "Głośność", Value: 30}, {ID: "position", Label: "Przewijanie", Unit: Time, Value: 65, Max: 200}},
+				Lists: []List{{ID: "songs", Label: "Wybór utworu", Items: []Item{{ID: "a", Name: "Pierwszy"}, {ID: "b", Name: "Drugi"}}}}},
+			{ID: "gra.cover", Name: "Okładka", Kind: "cover", State: "info", Card: &Item{Name: "Pierwszy"}, Actions: []Choice{{ID: "toggle", Label: "Graj"}}},
+			{ID: "temp", Name: "Czujnik", Kind: "value", State: "info", Big: "20°"},
+		})
 	}
+	set(40, "on")
+	turn := func(k, d int) { e.Input(panel.Event{Kind: panel.Turn, Index: k, Delta: d}) }
+	open := func(id string) {
+		t.Helper()
+		if err := e.Do(config.Action{Entity: id, Do: "@panel"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	shut := func() bool { return e.View().Looks[3].Label != "Wstecz" }
+	tap := func(name string) {
+		t.Helper()
+		for i, l := range e.View().Looks {
+			if l.Label == name || l.Text == name || l.Big == name {
+				e.press(panel.Key, i, 0)
+				return
+			}
+		}
+		t.Fatalf("nie widać kafelka %q: %+v", name, e.View().Looks)
+	}
+
+	// Przytrzymanie klawisza bez własnego polecenia otwiera sterowanie, a krótkie naciśnięcie działa po staremu.
+	e.press(panel.Key, 1, 0)
+	expect(t, m, "lampa zle")
+	e.press(panel.Key, 1, holdTime+100*time.Millisecond)
+	until(t, "sterowanie", func() bool { return e.View().Looks[1].Big == "40%" && !shut() })
+	if l := e.View().Looks; l[0].Label != "Wyłącz" || l[0].State != "on" || l[1].Bar == nil {
+		t.Errorf("lampa: %+v", l)
+	}
+	turn(big, 1)
+	expect(t, m, "lampa brightness=42")
+	if e.View().Looks[1].Big != "42%" {
+		t.Error("nowy poziom nie jest widoczny od razu")
+	}
+	set(42, "on")
+	e.press(panel.Round, right, 0) // reszta kafelków
+	tap("50%")
+	expect(t, m, "lampa brightness=50")
+	e.press(panel.Round, right, 0)
+
+	// Wyłącznik czasowy: ustawia się jak minutnik i wraca na ekran sterowania.
+	tap("Wyłącz za")
+	if l := e.View().Looks; l[1].Big != "30" || l[3].Label != "Anuluj" {
+		t.Errorf("wyłącz za: %+v", l)
+	}
+	turn(left, 1)
+	e.press(panel.Key, 5, 0)
+	if l := e.View().Looks; !slices.ContainsFunc(l[:], func(l render.Look) bool { return l.Big == "0:31" && l.Label == "do wyłącz." }) {
+		t.Errorf("odliczanie do wyłączenia: %+v", l)
+	}
+	e.mu.Lock()
+	e.offAt["m:lampa"] = time.Now()
+	e.mu.Unlock()
+	expect(t, m, "lampa off")
+	e.mu.Lock() // niedostępne: wyłącznik czeka, aż wróci
+	e.offAt["m:lampa"] = time.Now()
+	e.mu.Unlock()
+	set(42, "offline")
+	time.Sleep(1300 * time.Millisecond)
+	if got := m.take(); len(got) != 0 {
+		t.Errorf("wyłączanie niedostępnego: %v", got)
+	}
+	set(42, "on")
+	expect(t, m, "lampa off")
+	set(0, "off")
+	tap("Wstecz")
+	if !shut() {
+		t.Error("sterowanie się nie zamknęło")
+	}
+
+	open("m:klima")
+	if l := e.View().Looks; l[1].Big != "22°" || l[0].Big != "40%" || l[2].Label != "Wyłącz" || l[5].Label != "1 z 3" {
+		t.Errorf("klimatyzacja: %+v", l)
+	}
+	turn(left, 1) // lewe zmienia nawiew
+	expect(t, m, "klima fan=42")
+	e.press(panel.Key, 5, 0)
+	if l := e.View().Looks; l[0].Label != "Chłodzenie" || l[1].State != "on" || l[1].Label != "Cichy" {
+		t.Errorf("tryb i funkcje: %+v", l)
+	}
+	tap("Cichy")
+	expect(t, m, "klima quiet")
+	turn(big, 1) // na dalszych stronach poziom widać przez chwilę na całym panelu
+	expect(t, m, "klima temp=23")
+	if l := e.View().Looks; l[1].Big != "23°" || l[4].Bar == nil {
+		t.Errorf("poziom na drugiej stronie: %+v", l)
+	}
+	e.press(panel.Round, big, 0) // chowa poziom
+	e.press(panel.Round, big, 0)
+	if !shut() {
+		t.Error("środkowy przycisk nie zamknął sterowania")
+	}
+
+	// Okładka i „co teraz gra” prowadzą do głośnika.
+	open("core:playing")
+	if l := e.View().Looks; l[1].Big != "30%" || l[0].Text != "Pierwszy" || l[0].Label != "Utwór" || l[2].Big != "1:05" {
+		t.Errorf("muzyka: %+v", l)
+	}
+	turn(left, 1)
+	if l := e.View().Looks; l[2].Text != "Drugi" {
+		t.Errorf("wybór utworu: %+v", l)
+	}
+	e.press(panel.Knob, left, 0)
+	expect(t, m, "gra pick:songsb")
+	if shut() {
+		t.Error("wybór utworu zamknął sterowanie")
+	}
+	open("m:zamek") // „off” zamka to „otwórz”, więc bez wyłącznika czasowego
+	if l := e.View().Looks; l[0].Label != "Zamknij" || l[1].Label != "Otwórz" || l[2].State != "empty" {
+		t.Errorf("zamek: %+v", l)
+	}
+	if err := e.Do(config.Action{Entity: "m:brak", Do: "@panel"}); err == nil {
+		t.Error("sterowanie nieznanym urządzeniem")
+	}
+	e.SetEntities("m", nil)
+	if l := e.View().Looks; l[0].State != "offline" {
+		t.Errorf("urządzenie zniknęło: %+v", l)
+	}
+	e.mu.Lock()
+	e.lastInput = time.Now().Add(-controlIdle - time.Second)
+	e.mu.Unlock()
+	until(t, "powrót na stronę", shut)
 }
 
 func TestScroll(t *testing.T) {
 	e, m, _ := setup(t, true)
 	set := func(at int) {
 		e.SetEntities("m", []Entity{{ID: "gra", Name: "Gra", State: "on", Icon: "note", Card: &Item{Name: fmt.Sprint("Utwór ", at)},
-			Actions: []Choice{{"toggle", "Graj"}, {"next", "Następny"}, {"prev", "Poprzedni"}},
+			Actions: []Choice{{ID: "toggle", Label: "Graj"}, {ID: "next", Label: "Następny"}, {ID: "prev", Label: "Poprzedni"}},
 			Lists:   []List{{ID: "songs", Label: "Utwory", At: at, Items: []Item{{ID: "a", Name: "A"}, {ID: "b", Name: "B"}, {ID: "c", Name: "C", Detail: "Zespół"}}}}}})
 	}
 	set(0)
@@ -684,7 +880,7 @@ func TestScroll(t *testing.T) {
 func TestSaver(t *testing.T) {
 	e, m, u := setup(t, true)
 	pic := func(st string) Entity {
-		return Entity{ID: "okl", Name: "Okładka", Kind: "cover", State: st, Label: "Utwór", Card: &Item{Name: "Utwór", Art: "http://x"}, Actions: []Choice{{"toggle", "x"}}}
+		return Entity{ID: "okl", Name: "Okładka", Kind: "cover", State: st, Label: "Utwór", Card: &Item{Name: "Utwór", Art: "http://x"}, Actions: []Choice{{ID: "toggle", Label: "x"}}}
 	}
 	e.Picture = func(mod, url string) string { return "a:" + mod + url }
 	e.SetEntities("m", []Entity{{ID: "lampa", Name: "Lampa", State: "on", Levels: []Level{{ID: "jasnosc", Value: 40}}}, pic("info")})
@@ -756,7 +952,7 @@ func TestDial(t *testing.T) {
 	e, m, _ := setup(t, true)
 	set := func(state string) {
 		e.SetEntities("m", []Entity{{ID: "min", Name: "Minutnik", Kind: "timer", State: state, Icon: "timer", Big: "5:00", Dial: 300,
-			Actions: []Choice{{"step", "Ustaw"}}, Levels: []Level{{ID: "set", Label: "Minuty", Value: 5, Max: 180, Step: 1}}}})
+			Actions: []Choice{{ID: "step", Label: "Ustaw"}}, Levels: []Level{{ID: "set", Label: "Minuty", Value: 5, Max: 180, Step: 1}}}})
 	}
 	set("info")
 	if err := e.Cfg.Update(func(c *config.Config) error {
@@ -825,4 +1021,130 @@ func TestDial(t *testing.T) {
 	e.mu.Unlock()
 	e.press(panel.Key, 4, 0)
 	expect(t, m, "min step")
+}
+
+// lcd rysuje obrazki tak jak panel: bez skalowania, od stałego punktu klawisza, a za duże przesuwa, żeby się zmieściły.
+func lcd(t *testing.T, raw []byte, sizes map[image.Point]int) *image.RGBA {
+	t.Helper()
+	o := image.NewRGBA(image.Rect(0, 0, 320, 240))
+	var pend []func()
+	for len(raw) >= 1025 {
+		d := raw[1:1025]
+		raw = raw[1025:]
+		switch {
+		case string(d[:8]) == "CRT\x00\x00CLE":
+			clear(o.Pix)
+		case string(d[:8]) == "CRT\x00\x00STP":
+			for _, f := range pend {
+				f()
+			}
+			pend = nil
+		case string(d[:8]) == "CRT\x00\x00BAT":
+			n, key := int(d[10])<<8|int(d[11]), int(d[12])-1
+			var b []byte
+			for len(b) < n {
+				b = append(b, raw[1:1025]...)
+				raw = raw[1025:]
+			}
+			im, err := jpeg.Decode(bytes.NewReader(b[:n]))
+			if err != nil {
+				t.Fatal(err)
+			}
+			w, h := im.Bounds().Dy(), im.Bounds().Dx() // na panelu obraz jest obrócony
+			sizes[image.Pt(w, h)]++
+			x, bottom := min([]int{20, 124, 228}[key%3], 320-w), max([]int{92, 195}[key/3], h)
+			pend = append(pend, func() {
+				for v := range h {
+					for u := range w {
+						o.Set(x+u, bottom-h+v, im.At(h-1-v, u))
+					}
+				}
+			})
+		}
+	}
+	return o
+}
+
+func TestScreen(t *testing.T) {
+	e, _, _ := setup(t, true)
+	e.SetEntities("m", []Entity{{ID: "lampa", Name: "Lampa", State: "on", Icon: "lamp"}, {ID: "nic", Name: "Czwartek", State: "off", Big: "31.12"}})
+	set := func(f func(*config.Config)) {
+		t.Helper()
+		if err := e.Cfg.Update(func(c *config.Config) error { f(c); return nil }); err != nil {
+			t.Fatal(err)
+		}
+		e.Reload()
+	}
+	set(func(c *config.Config) {
+		c.Panel.ImageSize = 126 // zostało ze starszej wersji
+		for i := range c.Pages[0].Keys {
+			c.Pages[0].Keys[i] = &config.Key{Entity: "m:nic"}
+		}
+		c.Pages[0].Keys[3] = &config.Key{Entity: "m:lampa"}
+	})
+	rev, _ := panel.RevisionFor(0x0300, 0x3002)
+	u := &usb{stop: make(chan struct{})}
+	defer u.Close()
+	go e.Attach(panel.New(u, rev))
+	view := func(want map[image.Point]int) *image.RGBA {
+		t.Helper()
+		time.Sleep(400 * time.Millisecond)
+		u.mu.Lock()
+		defer u.mu.Unlock()
+		got := map[image.Point]int{}
+		o := lcd(t, u.out.Bytes(), got)
+		if !maps.Equal(got, want) {
+			t.Errorf("wysłane obrazki: %v, powinno być %v", got, want)
+		}
+		if d := os.Getenv("ZRZUT"); d != "" {
+			f, _ := os.Create(fmt.Sprintf("%s-%d.png", d, len(got)*100+got[image.Pt(320, 240)]*10+got[image.Pt(88, 80)]))
+			_ = png.Encode(f, o)
+			f.Close()
+		}
+		return o
+	}
+	amber := func(o *image.RGBA, x, y int) bool { c := o.RGBAAt(x, y); return c.R > 200 && c.B < 90 }
+	white := func(o *image.RGBA, r image.Rectangle) image.Rectangle {
+		var in image.Rectangle
+		for y := r.Min.Y; y < r.Max.Y; y++ {
+			for x := r.Min.X; x < r.Max.X; x++ {
+				if o.RGBAAt(x, y).R > 110 {
+					in = in.Union(image.Rect(x, y, x+1, y+1))
+				}
+			}
+		}
+		return in
+	}
+	full, tile := image.Pt(320, 240), image.Pt(88, 80)
+	o := view(map[image.Point]int{full: 1})
+	for _, p := range []image.Point{{14, 131}, {87, 131}, {14, 205}, {87, 205}} {
+		if !amber(o, p.X, p.Y) {
+			t.Errorf("tło nie sięga rogu klawisza %v", p)
+		}
+	}
+	for i, w := range rev.Screen.Windows {
+		if i == 3 {
+			continue
+		}
+		in := white(o, w)
+		if l, r := in.Min.X-w.Min.X, w.Max.X-in.Max.X; l < 2 || r < 2 || max(l-r, r-l) > 2 {
+			t.Errorf("klawisz %d: %v w okienku %v", i+1, in, w)
+		}
+	}
+	// Zmiana ikony na jednym klawiszu nie rysuje całego ekranu, a zmiana koloru tła, które sięga brzegu, już tak.
+	e.SetEntities("m", []Entity{{ID: "lampa", Name: "Lampa", State: "on", Icon: "plug"}, {ID: "nic", Name: "Czwartek", State: "off", Big: "31.12"}})
+	view(map[image.Point]int{full: 1, tile: 1})
+	e.SetEntities("m", []Entity{{ID: "lampa", Name: "Lampa", State: "off", Icon: "plug"}, {ID: "nic", Name: "Czwartek", State: "off", Big: "31.12"}})
+	if o := view(map[image.Point]int{full: 2, tile: 1}); amber(o, 14, 205) {
+		t.Error("po zgaszeniu został brzeg")
+	}
+	set(func(c *config.Config) { c.Panel.Fill = config.FillTiles })
+	o = view(map[image.Point]int{full: 2, tile: 7})
+	for i, w := range rev.Screen.Windows {
+		if in := white(o, w); in.Min.X-w.Min.X < 2 || in.Max.Y >= rev.Screen.Origins[i].Y {
+			t.Errorf("osobno, klawisz %d: ucięty, %v w %v", i+1, in, w)
+		}
+	}
+	set(func(c *config.Config) { c.Panel.Fill, c.Panel.ImageSize = config.FillOld, 64 })
+	view(map[image.Point]int{full: 2, tile: 7, image.Pt(64, 64): 6})
 }

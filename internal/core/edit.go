@@ -3,8 +3,8 @@ package core
 import (
 	"cmp"
 	"errors"
+	"fmt"
 	"log"
-	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -14,12 +14,13 @@ import (
 	"github.com/matbar87/ajazz-control-pi/internal/render"
 )
 
-// Ustawianie klawiszy bez przeglądarki. Najpierw wybiera się klawisz na zwykłym widoku strony,
-// a potem widać jego podgląd i to, co zmienia każde pokrętło.
+// Ustawianie klawiszy bez przeglądarki. Najpierw naciska się klawisz na zwykłym widoku strony, a potem kolejne
+// kafelki: moduł, urządzenie, polecenie albo wygląd. Każdy wybór zapisuje się od razu.
 
 const (
-	editHold = 2 * time.Second // przytrzymanie środkowego przycisku
-	editIdle = 2 * time.Minute // po takiej ciszy panel wraca do pracy bez zapisywania klawisza
+	editHint = 700 * time.Millisecond // po tylu trzymania widać, że trzeba trzymać dalej
+	editHold = 2 * time.Second        // przytrzymanie środkowego przycisku
+	editIdle = 2 * time.Minute        // po takiej ciszy panel wraca do pracy
 )
 
 const (
@@ -28,33 +29,37 @@ const (
 	right = 2
 )
 
+// view to ekran ustawiania.
+type view int
+
+const (
+	viewHome view = iota // strona z klawiszami
+	viewMove             // ta sama strona, ale naciśnięcie wskazuje nowe miejsce
+	viewKey              // menu zajętego klawisza
+	viewDoing
+	viewPress
+	viewHold
+	viewLook
+	viewColor
+	viewIcon
+	viewRemove
+	viewGroups
+	viewDevices
+)
+
 type editor struct {
-	help   bool                     // pierwszy ekran z opisem
-	key    int                      // wybrany klawisz
-	saver  bool                     // zamiast strony widać klawisze wygaszacza
-	moved  bool                     // klawisze zamieniły się miejscami, a zapis czeka
-	before [config.Keys]*config.Key // klawisze strony sprzed zamiany
-
-	open   bool // edycja jednego klawisza; niżej jej stan
-	looks  bool // pokrętła zmieniają wygląd
-	orig   *config.Key
-	draft  *config.Key
-	groups []editGroup
-	group  int
-	item   int
-	press  int
-	hold   int
-	icon   int
-	bg     int
-}
-
-type editGroup struct {
-	name string
-	ids  []string
+	view  view
+	saver bool      // zamiast strony widać klawisze wygaszacza
+	title time.Time // do kiedy widać nazwę strony; po wejściu, aż ktoś czegoś dotknie
+	key   int       // ustawiany klawisz
+	page  int       // strona kafelków
+	group string    // wybrany moduł
+	from  string    // strona, z której klawisz się przenosi
+	bad   bool      // zapis się nie udał
 }
 
 // colors to te same tła, które proponuje konfigurator w przeglądarce.
-var colors = []struct{ bg, fg, name string }{{"", "", "Tło z motywu"}, {"#000000", "#EEF1F3", "Czarne"}, {"#FFB020", "#1A1300", "Bursztyn"}, {"#262C31", "#C3CCD2", "Grafit"},
+var colors = []struct{ bg, fg, name string }{{"", "", "Z motywu"}, {"#000000", "#EEF1F3", "Czarne"}, {"#FFB020", "#1A1300", "Bursztyn"}, {"#262C31", "#C3CCD2", "Grafit"},
 	{"#1F5FD0", "#FFFFFF", "Niebieskie"}, {"#0E6B5C", "#FFFFFF", "Morskie"}, {"#A3211B", "#FFFFFF", "Czerwone"}, {"#EEF1F3", "#14181B", "Białe"}}
 
 // startEdit włącza ustawianie; wymaga trzymania mu.
@@ -63,48 +68,67 @@ func (e *Engine) startEdit() {
 		return
 	}
 	e.dropBrowse()
-	e.overlay, e.follow, e.dial, e.saver = nil, nil, nil, false
 	e.wake()
-	e.edit = &editor{help: true}
+	e.overlay, e.follow, e.dial, e.control, e.saver = nil, nil, nil, nil, false
+	e.edit = &editor{title: time.Now().Add(editIdle)}
 	e.touch()
 }
 
-// stopEdit wraca do pracy; niezapisany klawisz zostaje po staremu. Wymaga trzymania mu.
 func (e *Engine) stopEdit() {
-	e.saveMoved()
 	e.edit = nil
 	e.touch()
 }
 
-func (e *Engine) saveMoved() {
-	if e.edit.moved {
-		e.edit.moved = false
-		if err := e.saveKeys(); err != nil {
-			log.Printf("zapis klawiszy: %v", err)
+func pageOf(l *config.Layout, id string) *config.Page {
+	if id == config.SaverID {
+		return l.Saver
+	}
+	for i := range l.Pages {
+		if l.Pages[i].ID == id {
+			return &l.Pages[i]
 		}
 	}
+	return nil
 }
 
-// saveKeys zapisuje klawisze bieżącej strony; wymaga trzymania mu.
-func (e *Engine) saveKeys() error {
-	pg := *e.editPage()
-	err := e.Cfg.Update(func(c *config.Config) error {
-		if pg.ID == config.SaverID {
-			c.Saver.Keys = pg.Keys
-			return nil
-		}
-		for i := range c.Pages {
-			if c.Pages[i].ID == pg.ID {
-				c.Pages[i].Keys = pg.Keys
-				return nil
-			}
-		}
-		return errors.New("tej strony już nie ma")
-	})
+// saveLayout zapisuje zmianę układu na karcie i od razu ją pokazuje; wymaga trzymania mu.
+func (e *Engine) saveLayout(change func(*config.Layout) error) {
+	err := e.Cfg.Update(func(c *config.Config) error { return change(&c.Layout) })
 	if err == nil {
-		e.layoutRev++
+		err = change(&e.layout)
 	}
-	return err
+	if err != nil {
+		log.Printf("zapis klawiszy: %v", err)
+		e.edit.bad, e.edit.title = true, time.Now().Add(overlayTime)
+		return
+	}
+	e.layoutRev++
+}
+
+// setKey zapisuje ustawiany klawisz.
+func (e *Engine) setKey(k *config.Key) {
+	id, i := e.editPage().ID, e.edit.key
+	e.saveLayout(func(l *config.Layout) error {
+		pg := pageOf(l, id)
+		if pg == nil {
+			return errors.New("tej strony już nie ma")
+		}
+		pg.Keys[i] = k
+		return nil
+	})
+}
+
+// moveTo zamienia klawisze miejscami, także między stronami.
+func (e *Engine) moveTo(to int) {
+	src, dst, i := e.edit.from, e.editPage().ID, e.edit.key
+	e.saveLayout(func(l *config.Layout) error {
+		a, b := pageOf(l, src), pageOf(l, dst)
+		if a == nil || b == nil {
+			return errors.New("tej strony już nie ma")
+		}
+		a.Keys[i], b.Keys[to] = b.Keys[to], a.Keys[i]
+		return nil
+	})
 }
 
 // editPage to ustawiana strona albo wygaszacz.
@@ -115,170 +139,367 @@ func (e *Engine) editPage() *config.Page {
 	return &e.layout.Pages[e.page]
 }
 
+func (e *Engine) editKey() *config.Key { return e.editPage().Keys[e.edit.key] }
+
 func wrap(i, d, n int) int { return ((i+d)%n + n) % n }
+
+// relayout sprawdza po zmianie ustawień, na przykład w przeglądarce, czy jest jeszcze co ustawiać; wymaga trzymania mu.
+func (e *Engine) relayout(page string) {
+	ed := e.edit
+	switch {
+	case ed == nil:
+	case !ed.saver && e.layout.Pages[e.page].ID != page:
+		e.edit = nil // tej strony już nie ma
+	case ed.view != viewHome && e.editKey() == nil && ed.view < viewGroups:
+		ed.view = viewHome // klawisz usunięto w przeglądarce
+	}
+}
+
+func (ed *editor) show(v view) { ed.view, ed.page = v, 0 }
+
+// editBack cofa o jeden ekran.
+func (e *Engine) editBack() {
+	ed := e.edit
+	switch ed.view {
+	case viewHome:
+		e.stopEdit()
+	case viewKey:
+		ed.show(viewHome)
+	case viewGroups:
+		if e.editKey() == nil {
+			ed.show(viewHome)
+		} else {
+			ed.show(viewKey)
+		}
+	case viewDevices:
+		ed.show(viewGroups)
+	case viewPress, viewHold:
+		ed.show(viewDoing)
+	case viewColor, viewIcon:
+		ed.show(viewLook)
+	case viewMove: // wracamy do klawisza, także z innej strony
+		if ed.saver = ed.from == config.SaverID; !ed.saver {
+			for i, p := range e.layout.Pages {
+				if p.ID == ed.from {
+					e.page = i
+				}
+			}
+		}
+		if ed.show(viewKey); e.editKey() == nil {
+			ed.show(viewHome)
+		}
+	default:
+		ed.show(viewKey)
+	}
+}
+
+// flip przechodzi na inną stronę klawiszy; wygaszacz jest za ostatnią.
+func (e *Engine) flip(delta int) {
+	ed := e.edit
+	n, at := len(e.layout.Pages), e.page
+	if ed.saver {
+		at = n
+	}
+	at = wrap(at, delta, n+1)
+	if ed.saver = at == n; !ed.saver {
+		e.page = at // nie goTo, bo ono kończy ustawianie
+	}
+	ed.title = time.Now().Add(overlayTime)
+}
 
 // editInput obsługuje panel podczas ustawiania; wymaga trzymania mu.
 func (e *Engine) editInput(ev panel.Event) {
 	ed := e.edit
 	defer e.touch()
+	home := ed.view == viewHome || ed.view == viewMove
+	if ed.bad || home && time.Now().Before(ed.title) && ev.Kind == panel.Key { // klawiszy jeszcze nie widać
+		ed.title, ed.bad = time.Time{}, false
+		if home && ev.Kind == panel.Key && ev.Index == backKey {
+			e.editBack()
+		}
+		return
+	}
 	switch {
-	case ed.help:
-		ed.help = false
-	case ed.open:
-		e.editKey(ev)
-	case ev.Kind == panel.Key:
-		ed.key = ev.Index
-		e.openKey()
-	case ev.Kind == panel.Round && ev.Index != right:
+	case ev.Kind == panel.Round && ev.Index == left:
+		e.editBack()
+	case ev.Kind == panel.Round && ev.Index == big:
 		e.stopEdit()
-	case ev.Kind != panel.Turn:
-		e.openKey()
-	case ev.Index == big:
-		ed.key = wrap(ed.key, ev.Delta, config.Keys)
-	case ev.Index == left:
-		to := min(max(ed.key+ev.Delta, 0), config.Keys-1)
-		if to != ed.key {
-			k := &e.editPage().Keys
-			if !ed.moved {
-				ed.before = *k
-			}
-			k[ed.key], k[to] = k[to], k[ed.key]
-			ed.key, ed.moved = to, true
+	case home && ev.Kind == panel.Turn:
+		e.flip(ev.Delta)
+	case home && ev.Kind == panel.Round:
+		e.flip(1)
+	case home && ev.Kind != panel.Key:
+		ed.title = time.Time{}
+	case ed.view == viewMove:
+		e.moveTo(ev.Index)
+		ed.show(viewHome)
+	case home:
+		if ed.key = ev.Index; e.editKey() == nil {
+			ed.show(viewGroups)
+		} else {
+			ed.show(viewKey)
 		}
 	default:
-		e.saveMoved()
-		// Wygaszacz jest za ostatnią stroną.
-		n, at := len(e.layout.Pages), e.page
-		if ed.saver {
-			at = n
-		}
-		at = wrap(at, ev.Delta, n+1)
-		if ed.saver = at == n; !ed.saver {
-			e.page = at // nie goTo, bo ono kończy ustawianie
-		}
-		e.failed = [config.Keys]time.Time{}
-	}
-}
-
-// openKey otwiera edycję wybranego klawisza.
-func (e *Engine) openKey() {
-	e.saveMoved()
-	ed := e.edit
-	k := e.editPage().Keys[ed.key]
-	ed.open, ed.looks, ed.orig, ed.draft, ed.groups, ed.group, ed.item = true, false, k, k, []editGroup{{"Pusty klawisz", []string{""}}}, 0, 0
-	byName := map[string][]string{}
-	for id := range e.entities {
-		module, _, _ := strings.Cut(id, ":")
-		if id == "core:nav" || id == "core:panel" {
-			continue
-		}
-		name := module
-		if module == "core" {
-			name = "Panel"
-		} else if e.Title != nil {
-			name = cmp.Or(e.Title(module), module)
-		}
-		byName[name] = append(byName[name], id)
-	}
-	for name, ids := range byName {
-		slices.SortFunc(ids, func(a, b string) int {
-			return cmp.Or(strings.Compare(e.editName(a), e.editName(b)), strings.Compare(a, b))
-		})
-		ed.groups = append(ed.groups, editGroup{name, ids})
-	}
-	slices.SortFunc(ed.groups[1:], func(a, b editGroup) int { // moduły po kolei, a zegar, strony i sceny na końcu
-		return cmp.Or(cmp.Compare(b2i(a.name == "Panel"), b2i(b.name == "Panel")), strings.Compare(a.name, b.name))
-	})
-	if k != nil {
-		found := false
-		for g, x := range ed.groups {
-			if i := slices.Index(x.ids, k.Entity); i >= 0 {
-				ed.group, ed.item, found = g, i, true
-			}
-		}
-		if !found { // urządzenia nie ma teraz w sieci, ale klawisz nie może go zgubić
-			ed.groups = append(ed.groups, editGroup{"Niedostępne", []string{k.Entity}})
-			ed.group = len(ed.groups) - 1
-		}
-	}
-	ed.reset(e)
-}
-
-// relayout sprawdza po zmianie ustawień, na przykład w przeglądarce, czy jest jeszcze co ustawiać; wymaga trzymania mu.
-func (e *Engine) relayout(page string, keys [config.Keys]*config.Key) {
-	ed := e.edit
-	if ed == nil {
-		return
-	}
-	if !ed.saver && e.layout.Pages[e.page].ID != page {
-		e.edit = nil // tej strony już nie ma
-		return
-	}
-	if ed.moved {
-		if now := &e.editPage().Keys; reflect.DeepEqual(*now, ed.before) {
-			*now = keys
-		} else {
-			ed.moved = false // ważniejsze jest to, co zapisano w przeglądarce
+		tiles, pages := e.editGrid()
+		switch {
+		case ev.Kind == panel.Turn:
+			ed.page = min(max(ed.page+ev.Delta, 0), pages-1)
+		case ev.Kind != panel.Key, ev.Index == nextKey && pages > 1:
+			ed.page = wrap(ed.page, 1, pages)
+		case tiles[ev.Index].do != nil:
+			tiles[ev.Index].do()
 		}
 	}
 }
 
-func b2i(b bool) int {
-	if b {
-		return 1
-	}
-	return 0
-}
-
-func (e *Engine) editName(id string) string {
-	x, ok := e.entity(id)
-	switch {
-	case id == "":
-		return "Nic"
-	case !ok:
-		return cmp.Or(e.names[id], "Niedostępne")
-	case x.Kind == "page":
-		return "Strona " + x.Name
-	}
-	return x.Name
+func (e *Engine) editGrid() (out [config.Keys]tile, pages int) {
+	out, e.edit.page, pages = grid(e.editTiles(), [config.Keys]bool{}, e.edit.page, e.editBack)
+	return
 }
 
 func sameAction(a, b *config.Action) bool { return a == b || a != nil && b != nil && *a == *b }
 
-// choices to polecenia do wyboru: nic, polecenia urządzenia i dotychczasowe, jeśli jest inne.
-func (e *Engine) choices(now *config.Action) (list []*config.Action, names []string) {
-	ed := e.edit
-	list, names = []*config.Action{nil}, []string{"Nic"}
-	if ed.draft == nil {
-		return
+// change zapisuje zmienioną kopię klawisza i wraca o ekran.
+func (e *Engine) change(f func(k *config.Key)) func() {
+	return func() {
+		old := e.editKey()
+		if old == nil {
+			e.edit.show(viewHome)
+			return
+		}
+		k := altered(old, f)
+		e.setKey(&k)
+		e.editBack()
 	}
-	for _, a := range e.entities[ed.draft.Entity].Actions {
-		list, names = append(list, &config.Action{Entity: ed.draft.Entity, Do: a.ID}), append(names, a.Label)
-	}
-	if now != nil && !slices.ContainsFunc(list, func(a *config.Action) bool { return sameAction(a, now) }) {
-		list, names = append(list, now), append(names, "Bez zmian")
-	}
-	return
 }
 
-// actionName opisuje polecenie; urządzenie mogło w tym czasie zniknąć.
-func (e *Engine) actionName(now, was *config.Action) string {
-	list, names := e.choices(was)
-	if i := slices.IndexFunc(list, func(a *config.Action) bool { return sameAction(a, now) }); i >= 0 {
-		return names[i]
+func altered(old *config.Key, f func(k *config.Key)) config.Key {
+	k := *old
+	k.Looks = map[string]config.Override{}
+	for s, o := range old.Looks {
+		k.Looks[s] = o
 	}
-	return "Bez zmian"
+	f(&k)
+	for s, o := range k.Looks {
+		if o == (config.Override{}) {
+			delete(k.Looks, s)
+		}
+	}
+	return k
 }
 
-// was zwraca dotychczasowe polecenie klawisza, o ile nadal chodzi o to samo urządzenie.
-func (ed *editor) was(hold bool) *config.Action {
-	if ed.orig == nil || ed.draft == nil || ed.orig.Entity != ed.draft.Entity {
+// editTiles to kafelki bieżącego ekranu; wymaga trzymania mu.
+func (e *Engine) editTiles() []tile {
+	ed, k := e.edit, e.editKey()
+	open := func(v view) func() { return func() { ed.show(v) } }
+	if ed.view == viewGroups {
+		return e.editGroups()
+	}
+	if ed.view == viewDevices {
+		return e.editDevices()
+	}
+	if k == nil {
 		return nil
 	}
-	if hold {
-		return ed.orig.Hold
+	x, _ := e.entity(k.Entity)
+	now := e.resolve(k, "")
+	switch ed.view {
+	case viewKey:
+		now.Label, now.Text = "Zmień", ""
+		out := []tile{{now, open(viewGroups)}}
+		if !ed.saver { // wygaszacz tylko pokazuje
+			out = append(out, tile{render.Look{State: "info", Icon: "send", Label: "Działanie"}, open(viewDoing)})
+		}
+		return append(out, tile{render.Look{State: "info", Icon: "sun", Label: "Wygląd"}, open(viewLook)},
+			tile{render.Look{State: "info", Icon: "gate", Label: "Przenieś"}, func() { ed.from = e.editPage().ID; ed.show(viewMove) }},
+			tile{render.Look{State: "info", Icon: "trash", Label: "Usuń"}, open(viewRemove)})
+	case viewDoing:
+		return []tile{{render.Look{State: "info", Text: e.actionName(k, k.Press, "Nic"), Label: "Naciśnięcie"}, open(viewPress)},
+			{render.Look{State: "info", Text: e.actionName(k, k.Hold, e.heldName(k)), Label: "Trzymanie"}, open(viewHold)}}
+	case viewPress:
+		return e.editActions(k, k.Press, "Nic", func(k *config.Key, a *config.Action) { k.Press = a })
+	case viewHold:
+		return e.editActions(k, k.Hold, e.heldName(k), func(k *config.Key, a *config.Action) { k.Hold = a })
+	case viewLook:
+		now.Label, now.Text = "Kolor tła", ""
+		return []tile{{now, open(viewColor)}, {render.Look{State: "info", Icon: cmp.Or(now.Icon, x.Icon, "puzzle"), Label: "Ikona"}, open(viewIcon)}}
+	case viewColor:
+		var out []tile
+		for _, c := range colors {
+			set := func(k *config.Key) {
+				for _, s := range e.editStates(k)[:2] {
+					o := k.Looks[s]
+					o.Bg, o.Fg = c.bg, c.fg
+					k.Looks[s] = o
+				}
+			}
+			y := altered(k, set)
+			l := e.resolve(&y, e.editState(k))
+			l.Label, l.Frame = c.name, k.Looks[e.editState(k)].Bg == c.bg
+			out = append(out, tile{l, e.change(set)})
+		}
+		return out
+	case viewIcon:
+		var out []tile
+		is := k.Looks[e.editState(k)].Icon
+		for _, n := range editIcons() {
+			l := render.Look{State: "info", Icon: cmp.Or(n, x.Icon), Frame: n == is}
+			if n == "" {
+				if l.Label = "Domyślna"; l.Icon == "" {
+					l.Label, l.Text = "", "bez ikony"
+				}
+			}
+			out = append(out, tile{l, e.change(func(k *config.Key) {
+				for _, s := range e.editStates(k) {
+					o := k.Looks[s]
+					o.Icon, o.Big, o.Full = n, "", false
+					k.Looks[s] = o
+				}
+			})})
+		}
+		return out
+	case viewRemove:
+		return []tile{{look: now}, {look: render.Look{State: "info", Text: "Usunąć ten klawisz?"}}, {},
+			{render.Look{State: "info", Icon: "trash", Label: "Usuń", Bg: "#A3211B", Fg: "#FFFFFF"}, func() { e.setKey(nil); ed.show(viewHome) }}}
 	}
-	return ed.orig.Press
+	return nil
+}
+
+// groupOf to moduł albo rodzaj wbudowanego urządzenia.
+func (e *Engine) groupOf(x *Entity) string {
+	module, _, _ := strings.Cut(x.ID, ":")
+	switch {
+	case x.Kind == "page":
+		return "Strony"
+	case x.Kind == "scene":
+		return "Sceny"
+	case module == "core":
+		return "Panel"
+	case e.Title != nil:
+		return cmp.Or(e.Title(module), module)
+	}
+	return module
+}
+
+// editGroups to pierwszy krok wyboru urządzenia: moduły po nazwie, a zegar, strony i sceny na końcu.
+func (e *Engine) editGroups() []tile {
+	icons, built := map[string]string{}, []string{"Panel", "Strony", "Sceny"}
+	for _, x := range e.sorted() {
+		if g := e.groupOf(&x); icons[g] == "" {
+			icons[g] = cmp.Or(x.Icon, "puzzle")
+		}
+	}
+	icons["Panel"] = "clock"
+	var names []string
+	for g := range icons {
+		names = append(names, g)
+	}
+	slices.SortFunc(names, func(a, b string) int {
+		return cmp.Or(cmp.Compare(slices.Index(built, a), slices.Index(built, b)), strings.Compare(a, b))
+	})
+	now := ""
+	if k := e.editKey(); k != nil {
+		if x, ok := e.entities[k.Entity]; ok {
+			now = e.groupOf(&x)
+		}
+	}
+	var out []tile
+	for _, g := range names {
+		if e.edit.saver && (g == "Strony" || g == "Sceny") {
+			continue
+		}
+		l := named(icons[g], g)
+		l.Frame = g == now
+		out = append(out, tile{l, func() { e.edit.group = g; e.edit.show(viewDevices) }})
+	}
+	return out
+}
+
+// sorted to urządzenia, które można położyć na klawiszu, po nazwie.
+func (e *Engine) sorted() []Entity {
+	var out []Entity
+	for id := range e.entities {
+		if id != "core:nav" && id != "core:panel" {
+			x, _ := e.entity(id)
+			out = append(out, x)
+		}
+	}
+	slices.SortFunc(out, func(a, b Entity) int {
+		return cmp.Or(strings.Compare(a.Name, b.Name), strings.Compare(a.ID, b.ID))
+	})
+	return out
+}
+
+func (e *Engine) editDevices() []tile {
+	var out []tile
+	k := e.editKey()
+	for _, x := range e.sorted() {
+		if e.groupOf(&x) != e.edit.group {
+			continue
+		}
+		l := named(x.Icon, x.Name)
+		same := k != nil && k.Entity == x.ID
+		l.Frame = same
+		out = append(out, tile{l, func() {
+			if same {
+				e.edit.show(viewKey)
+				return
+			}
+			n := &config.Key{Entity: x.ID, Name: cmp.Or(x.Orig, x.Name), Icon: x.Icon}
+			if len(x.Actions) > 0 && !e.edit.saver {
+				n.Press = &config.Action{Entity: x.ID, Do: x.Actions[0].ID}
+			}
+			e.setKey(n)
+			if k == nil { // nowy klawisz jest gotowy
+				e.edit.show(viewHome)
+			} else {
+				e.edit.show(viewKey)
+			}
+		}})
+	}
+	return out
+}
+
+// heldName mówi, co robi przytrzymanie, gdy nic mu nie przypisano.
+func (e *Engine) heldName(k *config.Key) string {
+	if a := e.held(k); a != nil {
+		if a.Do == controlDo {
+			return "Ekran sterowania"
+		}
+		return "Ustaw inny czas"
+	}
+	return "Nic"
+}
+
+func (e *Engine) actionName(k *config.Key, a *config.Action, none string) string {
+	if a == nil {
+		return none
+	}
+	if a.Entity == k.Entity {
+		for _, c := range e.entities[k.Entity].Actions {
+			if c.ID == a.Do {
+				return c.Label
+			}
+		}
+	}
+	return "Inne polecenie"
+}
+
+// editActions to polecenia do wyboru: żadne, polecenia urządzenia i dotychczasowe, jeśli jest inne.
+func (e *Engine) editActions(k *config.Key, now *config.Action, none string, set func(*config.Key, *config.Action)) []tile {
+	add := func(a *config.Action, name string) tile {
+		return tile{render.Look{State: "info", Text: name, Frame: sameAction(a, now)}, e.change(func(k *config.Key) { set(k, a) })}
+	}
+	out, known := []tile{add(nil, none)}, now == nil
+	for _, c := range e.entities[k.Entity].Actions {
+		a := &config.Action{Entity: k.Entity, Do: c.ID}
+		known = known || sameAction(a, now)
+		out = append(out, add(a, c.Label))
+	}
+	if !known {
+		out = append(out, add(now, e.actionName(k, now, "")))
+	}
+	return out
 }
 
 func editIcons() []string {
@@ -290,29 +511,9 @@ func editIcons() []string {
 	return append([]string{""}, append(render.Custom.List(), out...)...)
 }
 
-// reset ustawia pokrętła na to, co ma teraz klawisz.
-func (ed *editor) reset(e *Engine) {
-	ed.press, ed.hold, ed.icon, ed.bg = 0, 0, 0, 0
-	if ed.draft == nil {
-		return
-	}
-	find := func(now, was *config.Action) int {
-		list, _ := e.choices(was)
-		return max(slices.IndexFunc(list, func(a *config.Action) bool { return sameAction(a, now) }), 0)
-	}
-	ed.press, ed.hold = find(ed.draft.Press, ed.was(false)), find(ed.draft.Hold, ed.was(true))
-	o := ed.draft.Looks[e.editState()]
-	ed.icon = max(slices.Index(editIcons(), o.Icon), 0)
-	for i, c := range colors {
-		if c.bg == o.Bg {
-			ed.bg = i
-		}
-	}
-}
-
 // editState to stan, w którym widać własne tło: włączony albo zwykły.
-func (e *Engine) editState() string {
-	x, _ := e.entity(e.edit.draft.Entity)
+func (e *Engine) editState(k *config.Key) string {
+	x, _ := e.entity(k.Entity)
 	switch {
 	case x.State == "nav":
 		return "nav"
@@ -322,170 +523,54 @@ func (e *Engine) editState() string {
 	return "on"
 }
 
-// choose przypisuje klawiszowi urządzenie wskazane pokrętłami.
-func (e *Engine) choose() {
-	ed := e.edit
-	id := ed.groups[ed.group].ids[ed.item]
-	x := e.entities[id]
-	switch {
-	case id == "":
-		ed.draft = nil
-	case ed.orig != nil && ed.orig.Entity == id:
-		ed.draft = ed.orig
-	default:
-		ed.draft = &config.Key{Entity: id, Name: x.Name, Icon: x.Icon}
-		if len(x.Actions) > 0 {
-			ed.draft.Press = &config.Action{Entity: id, Do: x.Actions[0].ID}
-		}
-	}
-	ed.reset(e)
-}
-
-// change zmienia kopię klawisza, bo ten sam jest jeszcze na stronie.
-func (ed *editor) change(f func(k *config.Key)) {
-	if ed.draft == nil {
-		return
-	}
-	k := *ed.draft
-	looks := map[string]config.Override{}
-	for s, o := range k.Looks {
-		looks[s] = o
-	}
-	k.Looks = looks
-	f(&k)
-	for s, o := range k.Looks {
-		if o == (config.Override{}) {
-			delete(k.Looks, s)
-		}
-	}
-	ed.draft = &k
-}
-
-func (e *Engine) editKey(ev panel.Event) {
-	ed := e.edit
-	knob, d := ev.Index, ev.Delta
-	switch ev.Kind {
-	case panel.Round:
-		if ev.Index != right {
-			ed.open = false
-			return
-		}
-		e.saveKey()
-		return
-	case panel.Knob:
-		e.saveKey()
-		return
-	case panel.Key:
-		switch ev.Index {
-		case 0:
-			return
-		case 4:
-			ed.looks = !ed.looks && ed.draft != nil
-			return
-		case 5:
-			e.saveKey()
-			return
-		}
-		knob, d = [...]int{0, left, big, right}[ev.Index], 1 // dotknięcie opisu robi to samo co jeden ząbek
-	}
-	switch {
-	case !ed.looks && knob == left:
-		ed.group, ed.item = wrap(ed.group, d, len(ed.groups)), 0
-		e.choose()
-	case !ed.looks && knob == big:
-		ed.item = wrap(ed.item, d, len(ed.groups[ed.group].ids))
-		e.choose()
-	case !ed.looks:
-		list, _ := e.choices(ed.was(false))
-		ed.press = wrap(ed.press, d, len(list))
-		ed.change(func(k *config.Key) { k.Press = list[ed.press] })
-	case knob == left:
-		icons := editIcons()
-		ed.icon = wrap(ed.icon, d, len(icons))
-		ed.change(func(k *config.Key) {
-			for _, s := range e.editStates() {
-				o := k.Looks[s]
-				o.Icon, o.Big, o.Full = icons[ed.icon], "", false
-				k.Looks[s] = o
-			}
-		})
-	case knob == big:
-		ed.bg = wrap(ed.bg, d, len(colors))
-		ed.change(func(k *config.Key) {
-			for _, s := range e.editStates()[:2] {
-				o := k.Looks[s]
-				o.Bg, o.Fg = colors[ed.bg].bg, colors[ed.bg].fg
-				k.Looks[s] = o
-			}
-		})
-	default:
-		list, _ := e.choices(ed.was(true))
-		ed.hold = wrap(ed.hold, d, len(list))
-		ed.change(func(k *config.Key) { k.Hold = list[ed.hold] })
-	}
-}
-
 // editStates to stany, w których widać wybraną ikonę; tło tylko w dwóch pierwszych, bo reszta ma być przygaszona.
-func (e *Engine) editStates() []string {
-	if e.editState() == "nav" {
+func (e *Engine) editStates(k *config.Key) []string {
+	if e.editState(k) == "nav" {
 		return []string{"nav", "nav", "offline"}
 	}
 	return []string{"on", "info", "off", "offline"}
 }
 
-func (e *Engine) saveKey() {
-	ed := e.edit
-	k := &e.editPage().Keys[ed.key]
-	old := *k
-	*k = ed.draft
-	if err := e.saveKeys(); err != nil {
-		log.Printf("zapis klawisza: %v", err)
-		*k = old
-		e.failed[ed.key] = time.Now().Add(overlayTime)
+// editTitle mówi, która to strona i co robią okrągłe przyciski, które są pod dolnymi klawiszami.
+func (e *Engine) editTitle() Looks {
+	n, at := len(e.layout.Pages)+1, e.page+1
+	name := e.layout.Pages[e.page].Name
+	if e.edit.saver {
+		at, name = n, "Wygaszacz"
 	}
-	ed.open = false
+	what := "naciśnij klawisz"
+	if e.edit.view == viewMove {
+		what = "naciśnij nowe miejsce"
+	}
+	return Looks{{State: "nav", Icon: "key", Label: "Ustawianie"}, {State: "info", Text: name, Label: fmt.Sprintf("%d z %d", at, n)}, {State: "info", Text: what},
+		back("Zakończ"), {State: "info", Text: "kręć: inna strona"}, {State: "nav", Icon: "next", Label: "Strona"}}
 }
 
 func (e *Engine) editLooks(now time.Time) Looks {
 	ed := e.edit
 	var o Looks
-	words := func(s, knob string) render.Look { return render.Look{State: "info", Text: s, Label: knob} }
-	switch {
-	case ed.help:
-		o = Looks{{State: "nav", Icon: "key", Label: "Ustawianie"}, words("wybór klawisza", "Duże pokr."), words("przesuń klawisz", "Lewe pokr."),
-			words("zmień stronę", "Prawe pokr."), words("zmień klawisz", "Naciśnij go"), words("zakończ", "Lewy przyc.")}
-	case !ed.open:
-		for i, k := range e.editPage().Keys {
+	switch home := ed.view == viewHome || ed.view == viewMove; {
+	case ed.bad:
+		o = Looks{{State: "offline", Icon: "alert", Label: "Błąd"}, {State: "info", Text: "nie udało się zapisać"}}
+	case home && now.Before(ed.title):
+		if o = e.editTitle(); ed.view == viewMove {
+			o[backKey].Label = "Wstecz"
+		}
+	case home:
+		pg := e.editPage()
+		for i, k := range pg.Keys {
 			if o[i] = e.resolve(k, ""); k == nil {
 				o[i] = render.Look{State: "empty", Big: "+"}
 			}
-			if now.Before(e.failed[i]) {
-				o[i] = render.Look{State: "offline", Icon: "alert", Label: "Błąd"}
-			}
-			o[i].Frame = i == ed.key
+			// Ramki odróżniają ustawianie od zwykłej strony, a przy przenoszeniu wskazują klawisz, który się rusza.
+			o[i].Frame = ed.view == viewHome || i == ed.key && pg.ID == ed.from
 		}
 	default:
-		if o[0] = e.resolve(ed.draft, ""); ed.draft == nil {
-			o[0] = render.Look{State: "empty", Big: "+"}
-		} else if ed.looks {
-			o[0] = e.resolve(ed.draft, e.editState())
-		}
-		o[0].Frame = true
-		o[4], o[5] = render.Look{State: "nav", Icon: "sun", Label: "Wygląd"}, render.Look{State: "info", Icon: "check", Label: "Zapisz", Bg: "#1E7B34", Fg: "#FFFFFF"}
-		if ed.looks {
-			o[4].Icon, o[4].Label = "back", "Działanie"
-			o[1] = render.Look{State: "info", Icon: cmp.Or(ed.draft.Looks[e.editState()].Icon, e.entities[ed.draft.Entity].Icon), Label: "Lewe: ikona"}
-			o[2] = render.Look{State: "info", Text: colors[ed.bg].name, Label: "Duże pokr.", Bg: colors[ed.bg].bg, Fg: colors[ed.bg].fg}
-			o[3] = words("Trzymanie: "+e.actionName(ed.draft.Hold, ed.was(true)), "Prawe pokr.")
-			break
-		}
-		press := "Nic"
-		if ed.draft != nil {
-			press = e.actionName(ed.draft.Press, ed.was(false))
-		}
-		o[1], o[2], o[3] = words(ed.groups[ed.group].name, "Lewe pokr."), words(e.editName(ed.groups[ed.group].ids[ed.item]), "Duże pokr."), words(press, "Prawe pokr.")
+		tiles, _ := e.editGrid()
+		return e.gridLooks(tiles)
 	}
 	for i := range o {
+		o[i].State = cmp.Or(o[i].State, "empty")
 		o[i].Theme = e.pcfg.Theme
 	}
 	return o

@@ -53,8 +53,12 @@ hasło awaryjne jest w pliku `HASLO.txt` na karcie.
   pokrętłem zajmuje cztery klawisze, obok tytułu i wykonawcy.
 - **Wygaszacz** po minucie bez używania pokazuje datę, godzinę, pogodę i okładkę. Klawisze, czas i jasność w dzień
   oraz w nocy zmienisz w „Układ”, „Wygaszacz”. Naciśnięcie czegokolwiek wraca na ostatnią stronę.
-- **Ustawianie na samym panelu:** przytrzymaj środkowy okrągły przycisk przez 2 sekundy. Dużym pokrętłem wybierasz
-  klawisz, naciśnięciem go otwierasz, a potem pokrętłami dobierasz moduł, urządzenie i polecenie.
+- **Ustawianie na samym panelu:** przytrzymaj środkowy okrągły przycisk przez 2 sekundy, a potem naciśnij klawisz.
+  Na wolnym wybierasz moduł i urządzenie, a zajęty możesz zmienić, przenieść, usunąć albo ustawić jego działanie i wygląd.
+  Każdy wybór zapisuje się od razu. Lewy dolny klawisz i lewy przycisk cofają, a pokrętła przewijają strony.
+- **Ekran sterowania:** przytrzymaj klawisz urządzenia. Pokrętła zmieniają wtedy to, co widać w górnym rzędzie, na przykład
+  nawiew, temperaturę albo głośność, a na pozostałych klawiszach są polecenia. „Wyłącz za” wyłącza urządzenie po wybranym czasie;
+  odliczanie znika po odłączeniu panelu od prądu. Jeśli przypiszesz przytrzymaniu coś innego, ten ekran też znajdziesz na liście poleceń.
 - **Własny minutnik:** naciśnij jego klawisz, pokrętłem ustaw minuty, naciśnij pokrętło, ustaw sekundy i naciśnij jeszcze raz.
   Naciśnięcie klawisza w trakcie odliczania zatrzymuje je.
 - **Sceny** wykonują kilka poleceń naraz.
@@ -106,6 +110,8 @@ Ze sklepu:
 ## Aktualizacje
 
 Po wejściu w konfigurację panel sprawdza, czy na GitHubie jest nowsza wersja. Aktualizację uruchamiasz przyciskiem.
+Możesz też włączyć w „System” automatyczną aktualizację o wybranej godzinie (na początku 3:00). Panel czeka z nią, gdy ktoś
+go używa albo działa minutnik, i nie wraca sam do wersji, z której się wycofał.
 Nowa wersja startuje próbnie: jeśli nie widzi panelu, sieci albo w ogóle nie wstaje, wraca poprzednia. Ustawienia zostają.
 
 **Repozytorium musi być publiczne**, bo panel pobiera wydania i sklep bez logowania.

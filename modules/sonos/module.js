@@ -137,7 +137,7 @@ function publish() {
       plays: true, media: s.sent && s.playing ? s.sent.url : '',
       card: s.card, lists: browse(z, s),
       status: !s.ok ? 'Brak odpowiedzi' : `${what}, ${s.volume}%` + (s.playing && s.title ? `: ${s.title}` : ''),
-      actions: [{ id: 'toggle', label: 'Odtwórz lub wstrzymaj' }, { id: 'mute', label: 'Wycisz lub przywróć' }, { id: 'next', label: 'Następny utwór' },
+      actions: [{ id: 'toggle', label: 'Odtwórz lub wstrzymaj' }, { id: 'mute', label: 'Wycisz lub przywróć', on: !!s.muted }, { id: 'next', label: 'Następny utwór' },
         { id: 'prev', label: 'Poprzedni utwór' }, { id: 'play', label: 'Odtwórz' }, { id: 'pause', label: 'Wstrzymaj' }],
       levels: [{ id: 'volume', label: 'Głośność', value: s.volume || 0 }, { id: 'position', label: 'Przewijanie', unit: 'time', value: s.pos || 0, max: s.len || 0, at: s.playing ? s.at : 0 }]
     };

@@ -776,7 +776,7 @@ func TestXiaomi(t *testing.T) {
 	if v := r.ent(vac); v.Status != "Ładuje się, bateria 88%" || v.Link != "Lokalnie" || r.ent(vac+".b").Big != "88%" {
 		t.Errorf("odkurzacz: %+v", v)
 	}
-	if c := r.ent(cam); c.Status != "Nagrywa i czuwa" || c.Link != "Przez internet" || len(c.Actions) != 5 {
+	if c := r.ent(cam); c.Status != "Nagrywa i czuwa" || c.Link != "Przez internet" || len(c.Actions) != 6 {
 		t.Errorf("kamera: %+v", c)
 	}
 	if r.ent(temp).Big != "−3,4°" || r.ent(hum).Big != "51%" || !strings.HasSuffix(r.ent(temp).Status, "bateria 90%") {

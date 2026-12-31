@@ -80,6 +80,11 @@ type Scene struct {
 	Steps []Action `json:"steps"`
 }
 
+const (
+	FillTiles = "osobno" // obrazek każdego klawisza osobno; lewy i dolny brzeg zostają czarne
+	FillOld   = "stary"  // jak do wersji 1.3: obrazek ImageSize w miejscu, które wybiera panel
+)
+
 type Panel struct {
 	Brightness int    `json:"brightness"`
 	SleepMin   int    `json:"sleepMin"` // 0 = nigdy
@@ -89,7 +94,11 @@ type Panel struct {
 	NightFrom  int    `json:"nightFrom"` // godziny; równe oznaczają, że nocy nie ma
 	NightTo    int    `json:"nightTo"`
 	WakeActs   bool   `json:"wakeActs"`
-	ImageSize  int    `json:"imageSize,omitempty"` // 0 = dobierz do rewizji
+	Fill       string `json:"fill,omitempty"`     // "" = całe klawisze, FillTiles albo FillOld
+	IconSize   int    `json:"iconSize,omitempty"` // bok rysunku w pikselach; 0 = na cały klawisz
+	ShiftX     int    `json:"shiftX,omitempty"`   // przesunięcie rysunku w prawo i w dół
+	ShiftY     int    `json:"shiftY,omitempty"`
+	ImageSize  int    `json:"imageSize,omitempty"` // wielkość obrazka przy FillOld i na innych rewizjach; 0 = dobierz
 	Rotate     *int   `json:"rotate,omitempty"`
 	Theme      string `json:"theme,omitempty"` // motyw ikon
 }
@@ -100,8 +109,11 @@ type Module struct {
 }
 
 type Updates struct {
-	Check   bool `json:"check"`
-	Modules bool `json:"modules"`
+	Check   bool   `json:"check"`
+	Modules bool   `json:"modules"`
+	Auto    bool   `json:"auto"` // system aktualizuje się sam o godzinie Hour
+	Hour    int    `json:"hour"`
+	Skip    string `json:"skip,omitempty"` // wersja, z której użytkownik się wycofał; sama już nie wróci
 }
 
 // Layout to część ustawień, którą zapisuje edytor układu.
@@ -163,7 +175,7 @@ func Default() Config {
 		},
 		Panel:    Panel{Brightness: 70, SleepMin: 30, SaverMin: 1, SaverDay: 50, SaverNight: 5, NightFrom: 22, NightTo: 6},
 		Modules:  map[string]*Module{},
-		Updates:  Updates{Check: true, Modules: true},
+		Updates:  Updates{Check: true, Modules: true, Hour: 3},
 		TimeZone: "Europe/Warsaw",
 	}
 }

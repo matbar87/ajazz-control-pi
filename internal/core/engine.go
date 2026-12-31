@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image"
+	"image/draw"
 	"log"
 	"math"
 	"slices"
@@ -58,8 +60,12 @@ type Engine struct {
 	alert       *Looks // przypomnienie z modułu; znika po naciśnięciu czegokolwiek
 	alertEnd    time.Time
 	asleep      bool
-	dial        *dial // ustawianie czasu minutnika
-	saver       bool  // widać wygaszacz
+	canvas      *image.RGBA          // ekran panelu; tylko dla draw
+	control     *control             // ekran sterowania jednym urządzeniem
+	offAt       map[string]time.Time // wyłącznik czasowy
+	offLast     int                  // ostatnio wybrany czas w sekundach
+	dial        *dial                // ustawianie czasu minutnika
+	saver       bool                 // widać wygaszacz
 	lastInput   time.Time
 	swallow     map[string]bool // naciśnięcia, które tylko obudziły panel
 	holds       map[string]*hold
@@ -80,6 +86,7 @@ type Engine struct {
 
 // hold to wciśnięty klawisz, który ma też działanie po przytrzymaniu.
 type hold struct {
+	hint  bool // na ekranie jest podpowiedź „trzymaj dalej”
 	timer *time.Timer
 	tap   func()
 }
@@ -96,7 +103,7 @@ func New(cfg *config.Store) *Engine {
 	e := &Engine{
 		Cfg: cfg, entities: map[string]Entity{}, providers: map[string]Provider{},
 		jobs: map[string]*levelJob{}, swallow: map[string]bool{}, holds: map[string]*hold{},
-		subs: map[chan struct{}]bool{}, dirty: make(chan struct{}, 1), lastInput: time.Now(),
+		subs: map[chan struct{}]bool{}, dirty: make(chan struct{}, 1), offAt: map[string]time.Time{}, offLast: 1800, lastInput: time.Now(),
 	}
 	e.Reload()
 	return e
@@ -117,18 +124,15 @@ func (e *Engine) Reload() {
 	if e.bright != nil {
 		c.Panel.Brightness = e.pcfg.Brightness
 	}
-	var keys [config.Keys]*config.Key
-	if e.edit != nil {
-		keys = e.editPage().Keys
-	}
-	format := e.pcfg.ImageSize != c.Panel.ImageSize || !samePtr(e.pcfg.Rotate, c.Panel.Rotate)
+	was, is := e.pcfg, c.Panel
+	format := was.ImageSize != is.ImageSize || !samePtr(was.Rotate, is.Rotate) || was.Fill != is.Fill || was.IconSize != is.IconSize || was.ShiftX != is.ShiftX || was.ShiftY != is.ShiftY
 	e.layout, e.pcfg, e.names, e.loc, e.page = c.Layout, c.Panel, c.Names, loc, 0
 	for i, p := range e.layout.Pages {
 		if p.ID == id {
 			e.page = i
 		}
 	}
-	e.relayout(id, keys)
+	e.relayout(id)
 	if format {
 		e.shown, e.wipe = nil, true
 	}
@@ -186,13 +190,13 @@ func (e *Engine) refreshCore() {
 	}
 	add := func(x Entity) { x.ID = "core:" + x.ID; e.entities[x.ID] = x }
 	add(Entity{ID: "nav", Name: "Zmiana strony", Kind: "nav", State: "nav", Icon: "next",
-		Actions: []Choice{{"next", "Następna strona"}, {"prev", "Poprzednia strona"}, {"home", "Pierwsza strona"}},
+		Actions: []Choice{{ID: "next", Label: "Następna strona"}, {ID: "prev", Label: "Poprzednia strona"}, {ID: "home", Label: "Pierwsza strona"}},
 		Levels:  []Level{{ID: "@page", Label: "Przełączanie stron"}}})
 	add(Entity{ID: "panel", Name: "Panel", Kind: "panel", State: "info", Icon: "sun", Label: "Jasność",
-		Actions: []Choice{{"sleep", "Wygaś ekrany"}, {"saver", "Włącz wygaszacz"}, {"setup", "Ustaw klawisze na panelu"}},
+		Actions: []Choice{{ID: "sleep", Label: "Wygaś ekrany"}, {ID: "saver", Label: "Włącz wygaszacz"}, {ID: "setup", Label: "Ustaw klawisze na panelu"}},
 		Levels:  []Level{brightness(e.pcfg.Brightness)}})
 	add(Entity{ID: "lights", Name: "Zgaś światła", Kind: "scene", State: "info", Icon: "power",
-		Actions: []Choice{{"run", "Zgaś wszystkie lampy"}}})
+		Actions: []Choice{{ID: "run", Label: "Zgaś wszystkie lampy"}}})
 	now := time.Now().In(e.loc)
 	day := []string{"niedziela", "poniedz.", "wtorek", "środa", "czwartek", "piątek", "sobota"}[now.Weekday()]
 	add(Entity{ID: "clock", Name: "Zegar", Kind: "value", State: "info", Icon: "clock", Big: now.Format("15:04"), Label: day})
@@ -205,10 +209,10 @@ func (e *Engine) refreshCore() {
 		if i == 0 {
 			icon = "home"
 		}
-		add(Entity{ID: "page." + p.ID, Name: p.Name, Kind: "page", State: "nav", Icon: icon, Actions: []Choice{{"open", "Otwórz stronę"}}})
+		add(Entity{ID: "page." + p.ID, Name: p.Name, Kind: "page", State: "nav", Icon: icon, Actions: []Choice{{ID: "open", Label: "Otwórz stronę"}}})
 	}
 	for _, s := range e.layout.Scenes {
-		add(Entity{ID: "scene." + s.ID, Name: s.Name, Kind: "scene", State: "info", Icon: "scene", Actions: []Choice{{"run", "Uruchom scenę"}}})
+		add(Entity{ID: "scene." + s.ID, Name: s.Name, Kind: "scene", State: "info", Icon: "scene", Actions: []Choice{{ID: "run", Label: "Uruchom scenę"}}})
 	}
 }
 
@@ -245,6 +249,9 @@ func (e *Engine) replace(module string, list []Entity) {
 	defer e.followed(module)
 	for _, x := range list {
 		x.ID = module + ":" + x.ID
+		if x.steered() {
+			x.Actions = append(slices.Clip(x.Actions), controlChoice)
+		}
 		changed = changed || !same(old[x.ID], x)
 		e.entities[x.ID] = x
 	}
@@ -399,6 +406,10 @@ func (e *Engine) current(now time.Time) Looks {
 		return *e.overlay
 	}
 	e.overlay = nil
+	if e.control != nil {
+		tiles, _ := e.controlGrid()
+		return e.gridLooks(tiles)
+	}
 	if e.saver {
 		return e.saverLooks()
 	}
@@ -494,7 +505,7 @@ func (e *Engine) sleep() {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if !e.asleep && e.takeover == nil {
-		e.asleep, e.dial = true, nil
+		e.asleep, e.dial, e.control = true, nil, nil
 		e.touch()
 	}
 }
@@ -503,7 +514,7 @@ func (e *Engine) sleep() {
 func (e *Engine) Run(ctx context.Context) {
 	tick := time.NewTicker(250 * time.Millisecond)
 	defer tick.Stop()
-	minute := -1
+	minute, second := -1, -1
 	overlay := false
 	for {
 		select {
@@ -539,8 +550,23 @@ func (e *Engine) Run(ctx context.Context) {
 				e.dial = nil
 				e.touch()
 			}
+			if e.control != nil && e.dial == nil && now.Sub(e.lastInput) > controlIdle {
+				e.closeControl()
+				e.touch()
+			}
+			if e.edit != nil && !e.edit.title.IsZero() && now.After(e.edit.title) {
+				e.edit.title, e.edit.bad = time.Time{}, false
+				e.touch()
+			}
+			if len(e.offAt) > 0 {
+				e.offDue(now)
+				if e.control != nil && now.Second() != second { // widać, ile zostało do wyłączenia
+					second = now.Second()
+					e.touch()
+				}
+			}
 			idle := e.pcfg.SleepMin > 0 && now.Sub(e.lastInput) > time.Duration(e.pcfg.SleepMin)*time.Minute
-			if !idle && !e.saver && !e.asleep && e.edit == nil && e.dial == nil && e.pcfg.SaverMin > 0 && now.Sub(e.lastInput) > time.Duration(e.pcfg.SaverMin)*time.Minute {
+			if !idle && !e.saver && !e.asleep && e.edit == nil && e.dial == nil && e.control == nil && e.pcfg.SaverMin > 0 && now.Sub(e.lastInput) > time.Duration(e.pcfg.SaverMin)*time.Minute {
 				e.saver = true
 				e.touch()
 			}
@@ -579,23 +605,31 @@ func (e *Engine) draw() {
 	if e.pcfg.Rotate != nil {
 		f.Rotate = *e.pcfg.Rotate
 	}
-	wipe := e.wipe
+	wipe, pcfg := e.wipe, e.pcfg
 	e.shown, e.wipe = &want, false
 	e.mu.Unlock()
 
-	images := map[int][]byte{}
+	var changed []int
 	for i := range want {
-		if had != nil && sameLook(had[i], want[i]) {
-			continue
+		if had == nil || !sameLook(had[i], want[i]) {
+			changed = append(changed, i)
 		}
-		jpg, err := f.Encode(render.Key(want[i], f.Size))
-		if err != nil {
-			log.Printf("rysowanie klawisza %d: %v", i+1, err)
-			continue
-		}
-		images[i] = jpg
 	}
+	images := map[int][]byte{}
 	var err error
+	if s := dev.Rev.Screen; s != nil && pcfg.Fill != config.FillOld && f.Rotate == dev.Rev.Format.Rotate {
+		images, err = e.paint(s, pcfg, want, changed, had == nil)
+	} else {
+		for _, i := range changed {
+			jpg, bad := f.Encode(render.Key(want[i], f.Size))
+			err = errors.Join(err, bad)
+			images[i] = jpg
+		}
+	}
+	if err != nil {
+		log.Printf("rysowanie klawiszy: %v", err)
+		return
+	}
 	if wipe {
 		err = dev.Clear()
 	}
@@ -609,6 +643,54 @@ func (e *Engine) draw() {
 		log.Printf("panel: %v", err)
 		dev.Close() // czytnik zdarzeń zakończy się i panel zostanie otwarty na nowo
 	}
+}
+
+// paint rysuje zmienione klawisze na wspólnym ekranie i zwraca obrazki do wysłania: małe, gdy wystarczą, a gdy zmienia się
+// brzeg, którego nie obejmują, albo większość klawiszy, jeden na cały ekran.
+func (e *Engine) paint(s *panel.Screen, p config.Panel, want Looks, changed []int, fresh bool) (map[int][]byte, error) {
+	all := image.Rectangle{Max: s.Size}
+	if e.canvas == nil || fresh {
+		e.canvas = image.NewRGBA(all)
+		draw.Draw(e.canvas, all, image.Black, image.Point{}, draw.Src)
+	}
+	tiles := p.Fill == config.FillTiles
+	p.IconSize, p.ShiftX, p.ShiftY = min(max(p.IconSize, 0), 80), min(max(p.ShiftX, -12), 12), min(max(p.ShiftY, -12), 12) // kopia ustawień może mieć cokolwiek
+	if p.IconSize < 40 {
+		p.IconSize = 0
+	}
+	whole := fresh || len(changed) > 3
+	var old []uint8
+	if !whole && !tiles {
+		old = slices.Clone(e.canvas.Pix)
+	}
+	for _, i := range changed {
+		size, can := cmp.Or(p.IconSize, 76), all
+		if tiles {
+			size, can = cmp.Or(p.IconSize, 66), s.Tile(i)
+		}
+		render.Paint(e.canvas, s.Windows[i].Add(image.Pt(p.ShiftX, p.ShiftY)), can, want[i], size)
+	}
+	for y := 0; old != nil && y < s.Size.Y && !whole; y++ {
+		for x := range s.Size.X {
+			o := e.canvas.PixOffset(x, y)
+			if [4]uint8(old[o:o+4]) != [4]uint8(e.canvas.Pix[o:o+4]) && !slices.ContainsFunc(changed, func(i int) bool { return image.Pt(x, y).In(s.Tile(i)) }) {
+				whole = true
+				break
+			}
+		}
+	}
+	images := map[int][]byte{}
+	if whole && !tiles {
+		b, err := s.Encode(e.canvas, all)
+		images[0] = b
+		return images, err
+	}
+	var err error
+	for _, i := range changed {
+		b, bad := s.Encode(e.canvas, s.Tile(i))
+		images[i], err = b, errors.Join(err, bad)
+	}
+	return images, err
 }
 
 func sameLook(a, b render.Look) bool {
@@ -707,6 +789,10 @@ func (e *Engine) Input(ev panel.Event) {
 	}
 	if !down {
 		if held != nil {
+			if held.hint {
+				e.overlay = nil
+				e.touch()
+			}
 			held.tap() // także wtedy, gdy w międzyczasie zmieniła się strona
 		}
 		e.mu.Unlock()
@@ -730,6 +816,11 @@ func (e *Engine) Input(ev panel.Event) {
 		e.mu.Unlock()
 		return
 	}
+	if e.control != nil {
+		e.controlInput(ev)
+		e.mu.Unlock()
+		return
+	}
 	pg := &e.layout.Pages[e.page]
 	var press, long *config.Action
 	key := -1
@@ -737,6 +828,9 @@ func (e *Engine) Input(ev panel.Event) {
 	case panel.Key:
 		if k := pg.Keys[ev.Index]; k != nil {
 			press, long, key = k.Press, k.Hold, ev.Index
+			if long == nil {
+				long = e.held(k)
+			}
 		}
 	case panel.Round:
 		if c := pick(pg.Rounds[ev.Index], e.layout.Rounds[ev.Index]); c != nil {
@@ -776,12 +870,23 @@ func (e *Engine) Input(ev panel.Event) {
 	} else {
 		h, wait := &hold{tap: func() { run(press) }}, holdTime
 		if setup {
-			wait = editHold
+			wait = editHint
 		}
-		h.timer = time.AfterFunc(wait, func() {
+		var fire func()
+		fire = func() {
 			e.mu.Lock()
 			defer e.mu.Unlock()
 			if e.holds[id] != h {
+				return
+			}
+			if setup && wait == editHint { // trzeba trzymać dalej
+				wait = editHold - editHint
+				if e.takeover == nil && e.edit == nil {
+					h.hint = true
+					e.show(Looks{{State: "nav", Icon: "key", Label: "Ustawianie"}, {State: "info", Text: "trzymaj dalej"}, {State: "info", Text: "aby ustawić klawisze"}})
+					e.touch()
+				}
+				h.timer = time.AfterFunc(wait, fire)
 				return
 			}
 			delete(e.holds, id)
@@ -790,7 +895,8 @@ func (e *Engine) Input(ev panel.Event) {
 			} else if e.takeover == nil {
 				run(long)
 			}
-		})
+		}
+		h.timer = time.AfterFunc(wait, fire)
 		e.holds[id] = h
 	}
 	e.mu.Unlock()
@@ -861,7 +967,7 @@ func (e *Engine) goTo(i int) {
 	}
 	n := len(e.layout.Pages)
 	e.page = ((i % n) + n) % n
-	e.overlay, e.dial = nil, nil
+	e.overlay, e.dial, e.control = nil, nil, nil
 	e.dropBrowse()
 	e.failed = [config.Keys]time.Time{}
 	e.touch()
@@ -875,8 +981,11 @@ func (e *Engine) do(a config.Action, depth int) error {
 	if module == "core" {
 		return e.doCore(id, a, depth)
 	}
-	if a.Do == "@cover" {
+	switch a.Do {
+	case "@cover":
 		return e.showCover(a.Entity)
+	case controlDo:
+		return e.openControl(a.Entity)
 	}
 	if lv, ok := strings.CutPrefix(a.Do, "level:"); ok {
 		v, err := strconv.ParseFloat(strings.Replace(a.Value, ",", ".", 1), 64)
@@ -961,7 +1070,7 @@ func (e *Engine) doCore(id string, a config.Action, depth int) error {
 				return errors.New("na panelu trwa ustawianie klawiszy")
 			}
 			e.wake()
-			e.saver, e.overlay, e.dial = true, nil, nil
+			e.saver, e.overlay, e.dial, e.control = true, nil, nil, nil
 			e.touch()
 			return nil
 		}
@@ -980,6 +1089,9 @@ func (e *Engine) doCore(id string, a config.Action, depth int) error {
 		}
 		return e.setLevel("core:panel", "brightness", v)
 	case "playing":
+		if a.Do == controlDo {
+			return e.openControl(a.Entity)
+		}
 		e.mu.Lock()
 		x, ok := e.playing()
 		if !ok { // nic nie gra: wznów to, co grało ostatnio
@@ -1273,3 +1385,18 @@ func (e *Engine) ForgetBrightness() {
 
 // Zone zwraca strefę czasową użytkownika.
 func (e *Engine) Zone() *time.Location { e.mu.Lock(); defer e.mu.Unlock(); return e.loc }
+
+// Idle mówi, czy od czasu d nikt nie używa panelu i nic na nim nie odlicza, więc można go uruchomić ponownie.
+func (e *Engine) Idle(d time.Duration) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if time.Since(e.lastInput) < d || e.takeover != nil || e.alert != nil || len(e.offAt) > 0 {
+		return false
+	}
+	for _, x := range e.entities {
+		if x.Kind == "timer" && x.State == "on" {
+			return false
+		}
+	}
+	return true
+}

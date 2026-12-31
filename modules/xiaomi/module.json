@@ -1,7 +1,7 @@
 {
   "id": "xiaomi",
   "name": "Xiaomi",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "api": 2,
   "icon": "vacuum",
   "description": "Odkurzacz, kamera i czujniki z aplikacji Xiaomi Home.",

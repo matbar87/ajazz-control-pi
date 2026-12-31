@@ -211,10 +211,10 @@ def release(version, change=None, base="1.0.1"):
 # ---- scenariusze ----
 def save_screens(p, name):
     from PIL import Image
-    s = p.screen(); im = Image.new("RGB", (3 * 70, 2 * 70), "gray")
+    s = p.screen(); im = Image.new("RGB", (3 * 80, 2 * 80), "gray")
     for i, k in enumerate(s["keys"]):
-        if k: im.paste(Image.open(io.BytesIO(base64.b64decode(k))).rotate(90 if p.pid.startswith("3") else 0), (i % 3 * 70 + 3, i // 3 * 70 + 3))
-    im.resize((630, 420)).save(f"{WORK}/{name}.png"); return s
+        if k: im.paste(Image.open(io.BytesIO(base64.b64decode(k))).rotate(90 if p.pid.startswith("3") else 0), (i % 3 * 80 + 1, i // 3 * 80 + 1))
+    im.resize((720, 480)).save(f"{WORK}/{name}.png"); return s
 
 
 def podstawy(zero2=False):
@@ -224,8 +224,8 @@ def podstawy(zero2=False):
     save_screens(p, p.name + "-start"); p.login()
     v = p.wait("panel w konfiguratorze", lambda: (x := p.api("GET", "/api/state")["view"]).get("panel") and x, 20); say("panel:", v["panel"], "przytrzymanie:", v["hold"])
     l = p.api("GET", "/api/config")["layout"]; l["pages"].append({"id": "druga", "name": "Druga", "keys": [None] * 6, "rounds": [None] * 3, "knobs": [None] * 3}); l["pages"][0]["keys"][0] = {"entity": "core:clock", "name": "Zegar"}
-    p.api("PUT", "/api/layout", l); shows = p.wait("nowy układ na ekranie", lambda: p.screen()["shows"] > 2 and p.screen(), 15)["shows"]
-    save_screens(p, p.name + "-uklad"); page = p.api("GET", "/api/state")["view"]["page"]
+    empty = p.screen()["keys"][0]; p.api("PUT", "/api/layout", l); p.wait("nowy układ na ekranie", lambda: p.screen()["keys"][0] not in (empty, None), 15)
+    s = save_screens(p, p.name + "-uklad"); assert not s["errors"], s["errors"]; page = p.api("GET", "/api/state")["view"]["page"]
     t = time.time(); p.dev("/press?code=31&ms=60"); p.wait("inna strona po naciśnięciu", lambda: p.api("GET", "/api/state")["view"]["page"] != page, 10)
     p.dev("/press?code=91&ms=0"); p.dev("/press?code=1&ms=60")
     print(p.sh("uname -r; uptime; free; ps -o pid,rss,args 2>/dev/null | grep -E 'ajazz|wpa' || ps | grep ajazz; date; mount | grep mmc; dmesg | grep -iE 'oops|panic|call trace|error' | head"))

@@ -1,4 +1,9 @@
-1.3.1
+1.4.0
+- Obraz wypełnia całe klawisze i jest na ich środku. Wielkość ikon i drobne przesunięcie ustawisz w System, Panel.
+- Ekran sterowania: przytrzymaj klawisz urządzenia, a pokrętła i klawisze zmienią jego głośność, temperaturę, jasność, tryb i inne.
+- „Wyłącz za”: urządzenie wyłączy się samo po wybranym czasie.
+- Ustawianie klawiszy na panelu od nowa: naciskasz klawisz, a potem to, co widzisz. Jest też przenoszenie i usuwanie.
+- Automatyczna aktualizacja systemu o wybranej godzinie. Włączysz ją w System, Aktualizacje.
 - Własny minutnik: naciśnięcie klawisza otwiera ustawianie, a pokrętła zmieniają minuty i sekundy. Gotowym minutnikom też można tak ustawić inny czas.
 - Wygaszacz: data, godzina, minuty, pogoda, temperatura i okładka. Klawisze, czas oraz jasność w dzień i w nocy ustawisz w Układ, Wygaszacz.
 - Okładka i tytuł na klawiszach, a pokrętłem wybierzesz utwór albo album z podglądem okładki: Sonos i Spotify.

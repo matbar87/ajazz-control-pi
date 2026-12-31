@@ -3,10 +3,14 @@
 package main
 
 import (
+	"bytes"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"golang.org/x/sys/unix"
+	"image"
+	"image/draw"
+	"image/jpeg"
 	"log"
 	"net/http"
 	"os"
@@ -63,6 +67,7 @@ func main() {
 	}
 	var mu sync.Mutex
 	var s state
+	screen := image.NewRGBA(image.Rect(0, 0, 240, 320))
 	fail := func(m string, a ...any) { s.Errors = append(s.Errors, fmt.Sprintf(m, a...)) }
 	go func() {
 		pend := map[int][]byte{}
@@ -96,6 +101,7 @@ func main() {
 				s.Brightness = int(d[10])
 			case string(d[5:8]) == "CLE":
 				s.Keys = [6][]byte{}
+				clear(screen.Pix)
 			case string(d[5:8]) == "STP":
 				for k, v := range pend {
 					if k < 0 || k > 5 {
@@ -103,6 +109,14 @@ func main() {
 						continue
 					}
 					s.Keys[k] = v
+					if pid>>12 == 3 {
+						if err := paint(screen, k, v); err != nil {
+							fail("obrazek klawisza %d: %v", k, err)
+						}
+					}
+				}
+				if pid>>12 == 3 && len(pend) > 0 {
+					s.Keys = windows(screen)
 				}
 				clear(pend)
 				s.Shows++
@@ -147,4 +161,33 @@ func main() {
 	http.HandleFunc("/sh", func(w http.ResponseWriter, r *http.Request) { shell(w, r) })
 	log.Print("PANEL-ATRAPA gotowa")
 	log.Fatal(http.ListenAndServe(":9000", nil))
+}
+
+// paint rysuje obrazek tak jak prawdziwa rewizja 2: bez skalowania, od stałego punktu klawisza, a za duży przesuwa,
+// żeby zmieścił się na ekranie 240 × 320. Obraz jest obrócony o 90° w prawo.
+func paint(screen *image.RGBA, key int, jpg []byte) error {
+	im, err := jpeg.Decode(bytes.NewReader(jpg))
+	if err != nil {
+		return err
+	}
+	at := image.Pt([]int{148, 45}[key/3], []int{20, 124, 228}[key%3])
+	if im.Bounds().Dx() > 240 || im.Bounds().Dy() > 320 {
+		return fmt.Errorf("za duży: %v", im.Bounds())
+	}
+	at.X, at.Y = min(at.X, 240-im.Bounds().Dx()), min(at.Y, 320-im.Bounds().Dy())
+	draw.Draw(screen, im.Bounds().Add(at), im, image.Point{}, draw.Src)
+	return nil
+}
+
+// windows to widok przez sześć okienek obudowy.
+func windows(screen *image.RGBA) (out [6][]byte) {
+	for k := range out {
+		x, y := []int{142, 33}[k/3], []int{13, 120, 228}[k%3]
+		im := image.NewRGBA(image.Rect(0, 0, 77, 77))
+		draw.Draw(im, im.Rect, screen, image.Pt(x, y), draw.Src)
+		var b bytes.Buffer
+		_ = jpeg.Encode(&b, im, &jpeg.Options{Quality: 95})
+		out[k] = b.Bytes()
+	}
+	return
 }
