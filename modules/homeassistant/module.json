@@ -1,0 +1,16 @@
+{
+  "id": "homeassistant",
+  "name": "Home Assistant",
+  "version": "1.0.0",
+  "api": 1,
+  "icon": "home",
+  "description": "Wszystko, co masz w Home Assistant.",
+  "about": "Pobiera listę urządzeń i ich stany z działającego serwera Home Assistant. Zmiany widać po kilku sekundach.",
+  "needs": "Adresu serwera i tokenu dostępu.",
+  "permissions": { "lan": true },
+  "settings": [
+    { "id": "url", "type": "text", "label": "Adres serwera", "help": "Z numerem IP, na przykład http://192.168.1.10:8123" },
+    { "id": "token", "type": "password", "label": "Token dostępu", "help": "Home Assistant → profil → Bezpieczeństwo → Tokeny długoterminowe" },
+    { "id": "domains", "type": "text", "label": "Rodzaje urządzeń", "default": "light, switch, media_player, cover, scene, script" }
+  ]
+}

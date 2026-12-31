@@ -1,0 +1,6 @@
+tinytuya
+pychromecast
+soco
+zeroconf
+pycryptodome
+cryptography

@@ -1,0 +1,23 @@
+{
+  "id": "sonoff",
+  "name": "Sonoff",
+  "version": "1.0.0",
+  "api": 1,
+  "icon": "power",
+  "description": "Gniazdka i przekaźniki eWeLink.",
+  "about": "Steruje przekaźnikami bezpośrednio w sieci domowej. Urządzenia w trybie DIY działają od razu, pozostałe wymagają klucza i włączonego trybu LAN w aplikacji eWeLink.",
+  "needs": "Trybu DIY albo klucza urządzenia (devicekey).",
+  "permissions": { "lan": true },
+  "setup": [
+    {
+      "id": "key",
+      "label": "Dodaj klucz urządzenia",
+      "help": "Klucz (devicekey lub apikey) odczytasz na przykład narzędziem SonoffLAN. Logowania do chmury eWeLink ten moduł nie obsługuje.",
+      "fields": [
+        { "id": "id", "type": "text", "label": "ID urządzenia, 10 znaków" },
+        { "id": "name", "type": "text", "label": "Nazwa" },
+        { "id": "key", "type": "password", "label": "Klucz (w trybie DIY zostaw puste)" }
+      ]
+    }
+  ]
+}

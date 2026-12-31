@@ -1,0 +1,12 @@
+{
+  "id": "weather",
+  "name": "Pogoda",
+  "version": "1.0.0",
+  "api": 1,
+  "icon": "rain",
+  "description": "Temperatura, deszcz, wiatr, prognoza.",
+  "about": "Każdy klawisz pokazuje wybraną wartość: teraz albo na kolejny dzień. Całą prognozę można wyświetlić na telewizorze modułem Chromecast. Dane: Open-Meteo.",
+  "needs": "Nazwy miejscowości.",
+  "permissions": { "http": ["api.open-meteo.com", "geocoding-api.open-meteo.com"] },
+  "settings": [{ "id": "city", "type": "text", "label": "Miejscowość" }]
+}

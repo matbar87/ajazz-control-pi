@@ -1,0 +1,183 @@
+package web
+
+import (
+	"crypto/hmac"
+	"crypto/pbkdf2"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"net/netip"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/matbar87/ajazz-control-pi/internal/config"
+	"github.com/matbar87/ajazz-control-pi/internal/core"
+	"github.com/matbar87/ajazz-control-pi/internal/render"
+)
+
+const (
+	cookieName  = "ajazz"
+	sessionTime = 90 * 24 * time.Hour
+	codeTime    = 10 * time.Minute
+	iterations  = 60000
+)
+
+func hashPassword(p string) string {
+	salt := make([]byte, 16)
+	_, _ = rand.Read(salt)
+	return fmt.Sprintf("%d$%s$%s", iterations, base64.RawStdEncoding.EncodeToString(salt), base64.RawStdEncoding.EncodeToString(derive(p, salt, iterations)))
+}
+
+func derive(p string, salt []byte, n int) []byte {
+	k, err := pbkdf2.Key(sha256.New, p, salt, n, 32)
+	if err != nil {
+		panic(err)
+	}
+	return k
+}
+
+func checkPassword(hash, p string) bool {
+	f := strings.Split(hash, "$")
+	if len(f) != 3 {
+		return false
+	}
+	n, _ := strconv.Atoi(f[0])
+	salt, err := base64.RawStdEncoding.DecodeString(f[1])
+	want, err2 := base64.RawStdEncoding.DecodeString(f[2])
+	if err != nil || err2 != nil || n < 1 || n > 1e6 {
+		return false
+	}
+	return subtle.ConstantTimeCompare(want, derive(p, salt, n)) == 1
+}
+
+// token to data ważności podpisana skrótem hasła, więc zmiana hasła wylogowuje wszystkich.
+func token(hash string, exp int64) string {
+	e := strconv.FormatInt(exp, 36)
+	h := hmac.New(sha256.New, []byte(hash))
+	h.Write([]byte("sesja\n" + e))
+	return e + "." + base64.RawURLEncoding.EncodeToString(h.Sum(nil))
+}
+
+func validToken(hash, t string) bool {
+	e, _, ok := strings.Cut(t, ".")
+	exp, err := strconv.ParseInt(e, 36, 64)
+	return hash != "" && ok && err == nil && time.Now().Unix() < exp && subtle.ConstantTimeCompare([]byte(token(hash, exp)), []byte(t)) == 1
+}
+
+// guard spowalnia zgadywanie kodu i hasła.
+type guard struct {
+	mu    sync.Mutex
+	fails int
+	until time.Time
+}
+
+func (g *guard) try(f func() bool) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if d := time.Until(g.until); d > 0 {
+		return fmt.Errorf("za dużo prób, spróbuj za %d s", int(d.Seconds())+1)
+	}
+	if f() {
+		g.fails = 0
+		return nil
+	}
+	if g.fails++; g.fails >= 5 {
+		g.until = time.Now().Add(time.Duration(min(30*(g.fails-4), 600)) * time.Second)
+	}
+	return errBad
+}
+
+var errBad = errors.New("kod lub hasło się nie zgadza")
+
+// code to sześć cyfr pokazywanych na klawiszach panelu.
+type code struct {
+	mu    sync.Mutex
+	value string
+	end   time.Time
+	timer *time.Timer
+}
+
+func (s *Server) showCode() {
+	c := &s.code
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.value == "" || time.Now().After(c.end) {
+		b := make([]byte, 6)
+		_, _ = rand.Read(b)
+		for i := range b {
+			b[i] = '0' + b[i]%10
+		}
+		c.value = string(b)
+	}
+	c.end = time.Now().Add(codeTime)
+	if c.timer != nil {
+		c.timer.Stop()
+	}
+	c.timer = time.AfterFunc(codeTime, s.hideCode)
+	var l core.Looks
+	for i := range l {
+		l[i] = render.Look{State: "nav", Big: string(c.value[i])}
+	}
+	s.Takeover("kod", &l)
+	s.Console("Kod dostępu do konfiguracji: " + c.value)
+}
+
+func (s *Server) hideCode() {
+	s.code.mu.Lock()
+	s.code.value = ""
+	s.code.mu.Unlock()
+	s.Takeover("kod", nil)
+}
+
+func (s *Server) checkCode(v string) bool {
+	s.code.mu.Lock()
+	defer s.code.mu.Unlock()
+	return s.code.value != "" && time.Now().Before(s.code.end) && subtle.ConstantTimeCompare([]byte(v), []byte(s.code.value)) == 1
+}
+
+func (s *Server) authed(r *http.Request) bool {
+	c, err := r.Cookie(cookieName)
+	return err == nil && validToken(s.password(), c.Value)
+}
+
+func (s *Server) password() string { return s.Cfg.Get().Password }
+
+func (s *Server) login(w http.ResponseWriter, hash string) {
+	exp := time.Now().Add(sessionTime)
+	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: token(hash, exp.Unix()), Path: "/", MaxAge: int(sessionTime.Seconds()), HttpOnly: true, SameSite: http.SameSiteStrictMode})
+}
+
+func (s *Server) setPassword(p, zone string) (string, error) {
+	if len([]rune(p)) < 8 {
+		return "", errors.New("hasło musi mieć co najmniej 8 znaków")
+	}
+	h := hashPassword(p)
+	return h, s.Cfg.Update(func(c *config.Config) error {
+		c.Password = h
+		if _, err := time.LoadLocation(zone); err == nil && zone != "" {
+			c.TimeZone = zone
+		}
+		return nil
+	})
+}
+
+// hostOK odrzuca obce nazwy, żeby strona z internetu nie mogła podszyć się pod panel (DNS rebinding).
+func (s *Server) hostOK(host string) bool {
+	h, _, err := net.SplitHostPort(host)
+	if err != nil {
+		h = host
+	}
+	h = strings.ToLower(strings.TrimSuffix(h, "."))
+	if h == "localhost" || h == s.Hostname || h == s.Hostname+".local" {
+		return true
+	}
+	_, err = netip.ParseAddr(strings.Trim(h, "[]"))
+	return err == nil
+}

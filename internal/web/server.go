@@ -1,0 +1,557 @@
+// Package web udostępnia konfigurator w sieci lokalnej.
+package web
+
+import (
+	"context"
+	"embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"image/png"
+	"io"
+	"io/fs"
+	"log"
+	"net/http"
+	"runtime/debug"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/matbar87/ajazz-control-pi/internal/config"
+	"github.com/matbar87/ajazz-control-pi/internal/core"
+	"github.com/matbar87/ajazz-control-pi/internal/modules"
+	"github.com/matbar87/ajazz-control-pi/internal/netcfg"
+	"github.com/matbar87/ajazz-control-pi/internal/panel"
+	"github.com/matbar87/ajazz-control-pi/internal/render"
+	"github.com/matbar87/ajazz-control-pi/internal/update"
+)
+
+//go:embed ui
+var ui embed.FS
+
+type Server struct {
+	Version  string
+	Hostname string
+	Cfg      *config.Store
+	Engine   *core.Engine
+	Modules  *modules.Manager
+	Boards   *modules.Boards
+	Net      *netcfg.Manager // nil poza Raspberry Pi
+	Client   *update.Client
+	Boot     *update.Boot
+	Backup   *Backup
+	Log      func() string
+	Takeover func(who string, l *core.Looks)
+	Console  func(string) // wypis na podłączony monitor
+	Prepare  func()       // zapamiętuje stan przed próbnym uruchomieniem
+	Restart  func()       // ponowne uruchomienie Raspberry Pi
+
+	guard guard
+	code  code
+
+	mu  sync.Mutex
+	upd UpdateState
+	rel *update.Release
+}
+
+// UpdateState to stan aktualizacji pokazywany w konfiguratorze.
+type UpdateState struct {
+	Running  string `json:"running"`
+	Previous string `json:"previous"`
+	Trial    bool   `json:"trial"`
+	Latest   string `json:"latest"`
+	Notes    string `json:"notes"`
+	Error    string `json:"error"`
+	Checked  bool   `json:"checked"`
+	Stage    string `json:"stage"` // "", download, reboot
+	Percent  int    `json:"percent"`
+}
+
+type httpError struct {
+	code int
+	msg  string
+}
+
+func (e httpError) Error() string { return e.msg }
+
+type api func(r *http.Request) (any, error)
+
+func (s *Server) json(h api) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		v, err := h(r)
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		if err != nil {
+			code := http.StatusBadRequest
+			var he httpError
+			if errors.As(err, &he) {
+				code = he.code
+			}
+			w.WriteHeader(code)
+			v = map[string]string{"error": err.Error()}
+		} else if v == nil {
+			v = map[string]bool{"ok": true}
+		}
+		_ = json.NewEncoder(w).Encode(v)
+	}
+}
+
+func body(r *http.Request, v any) error {
+	d := json.NewDecoder(io.LimitReader(r.Body, 8<<20))
+	if err := d.Decode(v); err != nil {
+		return errors.New("niezrozumiałe dane")
+	}
+	return nil
+}
+
+// inSetup mówi, czy panel działa jako własna sieć Wi-Fi. Jej hasło widać tylko na klawiszach,
+// więc kto się połączył, stoi przy panelu.
+func (s *Server) inSetup() bool { return s.Net != nil && s.Net.Status().Mode == "setup" }
+
+func (s *Server) Handler() http.Handler {
+	pub, priv := http.NewServeMux(), http.NewServeMux()
+
+	pub.Handle("GET /tv/{key}/{id}", s.Boards)
+	files, err := fs.Sub(ui, "ui")
+	if err != nil {
+		panic(err)
+	}
+	static := http.FileServerFS(files)
+	pub.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("ETag", `"`+s.Version+`"`)
+		if strings.HasPrefix(r.URL.Path, "/fonts/") {
+			w.Header().Set("Cache-Control", "max-age=31536000")
+		}
+		static.ServeHTTP(w, r)
+	})
+	pub.HandleFunc("GET /api/session", s.json(func(r *http.Request) (any, error) {
+		v := map[string]any{"first": s.password() == "", "auth": s.authed(r), "wifiSetup": s.inSetup()}
+		if s.inSetup() {
+			n := s.Net.Status()
+			v["networks"], v["error"] = n.Networks, n.Error
+		}
+		return v, nil
+	}))
+	pub.HandleFunc("POST /api/code", s.json(func(*http.Request) (any, error) { s.showCode(); return nil, nil }))
+	pub.HandleFunc("POST /api/password", func(w http.ResponseWriter, r *http.Request) {
+		s.json(func(r *http.Request) (any, error) {
+			var q struct{ Code, Password, TimeZone string }
+			if err := body(r, &q); err != nil {
+				return nil, err
+			}
+			if err := s.guard.try(func() bool { return s.checkCode(q.Code) }); err != nil {
+				return nil, err
+			}
+			h, err := s.setPassword(q.Password, q.TimeZone)
+			if err != nil {
+				return nil, err
+			}
+			s.hideCode()
+			s.Engine.Reload()
+			s.login(w, h)
+			return nil, nil
+		})(w, r)
+	})
+	pub.HandleFunc("POST /api/login", func(w http.ResponseWriter, r *http.Request) {
+		s.json(func(r *http.Request) (any, error) {
+			var q struct{ Password string }
+			if err := body(r, &q); err != nil {
+				return nil, err
+			}
+			h := s.password()
+			if err := s.guard.try(func() bool { return checkPassword(h, q.Password) }); err != nil {
+				return nil, err
+			}
+			s.login(w, h)
+			return nil, nil
+		})(w, r)
+	})
+	pub.HandleFunc("POST /api/wifi", s.json(func(r *http.Request) (any, error) {
+		if s.Net == nil {
+			return nil, errors.New("ustawienia Wi-Fi działają tylko na Raspberry Pi")
+		}
+		if !s.inSetup() && !s.authed(r) {
+			return nil, httpError{401, "zaloguj się"}
+		}
+		var c netcfg.Creds
+		if err := body(r, &c); err != nil {
+			return nil, err
+		}
+		return nil, s.Net.Submit(c)
+	}))
+	s.private(priv)
+	pub.Handle("/api/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !s.authed(r) {
+			s.json(func(*http.Request) (any, error) { return nil, httpError{401, "zaloguj się"} })(w, r)
+			return
+		}
+		priv.ServeHTTP(w, r)
+	}))
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if p := recover(); p != nil && p != http.ErrAbortHandler {
+				log.Printf("www: %v\n%s", p, debug.Stack())
+			}
+		}()
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'")
+		if !s.hostOK(r.Host) {
+			if s.inSetup() { // telefon sprawdza, czy sieć wymaga logowania
+				http.Redirect(w, r, "http://"+netcfg.APIP+"/", http.StatusFound)
+				return
+			}
+			http.Error(w, "Otwórz http://"+s.Hostname+".local", http.StatusMisdirectedRequest)
+			return
+		}
+		// Obca strona nie doda tego nagłówka bez zgody CORS, której nie dajemy.
+		if r.Method != "GET" && r.Method != "HEAD" && r.Header.Get("X-Ajazz") == "" {
+			http.Error(w, "brak nagłówka", http.StatusForbidden)
+			return
+		}
+		pub.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) private(m *http.ServeMux) {
+	get := func(p string, h api) { m.HandleFunc("GET "+p, s.json(h)) }
+	post := func(p string, h api) { m.HandleFunc("POST "+p, s.json(h)) }
+
+	m.HandleFunc("POST /api/logout", func(w http.ResponseWriter, r *http.Request) {
+		http.SetCookie(w, &http.Cookie{Name: cookieName, Path: "/", MaxAge: -1})
+		s.json(func(*http.Request) (any, error) { return nil, nil })(w, r)
+	})
+	get("/api/state", func(*http.Request) (any, error) {
+		return map[string]any{"view": s.Engine.View(), "entities": s.Engine.Entities()}, nil
+	})
+	get("/api/config", func(*http.Request) (any, error) {
+		c := s.Cfg.Get()
+		icons := make([]string, 0, len(render.Icons))
+		for n := range render.Icons {
+			icons = append(icons, n)
+		}
+		return map[string]any{"layout": c.Layout, "panel": c.Panel, "updates": c.Updates, "icons": icons, "version": s.Version}, nil
+	})
+	m.HandleFunc("GET /api/events", s.events)
+	m.HandleFunc("PUT /api/layout", s.json(func(r *http.Request) (any, error) {
+		var l config.Layout
+		if err := body(r, &l); err != nil {
+			return nil, err
+		}
+		if err := s.Cfg.Update(func(c *config.Config) error { c.Layout = l; return nil }); err != nil {
+			return nil, err
+		}
+		s.Engine.Reload()
+		return map[string]any{"layout": s.Cfg.Get().Layout}, nil
+	}))
+	m.HandleFunc("PUT /api/panel", s.json(func(r *http.Request) (any, error) {
+		var p config.Panel
+		if err := body(r, &p); err != nil {
+			return nil, err
+		}
+		if p.Brightness < 0 || p.Brightness > 100 || p.SleepMin < 0 || p.ImageSize != 0 && (p.ImageSize < 32 || p.ImageSize > 128) {
+			return nil, errors.New("niedozwolona wartość")
+		}
+		if p.Rotate != nil && *p.Rotate%90 != 0 {
+			return nil, errors.New("niedozwolony obrót")
+		}
+		if err := s.Cfg.Update(func(c *config.Config) error { c.Panel = p; return nil }); err != nil {
+			return nil, err
+		}
+		s.Engine.Reload()
+		return nil, nil
+	}))
+	m.HandleFunc("PUT /api/updates", s.json(func(r *http.Request) (any, error) {
+		var u config.Updates
+		if err := body(r, &u); err != nil {
+			return nil, err
+		}
+		return nil, s.Cfg.Update(func(c *config.Config) error { c.Updates = u; return nil })
+	}))
+	post("/api/do", func(r *http.Request) (any, error) {
+		var a config.Action
+		if err := body(r, &a); err != nil {
+			return nil, err
+		}
+		return nil, s.Engine.Do(a)
+	})
+	post("/api/input", func(r *http.Request) (any, error) {
+		var q struct {
+			Kind  string
+			Index int
+			Delta int
+		}
+		if err := body(r, &q); err != nil {
+			return nil, err
+		}
+		k, ok := map[string]panel.Kind{"key": panel.Key, "round": panel.Round, "knob": panel.Knob, "turn": panel.Turn}[q.Kind]
+		if !ok || q.Index < 0 || q.Index >= 3 && (k != panel.Key || q.Index >= config.Keys) {
+			return nil, errors.New("nie ma takiego elementu")
+		}
+		s.Engine.Input(panel.Event{Kind: k, Index: q.Index, Down: true, Delta: min(max(q.Delta, -1), 1)})
+		s.Engine.Input(panel.Event{Kind: k, Index: q.Index}) // puszczenie
+		return nil, nil
+	})
+	// Podgląd rysuje ten sam kod co panel, więc wygląd zgadza się co do piksela.
+	m.HandleFunc("GET /api/key.png", func(w http.ResponseWriter, r *http.Request) {
+		var l render.Look
+		q := r.URL.Query()
+		if v := q.Get("look"); v != "" {
+			if json.Unmarshal([]byte(v), &l) != nil {
+				http.Error(w, "zły opis", 400)
+				return
+			}
+		} else {
+			var k config.Key
+			if json.Unmarshal([]byte(q.Get("key")), &k) != nil {
+				http.Error(w, "zły opis", 400)
+				return
+			}
+			l = s.Engine.Resolve(&k, q.Get("state"))
+		}
+		n, _ := strconv.Atoi(q.Get("size"))
+		w.Header().Set("Content-Type", "image/png")
+		w.Header().Set("Cache-Control", "private, max-age=3600")
+		enc := png.Encoder{CompressionLevel: png.BestSpeed}
+		_ = enc.Encode(w, render.Key(l, min(max(n, 32), 256)))
+	})
+
+	get("/api/modules", func(*http.Request) (any, error) { return s.Modules.List(), nil })
+	post("/api/modules/{id}", func(r *http.Request) (any, error) {
+		var v map[string]any
+		if err := body(r, &v); err != nil {
+			return nil, err
+		}
+		return nil, s.Modules.Configure(r.PathValue("id"), v)
+	})
+	post("/api/modules/{id}/enable", func(r *http.Request) (any, error) {
+		var v struct{ On bool }
+		if err := body(r, &v); err != nil {
+			return nil, err
+		}
+		return nil, s.Modules.Enable(r.PathValue("id"), v.On)
+	})
+	post("/api/modules/{id}/setup/{step}", func(r *http.Request) (any, error) {
+		var v map[string]any
+		if err := body(r, &v); err != nil {
+			return nil, err
+		}
+		return s.Modules.Setup(r.PathValue("id"), r.PathValue("step"), v)
+	})
+	m.HandleFunc("DELETE /api/modules/{id}", s.json(func(r *http.Request) (any, error) {
+		return nil, s.Modules.Remove(r.PathValue("id"))
+	}))
+	get("/api/store", func(r *http.Request) (any, error) {
+		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+		defer cancel()
+		return s.Client.Store(ctx)
+	})
+	post("/api/store/{id}", func(r *http.Request) (any, error) {
+		ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
+		defer cancel()
+		return nil, s.install(ctx, r.PathValue("id"))
+	})
+
+	get("/api/system", func(*http.Request) (any, error) {
+		v := map[string]any{"update": s.updateState(), "hostname": s.Hostname}
+		if s.Net != nil {
+			v["net"] = s.Net.Status()
+		}
+		return v, nil
+	})
+	post("/api/wifi/scan", func(r *http.Request) (any, error) {
+		if s.Net == nil {
+			return nil, errors.New("ustawienia Wi-Fi działają tylko na Raspberry Pi")
+		}
+		s.Net.Rescan(r.Context())
+		return s.Net.Status().Networks, nil
+	})
+	post("/api/update/check", func(r *http.Request) (any, error) { s.check(r.Context()); return s.updateState(), nil })
+	post("/api/update/install", func(*http.Request) (any, error) { return nil, s.startUpdate() })
+	post("/api/update/previous", func(*http.Request) (any, error) {
+		s.Prepare()
+		return nil, s.Boot.Try()
+	})
+	post("/api/restart", func(*http.Request) (any, error) {
+		time.AfterFunc(time.Second, s.Restart)
+		return nil, nil
+	})
+	m.HandleFunc("GET /api/log", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		_, _ = io.WriteString(w, s.Log())
+	})
+	m.HandleFunc("GET /api/backup", func(w http.ResponseWriter, _ *http.Request) {
+		b, err := s.Backup.Export()
+		if err != nil {
+			http.Error(w, err.Error(), 500)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Disposition", `attachment; filename="ajazz-kopia.json"`)
+		_, _ = w.Write(b)
+	})
+	post("/api/restore", func(r *http.Request) (any, error) {
+		b, err := io.ReadAll(io.LimitReader(r.Body, 32<<20))
+		if err != nil {
+			return nil, err
+		}
+		if err := s.Backup.Import(b); err != nil {
+			return nil, err
+		}
+		time.AfterFunc(time.Second, s.Restart)
+		return nil, nil
+	})
+	post("/api/newpassword", func(r *http.Request) (any, error) {
+		var q struct{ Old, New string }
+		if err := body(r, &q); err != nil {
+			return nil, err
+		}
+		if err := s.guard.try(func() bool { return checkPassword(s.password(), q.Old) }); err != nil {
+			return nil, err
+		}
+		_, err := s.setPassword(q.New, "")
+		return nil, err
+	})
+}
+
+func (s *Server) events(w http.ResponseWriter, r *http.Request) {
+	f, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "brak obsługi", 500)
+		return
+	}
+	ch, stop := s.Engine.Subscribe()
+	defer stop()
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-store")
+	fmt.Fprint(w, "retry: 2000\ndata: 1\n\n")
+	f.Flush()
+	beat := time.NewTicker(20 * time.Second)
+	defer beat.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-beat.C:
+			fmt.Fprint(w, ": \n\n")
+		case <-ch:
+			fmt.Fprint(w, "data: 1\n\n")
+			f.Flush()
+			time.Sleep(150 * time.Millisecond) // łączy serie zmian w jedną
+			continue
+		}
+		f.Flush()
+	}
+}
+
+func (s *Server) updateState() UpdateState {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	u := s.upd
+	u.Running, u.Previous, u.Trial = s.Version, s.Boot.Previous(), s.Boot.Trial()
+	return u
+}
+
+func (s *Server) check(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	rel, err := s.Client.Latest(ctx)
+	s.mu.Lock()
+	s.upd.Checked, s.upd.Error, s.upd.Latest, s.upd.Notes, s.rel = true, "", "", "", nil
+	if err != nil {
+		s.upd.Error = err.Error()
+	} else if modules.Newer(rel.Version, s.Version) {
+		s.upd.Latest, s.upd.Notes, s.rel = rel.Version, rel.Notes, rel
+	}
+	s.mu.Unlock()
+	if s.Cfg.Get().Updates.Modules {
+		if err := s.updateModules(ctx); err != nil {
+			log.Printf("aktualizacja modułów: %v", err)
+		}
+	}
+}
+
+func (s *Server) updateModules(ctx context.Context) error {
+	items, err := s.Client.Store(ctx)
+	if err != nil {
+		return err
+	}
+	have := s.Modules.Versions()
+	for _, it := range items {
+		if v, ok := have[it.ID]; ok && modules.Newer(it.Version, v) && it.API <= modules.APIVersion {
+			if err := s.install(ctx, it.ID); err != nil {
+				return err
+			}
+			log.Printf("moduł %s zaktualizowany do %s", it.ID, it.Version)
+		}
+	}
+	return nil
+}
+
+func (s *Server) install(ctx context.Context, id string) error {
+	items, err := s.Client.Store(ctx)
+	if err != nil {
+		return err
+	}
+	for _, it := range items {
+		if it.ID == id {
+			b, err := s.Client.Module(ctx, it)
+			if err != nil {
+				return err
+			}
+			return s.Modules.Install(b)
+		}
+	}
+	return errors.New("nie ma takiego modułu w sklepie")
+}
+
+func (s *Server) startUpdate() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.upd.Stage != "" {
+		return errors.New("aktualizacja już trwa")
+	}
+	if s.rel == nil {
+		return errors.New("nie ma nowszej wersji")
+	}
+	rel := s.rel
+	s.upd.Stage, s.upd.Percent, s.upd.Error = "download", 0, ""
+	go func() {
+		show := func(p int) {
+			s.mu.Lock()
+			s.upd.Percent = p
+			s.mu.Unlock()
+			l := core.Looks{{State: "info", Icon: "download", Label: "Nowa wersja"}, {State: "info", Big: strconv.Itoa(p) + "%", Label: rel.Version}, {State: "empty"}}
+			for i := range 3 {
+				l[3+i] = render.Look{State: "empty", Bar: &render.Bar{Fill: float64(p)/100*3 - float64(i)}}
+			}
+			s.Takeover("aktualizacja", &l)
+		}
+		show(0)
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+		defer cancel()
+		err := s.Boot.Install(ctx, s.Client, rel, func(done, total int64) { show(int(done * 100 / total)) })
+		if err == nil {
+			s.mu.Lock()
+			s.upd.Stage = "reboot"
+			s.mu.Unlock()
+			s.Takeover("aktualizacja", &core.Looks{{State: "nav", Icon: "power", Label: "Restart"}, {State: "empty"}, {State: "empty"}, {State: "empty"}, {State: "empty"}, {State: "empty"}})
+			time.Sleep(1500 * time.Millisecond)
+			s.Prepare()
+			err = s.Boot.Try()
+		}
+		if err != nil {
+			log.Printf("aktualizacja: %v", err)
+			s.mu.Lock()
+			s.upd.Stage, s.upd.Error = "", err.Error()
+			s.mu.Unlock()
+			s.Takeover("aktualizacja", nil)
+		}
+	}()
+	return nil
+}

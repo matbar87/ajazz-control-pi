@@ -1,0 +1,445 @@
+package modules
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/matbar87/ajazz-control-pi/internal/config"
+	"github.com/matbar87/ajazz-control-pi/internal/core"
+)
+
+// Manager instaluje moduły i pilnuje, żeby działały.
+type Manager struct {
+	Cfg    *config.Store
+	Engine *core.Engine
+	Host   *Host
+	Dir    string // katalog danych modułów
+
+	op  sync.Mutex // jedna zmiana naraz
+	mu  sync.Mutex
+	mod map[string]*entry
+}
+
+type entry struct {
+	pkg     Package
+	builtin *Package // wersja z obrazu systemu
+	run     *Runtime
+	status  string
+	ok      bool
+	crashes int
+}
+
+// Info opisuje moduł w konfiguratorze. Hasła zastępuje znacznikiem, że są zapisane.
+type Info struct {
+	Manifest
+	Enabled bool            `json:"enabled"`
+	Builtin bool            `json:"builtin"`
+	Status  string          `json:"status"`
+	OK      bool            `json:"ok"`
+	Values  map[string]any  `json:"values"`
+	Saved   map[string]bool `json:"saved"`
+}
+
+// LoadDir czyta moduły z katalogów zawierających module.json i module.js.
+func LoadDir(f fs.FS) ([]Package, error) {
+	dirs, err := fs.Glob(f, "*/module.json")
+	if err != nil {
+		return nil, err
+	}
+	var out []Package
+	for _, p := range dirs {
+		var pkg Package
+		b, err := fs.ReadFile(f, p)
+		if err == nil {
+			err = json.Unmarshal(b, &pkg.Manifest)
+		}
+		if err == nil {
+			err = pkg.Manifest.Validate()
+		}
+		if err == nil && pkg.Manifest.ID != strings.TrimSuffix(p, "/module.json") {
+			err = errors.New("nazwa katalogu różni się od identyfikatora")
+		}
+		if err == nil {
+			b, err = fs.ReadFile(f, strings.TrimSuffix(p, "on")) // module.js
+			pkg.Code = string(b)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", p, err)
+		}
+		out = append(out, pkg)
+	}
+	return out, nil
+}
+
+func (m *Manager) pkgPath(id string) string { return filepath.Join(m.Dir, id, "package.json") }
+
+// Init wczytuje moduły z obrazu i zainstalowane ze sklepu, a potem uruchamia włączone.
+func (m *Manager) Init(builtin []Package) {
+	m.mod = map[string]*entry{}
+	m.Host.Entities = m.Engine.SetEntities
+	m.Host.Status = m.setStatus
+	m.Host.Load = func(id string) map[string]any {
+		b, err := os.ReadFile(filepath.Join(m.Dir, id, "data.json"))
+		if err != nil {
+			return nil
+		}
+		var x map[string]any
+		_ = json.Unmarshal(b, &x)
+		return x
+	}
+	m.Host.Save = func(id string, data map[string]any) error {
+		b, err := json.Marshal(data)
+		if err != nil {
+			return err
+		}
+		if len(b) > 1<<20 {
+			return errors.New("moduł zapisuje za dużo danych")
+		}
+		if err := os.MkdirAll(filepath.Join(m.Dir, id), 0o700); err != nil {
+			return err
+		}
+		return config.WriteFile(filepath.Join(m.Dir, id, "data.json"), b)
+	}
+	for _, p := range builtin {
+		m.mod[p.Manifest.ID] = &entry{pkg: p, builtin: &p}
+	}
+	files, _ := filepath.Glob(filepath.Join(m.Dir, "*", "package.json"))
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			continue
+		}
+		p, err := ParsePackage(b)
+		if err != nil {
+			log.Printf("moduł %s: %v", f, err)
+			continue
+		}
+		e := m.mod[p.Manifest.ID]
+		switch {
+		case e == nil:
+			m.mod[p.Manifest.ID] = &entry{pkg: p}
+		case Newer(p.Manifest.Version, e.pkg.Manifest.Version):
+			e.pkg = p
+		default:
+			_ = os.Remove(f) // obraz systemu przyniósł nowszą wersję
+		}
+	}
+	for id := range m.mod {
+		m.start(id)
+	}
+}
+
+func (m *Manager) setStatus(id, text string, ok bool) {
+	m.mu.Lock()
+	if e := m.mod[id]; e != nil {
+		e.status, e.ok = text, ok
+	}
+	m.mu.Unlock()
+}
+
+func (m *Manager) start(id string) {
+	c := m.Cfg.Get().Modules[id]
+	if c != nil && c.Off {
+		return
+	}
+	var settings map[string]any
+	if c != nil {
+		settings = c.Settings
+	}
+	m.mu.Lock()
+	e := m.mod[id]
+	if e == nil || e.run != nil {
+		m.mu.Unlock()
+		return
+	}
+	e.status, e.ok = "Uruchamianie", true
+	pkg := e.pkg
+	m.mu.Unlock()
+	proxy := &proxy{}
+	m.Engine.SetProvider(id, proxy)
+	run, err := Start(pkg, settings, m.Host)
+	if err != nil {
+		log.Printf("moduł %s: %v", id, err)
+		m.setStatus(id, "Błąd: "+err.Error(), false)
+		m.Engine.SetProvider(id, nil)
+		return
+	}
+	proxy.set(run)
+	m.mu.Lock()
+	e.run = run
+	m.mu.Unlock()
+	go m.watch(id, run)
+}
+
+// proxy pozwala zarejestrować moduł, zanim jego kod zacznie zgłaszać urządzenia.
+type proxy struct {
+	mu  sync.Mutex
+	run *Runtime
+}
+
+func (p *proxy) set(r *Runtime) { p.mu.Lock(); p.run = r; p.mu.Unlock() }
+func (p *proxy) get() (*Runtime, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.run == nil {
+		return nil, errors.New("moduł jeszcze się uruchamia")
+	}
+	return p.run, nil
+}
+func (p *proxy) Action(ctx context.Context, id, a, v string) error {
+	r, err := p.get()
+	if err != nil {
+		return err
+	}
+	return r.Action(ctx, id, a, v)
+}
+func (p *proxy) Level(ctx context.Context, id, l string, v float64) error {
+	r, err := p.get()
+	if err != nil {
+		return err
+	}
+	return r.Level(ctx, id, l, v)
+}
+
+// watch uruchamia ponownie moduł, który się zawiesił, najwyżej trzy razy.
+func (m *Manager) watch(id string, run *Runtime) {
+	<-run.Done()
+	if !run.Crashed() {
+		return
+	}
+	m.op.Lock()
+	defer m.op.Unlock()
+	m.mu.Lock()
+	e := m.mod[id]
+	if e == nil || e.run != run {
+		m.mu.Unlock()
+		return
+	}
+	e.run = nil
+	e.crashes++
+	again := e.crashes <= 3
+	m.mu.Unlock()
+	m.Engine.SetProvider(id, nil)
+	if again {
+		time.Sleep(2 * time.Second)
+		m.start(id)
+	}
+}
+
+func (m *Manager) stop(id string) {
+	m.mu.Lock()
+	e := m.mod[id]
+	var run *Runtime
+	if e != nil {
+		run, e.run = e.run, nil
+		e.status, e.ok, e.crashes = "", false, 0
+	}
+	m.mu.Unlock()
+	if run != nil {
+		run.Stop()
+	}
+	m.Host.Boards.Drop(id)
+	m.Engine.SetProvider(id, nil)
+}
+
+func (m *Manager) restart(id string) { m.stop(id); m.start(id) }
+
+// List zwraca moduły do pokazania w konfiguratorze.
+func (m *Manager) List() []Info {
+	cfg := m.Cfg.Get()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := []Info{}
+	for id, e := range m.mod {
+		i := Info{Manifest: e.pkg.Manifest, Builtin: e.builtin != nil, Status: e.status, OK: e.ok,
+			Values: map[string]any{}, Saved: map[string]bool{}, Enabled: true}
+		var s map[string]any
+		if c := cfg.Modules[id]; c != nil {
+			i.Enabled, s = !c.Off, c.Settings
+		}
+		for _, f := range e.pkg.Manifest.Settings {
+			v, ok := s[f.ID]
+			if !ok {
+				v = f.Default
+			}
+			if f.Type == "password" {
+				i.Saved[f.ID] = v != nil && v != ""
+			} else {
+				i.Values[f.ID] = v
+			}
+		}
+		out = append(out, i)
+	}
+	slices.SortFunc(out, func(a, b Info) int { return strings.Compare(a.Name, b.Name) })
+	return out
+}
+
+func (m *Manager) get(id string) (*entry, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if e := m.mod[id]; e != nil {
+		return e, nil
+	}
+	return nil, errors.New("nie ma takiego modułu")
+}
+
+// Enable włącza lub wyłącza moduł.
+func (m *Manager) Enable(id string, on bool) error {
+	m.op.Lock()
+	defer m.op.Unlock()
+	if _, err := m.get(id); err != nil {
+		return err
+	}
+	if err := m.Cfg.Update(func(c *config.Config) error {
+		if c.Modules[id] == nil {
+			c.Modules[id] = &config.Module{}
+		}
+		c.Modules[id].Off = !on
+		return nil
+	}); err != nil {
+		return err
+	}
+	if on {
+		m.start(id)
+	} else {
+		m.stop(id)
+	}
+	return nil
+}
+
+// Configure zapisuje ustawienia i uruchamia moduł ponownie. Puste hasło zostawia poprzednie.
+func (m *Manager) Configure(id string, values map[string]any) error {
+	m.op.Lock()
+	defer m.op.Unlock()
+	e, err := m.get(id)
+	if err != nil {
+		return err
+	}
+	if err := m.Cfg.Update(func(c *config.Config) error {
+		if c.Modules[id] == nil {
+			c.Modules[id] = &config.Module{}
+		}
+		s := c.Modules[id].Settings
+		if s == nil {
+			s = map[string]any{}
+			c.Modules[id].Settings = s
+		}
+		for _, f := range e.pkg.Manifest.Settings {
+			v, ok := values[f.ID]
+			if !ok || f.Type == "password" && v == "" {
+				continue
+			}
+			if t, isText := v.(string); isText {
+				v = strings.TrimSpace(t)
+			}
+			s[f.ID] = v
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	m.restart(id)
+	return nil
+}
+
+// Setup uruchamia czynność z ustawień modułu, np. pobranie kluczy.
+func (m *Manager) Setup(id, step string, input map[string]any) (any, error) {
+	m.mu.Lock()
+	e := m.mod[id]
+	var run *Runtime
+	if e != nil {
+		run = e.run
+	}
+	m.mu.Unlock()
+	if run == nil {
+		return nil, errors.New("moduł nie działa")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	return run.Setup(ctx, step, input)
+}
+
+// Install zapisuje i uruchamia moduł ze sklepu.
+func (m *Manager) Install(raw []byte) error {
+	p, err := ParsePackage(raw)
+	if err != nil {
+		return err
+	}
+	id := p.Manifest.ID
+	m.op.Lock()
+	defer m.op.Unlock()
+	if err := os.MkdirAll(filepath.Dir(m.pkgPath(id)), 0o700); err != nil {
+		return err
+	}
+	if err := config.WriteFile(m.pkgPath(id), raw); err != nil {
+		return err
+	}
+	m.stop(id)
+	m.mu.Lock()
+	if m.mod[id] == nil {
+		m.mod[id] = &entry{}
+	}
+	m.mod[id].pkg = p
+	m.mu.Unlock()
+	m.start(id)
+	return nil
+}
+
+// Remove usuwa moduł razem z jego danymi. Moduł z obrazu systemu tylko się wyłącza.
+func (m *Manager) Remove(id string) error {
+	m.op.Lock()
+	defer m.op.Unlock()
+	e, err := m.get(id)
+	if err != nil {
+		return err
+	}
+	m.stop(id)
+	if err := os.RemoveAll(filepath.Join(m.Dir, id)); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	if e.builtin != nil {
+		e.pkg = *e.builtin
+	} else {
+		delete(m.mod, id)
+	}
+	m.mu.Unlock()
+	return m.Cfg.Update(func(c *config.Config) error {
+		if e.builtin != nil {
+			c.Modules[id] = &config.Module{Off: true}
+		} else {
+			delete(c.Modules, id)
+		}
+		return nil
+	})
+}
+
+// Versions zwraca zainstalowane wersje modułów.
+func (m *Manager) Versions() map[string]string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := map[string]string{}
+	for id, e := range m.mod {
+		out[id] = e.pkg.Manifest.Version
+	}
+	return out
+}
+
+// StopAll zatrzymuje wszystkie moduły przed wyłączeniem programu.
+func (m *Manager) StopAll() {
+	m.op.Lock()
+	defer m.op.Unlock()
+	for id := range m.Versions() {
+		m.stop(id)
+	}
+}

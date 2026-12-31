@@ -1,0 +1,14 @@
+{
+  "id": "sonos",
+  "name": "Sonos",
+  "version": "1.0.0",
+  "api": 1,
+  "icon": "speaker",
+  "description": "Głośniki Sonos i IKEA Symfonisk.",
+  "about": "Głośność, wyciszenie, pauza, następny utwór i ulubione z aplikacji Sonos. Poziom zmieniony w telefonie widać na klawiszu po kilku sekundach.",
+  "needs": "Niczego. Głośniki wykrywa sam.",
+  "permissions": { "lan": true },
+  "settings": [
+    { "id": "ip", "type": "text", "label": "Adres IP głośnika", "help": "Tylko jeśli głośniki nie wykryły się same. Wystarczy jeden." }
+  ]
+}

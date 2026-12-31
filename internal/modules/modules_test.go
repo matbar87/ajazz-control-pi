@@ -1,0 +1,364 @@
+package modules
+
+import (
+	"context"
+	"crypto/tls"
+	"encoding/json"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/matbar87/ajazz-control-pi/internal/config"
+	"github.com/matbar87/ajazz-control-pi/internal/core"
+	"github.com/matbar87/ajazz-control-pi/internal/mdns"
+	builtin "github.com/matbar87/ajazz-control-pi/modules"
+)
+
+// Testy modułów rozmawiają z atrapami z test/fakes.py. Zmienna FAKES_PYTHON wskazuje interpreter
+// z bibliotekami z test/requirements.txt; bez niej te testy są pomijane.
+type rig struct {
+	t *testing.T
+	e *core.Engine
+	m *Manager
+}
+
+func newRig(t *testing.T) *rig {
+	t.Helper()
+	py := os.Getenv("FAKES_PYTHON")
+	if py == "" {
+		t.Skip("brak FAKES_PYTHON")
+	}
+	if _, err := http.Get("http://127.0.0.1:9900/state"); err != nil {
+		c := exec.Command(py, "../../test/fakes.py")
+		c.Stderr = os.Stderr
+		out, _ := c.StdoutPipe()
+		if err := c.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = c.Process.Kill(); _ = c.Wait() })
+		if _, err := out.Read(make([]byte, 10)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dir := t.TempDir()
+	cfg, err := config.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	boards := NewBoards(18080)
+	mux := http.NewServeMux()
+	mux.Handle("GET /tv/{key}/{id}", boards)
+	srv := &http.Server{Addr: ":18080", Handler: mux}
+	go srv.ListenAndServe()
+	client := &http.Client{Transport: &http.Transport{
+		TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
+		DialContext: func(ctx context.Context, n, a string) (net.Conn, error) {
+			if strings.HasSuffix(a, ":443") {
+				a = "127.0.0.1:9443"
+			}
+			return (&net.Dialer{}).DialContext(ctx, n, a)
+		},
+	}}
+	e := core.New(cfg)
+	m := &Manager{Cfg: cfg, Engine: e, Dir: dir + "/modules", Host: &Host{Client: client, MDNS: mdns.New(ctx, "ajazz-test", 80), Boards: boards}}
+	pkgs, err := LoadDir(builtin.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Init(pkgs)
+	t.Cleanup(func() { m.StopAll(); cancel(); srv.Close() })
+	return &rig{t, e, m}
+}
+
+func (r *rig) ent(id string) core.Entity {
+	for _, x := range r.e.Entities() {
+		if x.ID == id {
+			return x
+		}
+	}
+	return core.Entity{}
+}
+
+func (r *rig) until(what string, ok func() bool) {
+	r.t.Helper()
+	start := time.Now()
+	defer func() { r.t.Logf("%s: %v", what, time.Since(start).Round(time.Millisecond)) }()
+	for end := time.Now().Add(15 * time.Second); time.Now().Before(end); time.Sleep(25 * time.Millisecond) {
+		if ok() {
+			return
+		}
+	}
+	var b strings.Builder
+	for _, i := range r.m.List() {
+		b.WriteString(i.ID + ": " + i.Status + "\n")
+	}
+	for _, x := range r.e.Entities() {
+		if !strings.HasPrefix(x.ID, "core:") {
+			b.WriteString(x.ID + " " + x.State + " " + x.Name + ": " + x.Status + "\n")
+		}
+	}
+	r.t.Fatalf("nie doczekałem się: %s\n%s", what, b.String())
+}
+
+func (r *rig) do(entity, do, value string) {
+	r.t.Helper()
+	if err := r.e.Do(config.Action{Entity: entity, Do: do, Value: value}); err != nil {
+		r.t.Fatalf("%s %s: %v", entity, do, err)
+	}
+}
+
+func (r *rig) fails(entity, do, want string) {
+	r.t.Helper()
+	if err := r.e.Do(config.Action{Entity: entity, Do: do}); err == nil || !strings.Contains(err.Error(), want) {
+		r.t.Fatalf("%s %s: błąd %v, oczekiwano %q", entity, do, err, want)
+	}
+}
+
+func fake(t *testing.T, set any) map[string]map[string]any {
+	t.Helper()
+	if set != nil {
+		b, _ := json.Marshal(set)
+		resp, err := http.Post("http://127.0.0.1:9900/set", "application/json", strings.NewReader(string(b)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+	}
+	resp, err := http.Get("http://127.0.0.1:9900/state")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var raw map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]map[string]any{"": {"calls": raw["calls"]}}
+	for k, v := range raw {
+		if m, ok := v.(map[string]any); ok {
+			out[k] = m
+		}
+	}
+	return out
+}
+
+func called(t *testing.T, want string) bool {
+	calls, _ := fake(t, nil)[""]["calls"].([]any)
+	return slices.ContainsFunc(calls, func(c any) bool { return strings.Contains(c.(string), want) })
+}
+
+type obj = map[string]any
+
+func TestTuya(t *testing.T) {
+	r := newRig(t)
+	ids := []string{"bfgniazdko33aaaa", "bflampa34bbbbbbb", "bflistwa35cccccc", "20031eccccdddddd"}
+	fake(t, obj{ids[0]: obj{"1": false}, ids[1]: obj{"20": true, "22": 505}, ids[2]: obj{"1": true, "2": false}, ids[3]: obj{"1": false}})
+	r.until("wykrycie bez kluczy", func() bool {
+		return r.ent("tuya:"+ids[0]).Status == "Czeka na klucz" && r.ent("tuya:"+ids[2]).Icon == "key"
+	})
+	if _, err := r.m.Setup("tuya", "cloud", obj{"region": "eu", "accessId": "cid123", "secret": "zle"}); err == nil || !strings.Contains(err.Error(), "sign invalid") {
+		t.Fatalf("zły sekret: %v", err)
+	}
+	res, err := r.m.Setup("tuya", "cloud", obj{"region": "eu", "accessId": " cid123", "secret": "tajne456"})
+	if err != nil || !strings.Contains(res.(map[string]any)["message"].(string), "klucze: 4") {
+		t.Fatalf("pobranie kluczy: %v %v", res, err)
+	}
+	for _, id := range ids {
+		r.until("połączenie "+id, func() bool { s := r.ent("tuya:" + id).State; return s == "on" || s == "off" })
+	}
+	lamp := r.ent("tuya:" + ids[1])
+	if lamp.Kind != "light" || lamp.Big != "51%" || lamp.Name != "Lampa salon" {
+		t.Errorf("lampa: %+v", lamp)
+	}
+	if n := r.ent("tuya:" + ids[2] + ".2").Name; n != "Listwa TV 2" {
+		t.Errorf("listwa: %q", n)
+	}
+	for _, id := range []string{ids[0], ids[1], ids[2] + ".2", ids[3]} {
+		was := r.ent("tuya:" + id).State
+		start := time.Now()
+		r.do("tuya:"+id, "toggle", "")
+		took := time.Since(start)
+		r.until("przełączenie "+id, func() bool { s := r.ent("tuya:" + id).State; return s != was && s != "offline" })
+		t.Logf("%s przełączone w %v", id, took)
+	}
+	if s := r.ent("tuya:" + ids[0]).Status; s != "Włączone, 123 W" {
+		t.Errorf("pobór mocy: %q", s)
+	}
+	r.do("tuya:"+ids[1], "level:brightness", "100") // lampa jest zgaszona, więc ma się też włączyć
+	r.until("jasność 100%", func() bool { return r.ent("tuya:"+ids[1]).Big == "100%" })
+	if d := fake(t, nil)[ids[1]]; d["22"] != 1000.0 || d["20"] != true {
+		t.Errorf("lampa po ustawieniu jasności: %v", d)
+	}
+	fake(t, obj{ids[0]: obj{"1": false}}) // ktoś wyłączył gniazdko telefonem
+	r.until("zmiana z zewnątrz", func() bool { return r.ent("tuya:"+ids[0]).State == "off" })
+	fake(t, obj{ids[3]: obj{"up": false}})
+	r.until("brak sieci", func() bool { return r.ent("tuya:"+ids[3]).State == "offline" })
+	r.fails("tuya:"+ids[3], "on", "")
+	fake(t, obj{ids[3]: obj{"up": true}})
+	r.until("powrót", func() bool { return r.ent("tuya:"+ids[3]).State != "offline" })
+
+	// Zły klucz musi dać zrozumiały komunikat, a nie ciszę.
+	for i, id := range ids[:3] {
+		if _, err := r.m.Setup("tuya", "manual", obj{"id": id, "key": "zzzzzzzzzzzzzzz" + string(rune('0'+i)), "name": "X"}); err != nil {
+			t.Fatal(err)
+		}
+		r.until("komunikat o kluczu "+id, func() bool { return strings.Contains(strings.ToLower(r.ent("tuya:"+id).Status), "klucz") })
+	}
+	if _, err := r.m.Setup("tuya", "manual", obj{"id": ids[0], "key": "0123456789abcdef", "name": "Biurko"}); err != nil {
+		t.Fatal(err)
+	}
+	r.until("ręczny klucz", func() bool { return r.ent("tuya:"+ids[0]).State == "off" && r.ent("tuya:"+ids[0]).Name == "Biurko" })
+	r.m.restart("tuya")
+	r.until("klucze po restarcie", func() bool { return r.ent("tuya:"+ids[0]).State == "off" })
+}
+
+func TestSonoff(t *testing.T) {
+	r := newRig(t)
+	r.until("DIY", func() bool { return r.ent("sonoff:1000bbbb02").State == "on" })
+	r.do("sonoff:1000bbbb02.1", "on", "")
+	r.until("drugi kanał", func() bool { return r.ent("sonoff:1000bbbb02.1").State == "on" })
+	r.until("bez klucza", func() bool { return r.ent("sonoff:1000aaaa01").Status == "Czeka na klucz" })
+	r.fails("sonoff:1000aaaa01", "on", "klucz")
+	if _, err := r.m.Setup("sonoff", "key", obj{"id": "1000aaaa01", "name": "Ekspres", "key": "zly"}); err == nil {
+		t.Error("zły klucz został przyjęty")
+	}
+	if _, err := r.m.Setup("sonoff", "key", obj{"id": "1000aaaa01", "name": "Ekspres", "key": "11111111-2222-3333-4444-555555555555"}); err != nil {
+		t.Fatal(err)
+	}
+	r.m.restart("sonoff")
+	r.until("odszyfrowany stan", func() bool {
+		return r.ent("sonoff:1000aaaa01").State != "offline" && r.ent("sonoff:1000aaaa01").Name == "Ekspres"
+	})
+	r.do("sonoff:1000aaaa01", "on", "")
+	if !called(t, `sonoff /zeroconf/switch {"switch": "on"}`) {
+		t.Error("urządzenie nie dostało polecenia")
+	}
+}
+
+func TestSonos(t *testing.T) {
+	r := newRig(t)
+	fake(t, obj{"calls": nil, "RINCON_A": obj{"volume": 32, "state": "PLAYING", "mute": 0}, "RINCON_B": obj{"volume": 32}, "RINCON_C": obj{"state": "STOPPED"}})
+	if err := r.m.Configure("sonos", obj{"ip": "127.0.0.21"}); err != nil {
+		t.Fatal(err)
+	}
+	r.until("głośniki", func() bool { return r.ent("sonos:RINCON_A").State == "on" && r.ent("sonos:RINCON_C").State == "off" })
+	if s := r.ent("sonos:RINCON_A").Status; s != "Gra, 32%: Żółta łódź & <inne>" {
+		t.Errorf("stan: %q", s)
+	}
+	if n := r.ent("sonos:RINCON_B").Name; n != "Kuchnia & jadalnia" {
+		t.Errorf("nazwa: %q", n)
+	}
+	r.do("sonos:RINCON_B", "level:volume", "45")
+	if v := fake(t, nil)["RINCON_B"]["volume"]; v != 45.0 {
+		t.Errorf("głośność: %v", v)
+	}
+	r.do("sonos:RINCON_B", "toggle", "") // Kuchnia jest w grupie z Salonem, polecenie musi iść do Salonu
+	if !called(t, "sonos RINCON_A Pause") {
+		t.Error("pauza nie trafiła do głównego głośnika grupy")
+	}
+	r.do("sonos:RINCON_C", "mute", "")
+	r.until("wyciszenie", func() bool { return r.ent("sonos:RINCON_C").Icon == "mute" })
+	fake(t, obj{"RINCON_C": obj{"volume": 7, "mute": 0}})
+	r.until("głośność z telefonu", func() bool { return r.ent("sonos:RINCON_C").Big == "7%" })
+	r.until("ulubione", func() bool { return r.ent("sonos:fav.FV:2_1").Name == "Radio Trójka" })
+	r.do("sonos:fav.FV:2_1", "play:RINCON_C", "")
+	r.do("sonos:fav.FV:2_2", "play:RINCON_C", "")
+	if !called(t, `RINCON_C SetAVTransportURI {"InstanceID": "0", "CurrentURI": "x-sonosapi-stream:s1?sid=254&flags=32", "CurrentURIMetaData": "<DIDL-Lite`) ||
+		!called(t, "x-rincon-queue:RINCON_C#0") {
+		t.Error("ulubione nie zostały włączone")
+	}
+}
+
+func TestCastAndWeather(t *testing.T) {
+	r := newRig(t)
+	const tv = "cast:aabbccdd00112233aabbccdd00112233"
+	fake(t, obj{"cast": obj{"app": nil, "media": nil, "volume": 0.5, "muted": false}})
+	if err := r.m.Configure("weather", obj{"city": "Kraków"}); err != nil {
+		t.Fatal(err)
+	}
+	r.until("pogoda", func() bool { return r.ent("weather:now").Big == "−4°" })
+	if x := r.ent("weather:day2"); x.Label != "Sobota" || x.Icon != "sun" || x.Big != "2°" {
+		t.Errorf("prognoza: %+v", x)
+	}
+	if err := r.m.Configure("cast", obj{"links": "Film | http://127.0.0.1:9900/a.mp4\nzły wiersz"}); err != nil {
+		t.Fatal(err)
+	}
+	r.until("ekran", func() bool { return r.ent(tv).State == "off" })
+	r.do(tv, "level:volume", "30")
+	if v := fake(t, nil)["cast"]["volume"]; v != 0.3 {
+		t.Errorf("głośność: %v", v)
+	}
+	r.fails(tv, "toggle", "nic teraz nie gra")
+	r.do(tv, "app:yt", "")
+	r.until("YouTube", func() bool { return r.ent(tv).Status == "YouTube" })
+	r.do(tv, "board:weather.forecast", "")
+	c := fake(t, nil)["cast"]
+	if n, ok := c["fetched"].(float64); !ok || n < 5000 {
+		t.Errorf("telewizor nie pobrał planszy: %v", c)
+	}
+	r.do(tv, "link:0", "")
+	if !called(t, `"contentType": "video/mp4", "streamType": "BUFFERED"`) {
+		t.Error("film nie został wysłany")
+	}
+	r.do(tv, "toggle", "")
+	r.until("pauza", func() bool { return strings.HasPrefix(r.ent(tv).Status, "Pauza") })
+	r.do(tv, "stop", "")
+	r.until("koniec", func() bool { return r.ent(tv).State == "off" })
+	if err := r.m.Configure("weather", obj{"city": "Nigdzie"}); err != nil {
+		t.Fatal(err)
+	}
+	r.until("nieznane miasto", func() bool {
+		return slices.ContainsFunc(r.m.List(), func(i Info) bool { return i.ID == "weather" && strings.Contains(i.Status, "Nie znalazłem") })
+	})
+}
+
+func TestSpotify(t *testing.T) {
+	r := newRig(t)
+	fake(t, obj{"spotify": obj{"playing": true, "device": true, "track": "Pierwszy", "liked": false, "volume": 40}})
+	if err := r.m.Configure("spotify", obj{"clientId": "ID"}); err != nil {
+		t.Fatal(err)
+	}
+	var open string
+	r.until("adres logowania", func() bool {
+		res, err := r.m.Setup("spotify", "login", obj{})
+		if err == nil {
+			open = res.(map[string]any)["open"].(string)
+		}
+		return err == nil
+	})
+	arg := func(k string) string {
+		s := open[strings.Index(open, k+"=")+len(k)+1:]
+		s, _, _ = strings.Cut(s, "&")
+		return s
+	}
+	if _, err := r.m.Setup("spotify", "code", obj{"url": "http://127.0.0.1:8888/callback?code=x&state=y"}); err == nil {
+		t.Error("obcy adres został przyjęty")
+	}
+	if _, err := r.m.Setup("spotify", "code", obj{"url": "http://127.0.0.1:8888/callback?code=KOD-" + arg("code_challenge") + "&state=" + arg("state")}); err != nil {
+		t.Fatal(err)
+	}
+	r.until("stan", func() bool { return r.ent("spotify:player").Status == "Pierwszy, Zespół" })
+	r.do("spotify:player", "next", "")
+	r.until("następny", func() bool { return r.ent("spotify:title").Label == "Drugi" })
+	r.do("spotify:like", "like", "")
+	r.until("polubienie", func() bool { return r.ent("spotify:like").State == "on" })
+	r.do("spotify:player", "level:volume", "55")
+	r.do("spotify:player", "toggle", "")
+	if s := fake(t, nil)["spotify"]; s["volume"] != 55.0 || s["playing"] != false {
+		t.Errorf("po poleceniach: %v", s)
+	}
+	fake(t, obj{"spotify": obj{"device": false}})
+	r.do("spotify:pl.p1", "play", "") // brak aktywnego urządzenia: moduł ma wybrać laptop
+	if !called(t, "device_id=D1") {
+		t.Error("playlista nie trafiła na dostępne urządzenie")
+	}
+	if b, _ := json.Marshal(r.m.List()); strings.Contains(string(b), "R1") {
+		t.Error("token wyciekł do konfiguratora")
+	}
+}

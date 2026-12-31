@@ -1,0 +1,440 @@
+package web
+
+import (
+	"archive/tar"
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"crypto/sha256"
+	"crypto/tls"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/matbar87/ajazz-control-pi/internal/config"
+	"github.com/matbar87/ajazz-control-pi/internal/core"
+	"github.com/matbar87/ajazz-control-pi/internal/mdns"
+	"github.com/matbar87/ajazz-control-pi/internal/modules"
+	"github.com/matbar87/ajazz-control-pi/internal/update"
+	builtin "github.com/matbar87/ajazz-control-pi/modules"
+)
+
+type rig struct {
+	t       *testing.T
+	s       *Server
+	url     string
+	dir     string
+	gh      map[string][]byte // pliki udawanego GitHuba
+	mu      sync.Mutex
+	code    string
+	reboots chan string
+	key     ed25519.PrivateKey
+}
+
+func newRig(t *testing.T, addr string) *rig {
+	r := &rig{t: t, dir: t.TempDir(), gh: map[string][]byte{}, reboots: make(chan string, 4)}
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+		r.mu.Lock()
+		b, ok := r.gh[q.URL.Path]
+		r.mu.Unlock()
+		if !ok {
+			http.NotFound(w, q)
+			return
+		}
+		_, _ = w.Write(b)
+	}))
+	t.Cleanup(gh.Close)
+	client := &http.Client{Transport: &http.Transport{
+		TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
+		DialContext: func(ctx context.Context, n, a string) (net.Conn, error) {
+			if strings.HasSuffix(a, ":443") {
+				a = "127.0.0.1:9443"
+			}
+			return (&net.Dialer{}).DialContext(ctx, n, a)
+		},
+	}}
+	cfg, err := config.Open(r.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub, priv, _ := ed25519.GenerateKey(nil)
+	r.key = priv
+	bootDir := filepath.Join(r.dir, "boot")
+	for _, d := range []string{"a", "b"} {
+		_ = os.MkdirAll(filepath.Join(bootDir, d), 0o755)
+	}
+	write := func(p, s string) { _ = os.WriteFile(filepath.Join(bootDir, p), []byte(s), 0o644) }
+	write("config.txt", "[all]\nos_prefix=a/\narm_64bit=0\n")
+	write("cmdline", "console=tty1 ajazz.slot=a\n")
+	boot := update.NewBoot(bootDir)
+	boot.Cmdline = filepath.Join(bootDir, "cmdline")
+	boot.Remount = func(bool) error { return nil }
+	boot.Reboot = func(a string) error { r.reboots <- a; return nil }
+
+	ctx, cancel := context.WithCancel(context.Background())
+	e := core.New(cfg)
+	go e.Run(ctx)
+	boards := modules.NewBoards(18081)
+	m := &modules.Manager{Cfg: cfg, Engine: e, Dir: r.dir + "/moduly", Host: &modules.Host{Client: client, MDNS: mdns.New(ctx, "ajazz-www", 80), Boards: boards}}
+	pkgs, err := modules.LoadDir(builtin.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Init(pkgs)
+	r.s = &Server{Version: "1.0.0", Hostname: "ajazz", Cfg: cfg, Engine: e, Modules: m, Boards: boards, Boot: boot,
+		Client: &update.Client{HTTP: http.DefaultClient, API: gh.URL, Web: gh.URL, Key: pub},
+		Backup: &Backup{Cfg: cfg, Modules: m}, Log: func() string { return "dziennik" }, Console: func(string) {}, Prepare: func() {}, Restart: func() { r.reboots <- "restart" },
+		Takeover: func(who string, l *core.Looks) {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			if who == "kod" {
+				r.code = ""
+				for i := range 6 {
+					if l != nil {
+						r.code += l[i].Big
+					}
+				}
+			}
+			e.Takeover(l)
+		}}
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hs := &http.Server{Handler: r.s.Handler()}
+	go hs.Serve(ln)
+	r.url = "http://" + ln.Addr().String()
+	t.Cleanup(func() { hs.Close(); m.StopAll(); cancel() })
+	return r
+}
+
+func (r *rig) shown() string { r.mu.Lock(); defer r.mu.Unlock(); return r.code }
+
+func (r *rig) call(c *http.Client, method, path string, in any, want int) map[string]any {
+	r.t.Helper()
+	b, _ := json.Marshal(in)
+	q, _ := http.NewRequest(method, r.url+path, bytes.NewReader(b))
+	q.Header.Set("X-Ajazz", "1")
+	resp, err := c.Do(q)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != want {
+		r.t.Fatalf("%s %s: %d %s, oczekiwano %d", method, path, resp.StatusCode, raw, want)
+	}
+	var v map[string]any
+	_ = json.Unmarshal(raw, &v)
+	return v
+}
+
+func browser() *http.Client { j, _ := cookiejar.New(nil); return &http.Client{Jar: j} }
+
+func (r *rig) enter() *http.Client {
+	c := browser()
+	r.call(c, "POST", "/api/code", nil, 200)
+	r.call(c, "POST", "/api/password", map[string]string{"code": r.shown(), "password": "długiehasło", "timeZone": "Europe/London"}, 200)
+	return c
+}
+
+func (r *rig) sign(kind, path string, b []byte) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.gh[path] = b
+	r.gh[path+".sig"] = []byte(base64.StdEncoding.EncodeToString(ed25519.Sign(r.key, update.Message(kind, b))))
+}
+
+func sum(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
+
+func TestAccess(t *testing.T) {
+	r := newRig(t, "127.0.0.1:0")
+	c := browser()
+	for _, p := range []string{"/api/state", "/api/config", "/api/modules", "/api/backup", "/api/log", "/api/key.png", "/api/events", "/api/system"} {
+		r.call(c, "GET", p, nil, 401)
+	}
+	r.call(c, "POST", "/api/do", map[string]string{"entity": "core:panel", "do": "sleep"}, 401)
+	r.call(c, "POST", "/api/wifi", nil, 400)
+	r.call(c, "POST", "/api/password", map[string]string{"code": "", "password": "długiehasło"}, 400)
+	r.call(c, "POST", "/api/login", map[string]string{"password": ""}, 400)
+	r.call(c, "POST", "/api/code", nil, 200)
+	code := r.shown()
+	if len(code) != 6 {
+		t.Fatalf("kod %q", code)
+	}
+	r.call(c, "POST", "/api/password", map[string]string{"code": code, "password": "krótkie"}, 400)
+	r.call(c, "POST", "/api/password", map[string]string{"code": code, "password": "długiehasło", "timeZone": "Europe/London"}, 200)
+	r.call(c, "GET", "/api/state", nil, 200)
+	if r.shown() != "" || r.s.Cfg.Get().TimeZone != "Europe/London" {
+		t.Fatal("kod nie zniknął albo strefa się nie zapisała")
+	}
+	r.call(browser(), "POST", "/api/password", map[string]string{"code": code, "password": "innehasło1"}, 400)
+
+	other := browser()
+	r.call(other, "POST", "/api/login", map[string]string{"password": "długiehasło"}, 200)
+	r.call(c, "POST", "/api/newpassword", map[string]string{"old": "długiehasło", "new": "nowehasło1"}, 200)
+	r.call(other, "GET", "/api/state", nil, 401) // zmiana hasła wylogowuje
+
+	bad := browser()
+	for range 5 {
+		r.call(bad, "POST", "/api/login", map[string]string{"password": "złe"}, 400)
+	}
+	if v := r.call(bad, "POST", "/api/login", map[string]string{"password": "nowehasło1"}, 400); !strings.Contains(v["error"].(string), "za dużo prób") {
+		t.Fatal(v)
+	}
+}
+
+func TestForeignPages(t *testing.T) {
+	r := newRig(t, "127.0.0.1:0")
+	do := func(method, host, header string) int {
+		q, _ := http.NewRequest(method, r.url+"/api/session", nil)
+		q.Host = host
+		if header != "" {
+			q.Header.Set("X-Ajazz", header)
+		}
+		resp, err := http.DefaultClient.Do(q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	for host, want := range map[string]int{"ajazz.local": 200, "ajazz": 200, "192.168.1.20": 200, "192.168.1.20:80": 200, "[fe80::1]:80": 200, "evil.example": 421, "ajazz.local.evil.example": 421} {
+		if got := do("GET", host, ""); got != want {
+			t.Errorf("%s: %d", host, got)
+		}
+	}
+	if got := do("POST", "ajazz.local", ""); got != 403 {
+		t.Errorf("POST bez nagłówka: %d", got)
+	}
+}
+
+func TestLayoutAndBackup(t *testing.T) {
+	r := newRig(t, "127.0.0.1:0")
+	c := r.enter()
+	l := r.s.Cfg.Get().Layout
+	l.Pages = append(l.Pages, config.Page{ID: "druga", Name: "Druga"})
+	r.call(c, "PUT", "/api/layout", l, 200)
+	r.call(c, "PUT", "/api/layout", config.Layout{}, 400)
+	r.call(c, "POST", "/api/input", map[string]any{"kind": "round", "index": 2}, 200)
+	if v := r.call(c, "GET", "/api/state", nil, 200)["view"].(map[string]any); v["page"] != "Druga" && v["page"] != "druga" {
+		t.Fatalf("wirtualny przycisk nie zmienił strony: %v", v)
+	}
+	r.call(c, "POST", "/api/input", map[string]any{"kind": "knob", "index": 5}, 400)
+	r.call(c, "PUT", "/api/panel", map[string]any{"brightness": 200}, 400)
+	r.call(c, "PUT", "/api/panel", map[string]any{"brightness": 50, "sleepMin": 5, "imageSize": 64, "rotate": 90}, 200)
+	r.call(c, "POST", "/api/modules/tuya", map[string]any{"secret": "tajny"}, 200)
+	for _, p := range []string{"/api/modules", "/api/config", "/api/state"} {
+		resp, _ := c.Get(r.url + p)
+		b, _ := io.ReadAll(resp.Body)
+		if bytes.Contains(b, []byte("tajny")) || bytes.Contains(b, []byte("60000$")) {
+			t.Errorf("%s zdradza sekret", p)
+		}
+	}
+	resp, _ := c.Get(r.url + "/api/key.png?size=64&key=" + `%7B%22entity%22%3A%22core%3Aclock%22%7D`)
+	if resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "image/png" {
+		t.Fatal(resp.Status)
+	}
+	resp, _ = c.Get(r.url + "/api/backup")
+	raw, _ := io.ReadAll(resp.Body)
+	if bytes.Contains(raw, []byte("60000$")) {
+		t.Fatal("kopia zawiera skrót hasła")
+	}
+	hash := r.s.password()
+	_ = r.s.Cfg.Update(func(c *config.Config) error { c.Pages = c.Pages[:1]; return nil })
+	r.call(c, "POST", "/api/restore", map[string]int{"x": 1}, 400)
+	r.call(c, "POST", "/api/restore", json.RawMessage(raw), 200)
+	if g := r.s.Cfg.Get(); len(g.Pages) != 2 || g.Password != hash || g.Panel.ImageSize != 64 {
+		t.Fatalf("%+v", g)
+	}
+	if a := <-r.reboots; a != "restart" {
+		t.Fatal(a)
+	}
+	evil := strings.Replace(string(raw), `"data": {`, `"data": {"../../x": {},`, 1)
+	r.call(c, "POST", "/api/restore", json.RawMessage(evil), 400)
+}
+
+const storePath = "/" + update.Repo + "/releases/download/sklep/"
+
+func (r *rig) publish(version string) update.Item {
+	p := modules.Package{Manifest: modules.Manifest{ID: "minutnik", Name: "Minutnik", Version: version, API: modules.APIVersion, Icon: "clock", Description: "Odlicza czas"}, Code: "module.exports = { start() {} }"}
+	b, _ := json.Marshal(p)
+	it := update.Item{Manifest: p.Manifest, File: "minutnik-" + version + ".json", Size: int64(len(b)), SHA256: sum(b)}
+	r.mu.Lock()
+	r.gh[storePath+it.File] = b
+	r.mu.Unlock()
+	k, _ := json.Marshal(map[string]any{"modules": []update.Item{it}})
+	r.sign(update.KindStore, storePath+"katalog.json", k)
+	return it
+}
+
+func TestStore(t *testing.T) {
+	r := newRig(t, "127.0.0.1:0")
+	c := r.enter()
+	if v := r.call(c, "GET", "/api/store", nil, 400); !strings.Contains(v["error"].(string), "prywatne") {
+		t.Fatal(v)
+	}
+	it := r.publish("1.0.0")
+	r.call(c, "GET", "/api/store", nil, 200)
+	r.call(c, "POST", "/api/store/minutnik", nil, 200)
+	if v := r.s.Modules.Versions()["minutnik"]; v != "1.0.0" {
+		t.Fatal(v)
+	}
+	r.publish("1.1.0")
+	r.s.check(context.Background())
+	if v := r.s.Modules.Versions()["minutnik"]; v != "1.1.0" {
+		t.Fatalf("nie zaktualizowano: %s", v)
+	}
+	// Podmieniony plik i podmieniony katalog.
+	r.publish("1.2.0")
+	r.mu.Lock()
+	r.gh[storePath+"minutnik-1.2.0.json"] = r.gh[storePath+it.File]
+	r.mu.Unlock()
+	r.call(c, "POST", "/api/store/minutnik", nil, 400)
+	r.mu.Lock()
+	r.gh[storePath+"katalog.json"] = append(r.gh[storePath+"katalog.json"], ' ')
+	r.mu.Unlock()
+	if v := r.call(c, "GET", "/api/store", nil, 400); !strings.Contains(v["error"].(string), "podpis") {
+		t.Fatal(v)
+	}
+	r.call(c, "DELETE", "/api/modules/minutnik", nil, 200)
+	r.call(c, "DELETE", "/api/modules/tuya", nil, 200) // moduł z obrazu systemu wraca do stanu fabrycznego
+	if v := r.s.Modules.Versions(); v["minutnik"] != "" || v["tuya"] == "" {
+		t.Fatal(v)
+	}
+}
+
+func pack(files map[string]string) []byte {
+	var b bytes.Buffer
+	w := tar.NewWriter(&b)
+	for _, n := range []string{"kernel.img", "kernel7.img", "initramfs", "cmdline.txt", "version.txt", "bcm2708-rpi-zero-w.dtb", "bcm2710-rpi-zero-2-w.dtb", "zly"} {
+		if s, ok := files[n]; ok {
+			_ = w.WriteHeader(&tar.Header{Name: n, Mode: 0o644, Size: int64(len(s))})
+			_, _ = io.WriteString(w, s)
+		}
+	}
+	w.Close()
+	return b.Bytes()
+}
+
+func (r *rig) release(version string, files map[string]string, spoil func([]byte) []byte) {
+	b := pack(files)
+	d, _ := json.Marshal(map[string]any{"version": version, "file": "system.tar", "size": len(b), "sha256": sum(b)})
+	base := "/" + update.Repo + "/releases/download/v" + version + "/"
+	r.sign(update.KindSystem, base+"system.json", d)
+	if spoil != nil {
+		b = spoil(b)
+	}
+	r.mu.Lock()
+	r.gh[base+"system.tar"] = b
+	r.gh["/repos/"+update.Repo+"/releases/latest"], _ = json.Marshal(map[string]string{"tag_name": "v" + version, "body": "Zmiany"})
+	r.mu.Unlock()
+}
+
+func TestSystemUpdate(t *testing.T) {
+	r := newRig(t, "127.0.0.1:0")
+	c := r.enter()
+	good := func(v string) map[string]string {
+		return map[string]string{"kernel.img": strings.Repeat("k", 1<<20), "kernel7.img": "k7", "initramfs": "i", "cmdline.txt": "console=tty1\n", "version.txt": v + "\n", "bcm2708-rpi-zero-w.dtb": "d", "bcm2710-rpi-zero-2-w.dtb": "d"}
+	}
+	boot := r.s.Boot
+	install := func() error {
+		t.Helper()
+		rel, err := r.s.Client.Latest(t.Context())
+		if err != nil {
+			return err
+		}
+		return boot.Install(t.Context(), r.s.Client, rel, func(int64, int64) {})
+	}
+	clean := func(what string) {
+		t.Helper()
+		if _, err := os.Stat(filepath.Join(boot.Dir, "b")); !errors.Is(err, os.ErrNotExist) || boot.Default() != "a" {
+			t.Errorf("%s: zostały resztki", what)
+		}
+		if err := boot.Try(); err == nil {
+			t.Errorf("%s: można uruchomić pustą kopię", what)
+		}
+	}
+	if v := r.call(c, "POST", "/api/update/check", nil, 200); !strings.Contains(v["error"].(string), "prywatne") {
+		t.Fatal(v)
+	}
+	r.release("1.1.0", good("1.1.0"), func(b []byte) []byte { b[600] ^= 1; return b })
+	if install() == nil {
+		t.Error("przyjęto uszkodzoną paczkę")
+	}
+	clean("uszkodzona")
+	r.release("1.1.0", good("1.1.0"), func(b []byte) []byte { return b[:len(b)/2] })
+	if install() == nil {
+		t.Error("przyjęto uciętą paczkę")
+	}
+	clean("ucięta")
+	bad := good("1.1.0")
+	bad["zly"] = "x"
+	r.release("1.1.0", bad, nil)
+	if install() == nil {
+		t.Error("przyjęto obcy plik")
+	}
+	clean("obcy plik")
+	missing := good("1.1.0")
+	delete(missing, "kernel.img")
+	r.release("1.1.0", missing, nil)
+	if install() == nil {
+		t.Error("przyjęto paczkę bez jądra")
+	}
+	clean("bez jądra")
+	r.release("0.9.0", good("0.9.0"), nil)
+	r.call(c, "POST", "/api/update/check", nil, 200)
+	r.call(c, "POST", "/api/update/install", nil, 400) // starsza wersja
+
+	r.release("1.1.0", good("1.1.0"), nil)
+	if v := r.call(c, "POST", "/api/update/check", nil, 200); v["latest"] != "1.1.0" {
+		t.Fatal(v)
+	}
+	r.call(c, "POST", "/api/update/install", nil, 200)
+	r.call(c, "POST", "/api/update/install", nil, 400)
+	select {
+	case a := <-r.reboots:
+		if a != "0 tryboot" {
+			t.Fatal(a)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal(r.call(c, "GET", "/api/system", nil, 200))
+	}
+	read := func(p string) string { b, _ := os.ReadFile(filepath.Join(boot.Dir, p)); return string(b) }
+	if boot.Default() != "a" || !strings.Contains(read("tryboot.txt"), "os_prefix=b/\n") || read("b/cmdline.txt") != "console=tty1 ajazz.slot=b\n" {
+		t.Fatalf("%q %q", read("tryboot.txt"), read("b/cmdline.txt"))
+	}
+	_ = os.WriteFile(boot.Cmdline, []byte(read("b/cmdline.txt")), 0o644) // udawany start kopii b
+	if !boot.Trial() || install() == nil || boot.Try() == nil {
+		t.Fatal("wersja próbna pozwala na kolejną aktualizację")
+	}
+	if err := boot.Commit(); err != nil || boot.Trial() || boot.Default() != "b" || read("config.txt") != "[all]\nos_prefix=b/\narm_64bit=0\n" {
+		t.Fatalf("%v %q", err, read("config.txt"))
+	}
+}
+
+// TestServe udostępnia konfigurator do ręcznego obejrzenia: UI_ADDR=127.0.0.1:18090 go test -run TestServe
+func TestServe(t *testing.T) {
+	addr := os.Getenv("UI_ADDR")
+	if addr == "" {
+		t.Skip("brak UI_ADDR")
+	}
+	r := newRig(t, addr)
+	r.publish("1.0.0")
+	r.release("1.1.0", map[string]string{"kernel.img": "k", "kernel7.img": "k", "initramfs": "i", "cmdline.txt": "c", "version.txt": "1.1.0", "bcm2708-rpi-zero-w.dtb": "d", "bcm2710-rpi-zero-2-w.dtb": "d"}, nil)
+	http.HandleFunc("/kod", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, r.shown()) })
+	go http.ListenAndServe("127.0.0.1:18091", nil)
+	time.Sleep(9 * time.Minute)
+}

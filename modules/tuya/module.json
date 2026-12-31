@@ -1,0 +1,44 @@
+{
+  "id": "tuya",
+  "name": "Tuya",
+  "version": "1.0.0",
+  "api": 1,
+  "icon": "plug",
+  "description": "Gniazdka, lampy i taśmy Tuya / Smart Life.",
+  "about": "Włącza, ściemnia i mierzy pobór mocy. Po pobraniu kluczy łączy się z urządzeniami bezpośrednio w sieci domowej, bez chmury.",
+  "needs": "Kluczy urządzeń. Pobierzesz je raz z platformy Tuya IoT albo wpiszesz ręcznie.",
+  "permissions": {
+    "lan": true,
+    "http": ["openapi.tuyaeu.com", "openapi-weaz.tuyaeu.com", "openapi.tuyaus.com", "openapi-ueaz.tuyaus.com", "openapi.tuyacn.com", "openapi.tuyain.com"]
+  },
+  "setup": [
+    {
+      "id": "cloud",
+      "label": "Pobierz klucze z konta Tuya",
+      "help": "Na iot.tuya.com utwórz projekt (Cloud → Development), w zakładce Devices połącz go z aplikacją Smart Life kodem QR i przepisz dane z zakładki Overview. Danych logowania nie zapisuję, zostają tylko klucze urządzeń.",
+      "fields": [
+        { "id": "region", "type": "select", "label": "Centrum danych projektu", "default": "eu", "options": [
+          { "value": "eu", "label": "Europa Środkowa" }, { "value": "eu-w", "label": "Europa Zachodnia" },
+          { "value": "us", "label": "USA Zachód" }, { "value": "us-e", "label": "USA Wschód" },
+          { "value": "cn", "label": "Chiny" }, { "value": "in", "label": "Indie" }] },
+        { "id": "accessId", "type": "text", "label": "Access ID / Client ID" },
+        { "id": "secret", "type": "password", "label": "Access Secret / Client Secret" }
+      ]
+    },
+    {
+      "id": "manual",
+      "label": "Dodaj urządzenie ręcznie",
+      "fields": [
+        { "id": "name", "type": "text", "label": "Nazwa" },
+        { "id": "id", "type": "text", "label": "ID urządzenia (Device ID)" },
+        { "id": "key", "type": "password", "label": "Klucz lokalny (Local Key)" },
+        { "id": "ip", "type": "text", "label": "Adres IP", "help": "Możesz zostawić puste. Panel sam znajdzie urządzenie w sieci." }
+      ]
+    },
+    {
+      "id": "forget",
+      "label": "Usuń urządzenie",
+      "fields": [{ "id": "id", "type": "text", "label": "ID urządzenia (Device ID)" }]
+    }
+  ]
+}

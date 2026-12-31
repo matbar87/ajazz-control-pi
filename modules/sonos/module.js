@@ -1,0 +1,159 @@
+// Sterowanie głośnikami przez lokalne UPnP na porcie 1400.
+const hosts = new Set();
+let zones = [];     // {uuid, ip, name, coord}
+const live = {};    // uuid → {volume, muted, playing, title, ok}
+let favs = [];
+let lastTopo = 0, busy = false;
+
+const S = {
+  av: ['/MediaRenderer/AVTransport/Control', 'AVTransport'],
+  rc: ['/MediaRenderer/RenderingControl/Control', 'RenderingControl'],
+  zg: ['/ZoneGroupTopology/Control', 'ZoneGroupTopology'],
+  cd: ['/MediaServer/ContentDirectory/Control', 'ContentDirectory']
+};
+
+async function soap(ip, svc, action, args) {
+  const [path, name] = S[svc], urn = `urn:schemas-upnp-org:service:${name}:1`;
+  const body = Object.keys(args || {}).map(k => `<${k}>${xml.encode(args[k])}</${k}>`).join('');
+  const r = await http({
+    method: 'POST', url: `http://${ip}:1400${path}`, timeout: 4000,
+    headers: { 'Content-Type': 'text/xml; charset="utf-8"', SOAPACTION: `"${urn}#${action}"` },
+    body: `<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:${action} xmlns:u="${urn}">${body}</u:${action}></s:Body></s:Envelope>`
+  });
+  if (r.status !== 200) {
+    const code = xml.tag(r.body, 'errorCode');
+    throw new Error(code === '701' ? 'Głośnik nie ma teraz czego odtworzyć' : 'Głośnik odmówił, błąd ' + (code || r.status));
+  }
+  return r.body;
+}
+const av = (ip, action, args) => soap(ip, 'av', action, Object.assign({ InstanceID: 0 }, args));
+
+async function topology() {
+  for (const ip of [...zones.map(z => z.ip), ...hosts]) {
+    let state;
+    try { state = xml.tag(await soap(ip, 'zg', 'GetZoneGroupState'), 'ZoneGroupState'); } catch (e) { continue; }
+    const next = [];
+    for (const g of state.match(/<ZoneGroup\s[\s\S]*?<\/ZoneGroup>/g) || []) {
+      const coord = xml.attr(g, 'Coordinator');
+      for (const m of g.match(/<ZoneGroupMember\s[^>]*>/g) || []) {
+        const host = (/^http:\/\/([\d.]+):/.exec(xml.attr(m, 'Location')) || [])[1];
+        if (host) next.push({ uuid: xml.attr(m, 'UUID'), ip: host, name: xml.attr(m, 'ZoneName'), hidden: xml.attr(m, 'Invisible') === '1', coord });
+      }
+    }
+    if (next.length) { zones = next; lastTopo = Date.now(); return true; }
+  }
+  return false;
+}
+const coordOf = z => zones.find(x => x.uuid === z.coord) || z;
+const rooms = () => zones.filter(z => !z.hidden);
+
+async function favourites() {
+  const z = rooms()[0];
+  if (!z) return;
+  try {
+    const didl = xml.tag(await soap(z.ip, 'cd', 'Browse', { ObjectID: 'FV:2', BrowseFlag: 'BrowseDirectChildren', Filter: '*', StartingIndex: 0, RequestedCount: 50, SortCriteria: '' }), 'Result');
+    favs = (didl.match(/<item[\s>][\s\S]*?<\/item>/g) || []).map(i => ({ id: xml.attr(i, 'id').replace('/', '_'), title: xml.tag(i, 'title'), uri: xml.tag(i, 'res'), meta: xml.tag(i, 'resMD') })).filter(f => f.uri);
+  } catch (e) { log('ulubione:', e.message); }
+}
+
+async function poll() {
+  if (busy) return;
+  busy = true;
+  try {
+    if (!zones.length || Date.now() - lastTopo > 30000) {
+      const first = !zones.length;
+      if (!await topology()) {
+        for (const u in live) live[u].ok = false;
+        publish();
+        return;
+      }
+      if (first) await favourites();
+    }
+    const play = {};
+    await Promise.all(rooms().map(async z => {
+      const s = live[z.uuid] = live[z.uuid] || {};
+      try {
+        const c = coordOf(z);
+        play[c.uuid] = play[c.uuid] || Promise.all([av(c.ip, 'GetTransportInfo'), av(c.ip, 'GetPositionInfo')]);
+        const [v, m, [t, p]] = await Promise.all([
+          soap(z.ip, 'rc', 'GetVolume', { InstanceID: 0, Channel: 'Master' }),
+          soap(z.ip, 'rc', 'GetMute', { InstanceID: 0, Channel: 'Master' }), play[c.uuid]]);
+        if (!(s.hold > Date.now())) s.volume = +xml.tag(v, 'CurrentVolume');
+        s.muted = xml.tag(m, 'CurrentMute') === '1';
+        s.playing = ['PLAYING', 'TRANSITIONING'].includes(xml.tag(t, 'CurrentTransportState'));
+        s.title = xml.tag(xml.tag(p, 'TrackMetaData'), 'title');
+        s.ok = true;
+      } catch (e) { s.ok = false; }
+    }));
+    publish();
+  } finally { busy = false; }
+}
+
+function publish() {
+  const list = rooms().map(z => {
+    const s = live[z.uuid] || {};
+    const what = s.muted ? 'Wyciszony' : s.playing ? 'Gra' : 'Pauza';
+    return {
+      id: z.uuid, name: z.name, kind: 'speaker', detail: 'głośnik', link: s.ok ? 'Lokalnie' : 'Brak połączenia',
+      icon: s.muted ? 'mute' : 'speaker', big: s.muted ? '' : s.volume + '%', state: !s.ok ? 'offline' : s.playing ? 'on' : 'off',
+      status: !s.ok ? 'Brak odpowiedzi' : `${what}, ${s.volume}%` + (s.playing && s.title ? `: ${s.title}` : ''),
+      actions: [{ id: 'toggle', label: 'Odtwórz lub wstrzymaj' }, { id: 'mute', label: 'Wycisz lub przywróć' }, { id: 'next', label: 'Następny utwór' },
+        { id: 'prev', label: 'Poprzedni utwór' }, { id: 'play', label: 'Odtwórz' }, { id: 'pause', label: 'Wstrzymaj' }],
+      levels: [{ id: 'volume', label: 'Głośność', value: s.volume || 0 }]
+    };
+  });
+  for (const f of favs) list.push({
+    id: 'fav.' + f.id, name: f.title, kind: 'button', detail: 'ulubione Sonos', state: 'info', icon: 'playlist', link: 'Lokalnie',
+    actions: rooms().map(z => ({ id: 'play:' + z.uuid, label: 'Włącz w: ' + z.name }))
+  });
+  entities.set(list);
+  const n = rooms().length;
+  status(n ? `Głośniki: ${rooms().map(z => z.name).join(', ')}` : 'Nie widzę głośników w sieci', n > 0);
+}
+
+async function playFav(f, z) {
+  const c = coordOf(z), meta = { CurrentURIMetaData: f.meta };
+  if (/^x-(sonosapi-(stream|radio|hls)|rincon-mp3radio)/.test(f.uri)) await av(c.ip, 'SetAVTransportURI', Object.assign({ CurrentURI: f.uri }, meta));
+  else {
+    await av(c.ip, 'RemoveAllTracksFromQueue');
+    await av(c.ip, 'AddURIToQueue', { EnqueuedURI: f.uri, EnqueuedURIMetaData: f.meta, DesiredFirstTrackNumberEnqueued: 0, EnqueueAsNext: 1 });
+    await av(c.ip, 'SetAVTransportURI', { CurrentURI: `x-rincon-queue:${c.uuid}#0`, CurrentURIMetaData: '' });
+  }
+  await av(c.ip, 'Play', { Speed: 1 });
+}
+const room = id => { const z = zones.find(x => x.uuid === id); if (!z) throw new Error('Głośnik jest niedostępny'); return z; };
+
+module.exports = {
+  start() {
+    if (settings.ip) hosts.add(String(settings.ip).trim());
+    status('Szukam głośników');
+    const hit = ip => { if (!hosts.has(ip)) { hosts.add(ip); if (!zones.length) poll(); } };
+    net.mdns('_sonos._tcp', s => hit(s.ip));
+    const ssdp = net.udp(0, (b, ip) => { if (/Sonos|ZonePlayer/.test(bytes.text(b))) hit(ip); });
+    const ask = () => {
+      if (!zones.length) ssdp.send(bytes.from('M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: "ssdp:discover"\r\nMX: 1\r\nST: urn:schemas-upnp-org:device:ZonePlayer:1\r\n\r\n'), '239.255.255.250', 1900);
+    };
+    ask(); setInterval(ask, 15000); setInterval(poll, 3000); setInterval(favourites, 600000); poll();
+  },
+  async action(id, what) {
+    if (id.startsWith('fav.')) {
+      const f = favs.find(x => 'fav.' + x.id === id);
+      if (!f) throw new Error('Nie ma już tej pozycji w ulubionych');
+      await playFav(f, room(what.slice(5)));
+      return void setTimeout(poll, 500);
+    }
+    const z = room(id), c = coordOf(z), s = live[z.uuid] || {};
+    if (what === 'toggle') what = s.playing ? 'pause' : 'play';
+    if (what === 'mute') { await soap(z.ip, 'rc', 'SetMute', { InstanceID: 0, Channel: 'Master', DesiredMute: s.muted ? 0 : 1 }); s.muted = !s.muted; }
+    else if (what === 'play') { await av(c.ip, 'Play', { Speed: 1 }); s.playing = true; }
+    else if (what === 'pause') { await av(c.ip, 'Pause'); s.playing = false; }
+    else await av(c.ip, what === 'next' ? 'Next' : 'Previous');
+    publish(); setTimeout(poll, 700);
+  },
+  async level(id, _, v) {
+    const z = room(id), s = live[z.uuid] = live[z.uuid] || {};
+    s.hold = Date.now() + 2000;
+    await soap(z.ip, 'rc', 'SetVolume', { InstanceID: 0, Channel: 'Master', DesiredVolume: Math.round(v) });
+    s.volume = Math.round(v); publish();
+  }
+};

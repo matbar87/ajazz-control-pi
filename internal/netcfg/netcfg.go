@@ -1,0 +1,524 @@
+// Package netcfg łączy Raspberry Pi z siecią domową. Gdy nie zna sieci, tworzy własną,
+// przez którą można podać hasło z telefonu.
+package netcfg
+
+import (
+	"context"
+	"crypto/pbkdf2"
+	"crypto/rand"
+	"crypto/sha1"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"math/big"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"golang.org/x/net/dns/dnsmessage"
+
+	"github.com/matbar87/ajazz-control-pi/internal/config"
+)
+
+const (
+	APName = "Ajazz-Setup"
+	APIP   = "192.168.4.1"
+)
+
+type Creds struct {
+	SSID     string `json:"ssid"`
+	Password string `json:"password"`
+}
+
+// Status to stan sieci dla konfiguratora i panelu.
+type Status struct {
+	Mode     string    `json:"mode"` // connecting, online, setup, off
+	SSID     string    `json:"ssid,omitempty"`
+	IP       string    `json:"ip,omitempty"`
+	Error    string    `json:"error,omitempty"`
+	Networks []Network `json:"networks,omitempty"`
+	Password string    `json:"-"` // hasło własnej sieci, tylko na ekran panelu
+}
+
+type Manager struct {
+	Dir      string // katalog ustawień
+	Boot     string // partycja startowa z opcjonalnym wifi.txt
+	Hostname string
+	OnChange func(Status)
+
+	mu     sync.Mutex
+	st     Status
+	submit chan Creds
+}
+
+func psk(ssid, password string) string {
+	k, err := pbkdf2.Key(sha1.New, password, []byte(ssid), 4096, 32)
+	if err != nil {
+		panic(err)
+	}
+	return hex.EncodeToString(k)
+}
+
+func (m *Manager) Status() Status { m.mu.Lock(); defer m.mu.Unlock(); return m.st }
+
+func (m *Manager) set(f func(*Status)) {
+	m.mu.Lock()
+	f(&m.st)
+	s := m.st
+	m.mu.Unlock()
+	if m.OnChange != nil {
+		m.OnChange(s)
+	}
+}
+
+func (m *Manager) path() string { return filepath.Join(m.Dir, "wifi.json") }
+
+func (m *Manager) load() (Creds, bool) {
+	var c Creds
+	b, err := os.ReadFile(m.path())
+	if err != nil || json.Unmarshal(b, &c) != nil || c.SSID == "" {
+		return Creds{}, false
+	}
+	return c, true
+}
+
+func (m *Manager) save(c Creds) error {
+	b, err := json.Marshal(c)
+	if err != nil {
+		return err
+	}
+	return config.WriteFile(m.path(), b)
+}
+
+// parseWifiTxt czyta plik, który można zapisać na karcie w komputerze.
+func parseWifiTxt(b string) (Creds, bool) {
+	var c Creds
+	for l := range strings.Lines(strings.TrimPrefix(b, "\uFEFF")) {
+		k, v, ok := strings.Cut(strings.TrimRight(l, "\r\n"), "=")
+		if !ok || strings.HasPrefix(strings.TrimSpace(l), "#") {
+			continue
+		}
+		switch strings.ToLower(strings.TrimSpace(k)) {
+		case "siec", "ssid":
+			c.SSID = strings.TrimSpace(v)
+		case "haslo", "password":
+			c.Password = strings.TrimSpace(v)
+		}
+	}
+	return c, c.SSID != ""
+}
+
+// Submit przekazuje sieć wybraną w konfiguratorze.
+func (m *Manager) Submit(c Creds) error {
+	if _, err := clientConf(c); err != nil {
+		return err
+	}
+	select {
+	case m.submit <- c:
+		return nil
+	default:
+		return errors.New("poprzednia próba połączenia jeszcze trwa")
+	}
+}
+
+// Rescan odświeża listę sieci, jeśli karta Wi-Fi na to pozwala.
+func (m *Manager) Rescan(ctx context.Context) {
+	if w := wifiIface(); w != "" {
+		if n, err := scan(ctx, w); err == nil && len(n) > 0 {
+			m.set(func(s *Status) { s.Networks = n })
+		}
+	}
+}
+
+func Init(m *Manager) *Manager { m.submit = make(chan Creds, 1); m.st.Mode = "connecting"; return m }
+
+// Run zarządza siecią do końca działania programu.
+func (m *Manager) Run(ctx context.Context) {
+	go m.wired(ctx)
+	file := filepath.Join(m.Boot, "wifi.txt")
+	if b, err := os.ReadFile(file); err == nil {
+		if c, ok := parseWifiTxt(string(b)); ok {
+			if err := m.save(c); err != nil {
+				log.Printf("zapis Wi-Fi: %v", err)
+			} else {
+				m.dropWifiTxt(file) // hasło nie powinno zostać jawnie na karcie
+			}
+		}
+	}
+	iface := ""
+	for i := 0; iface == "" && ctx.Err() == nil; i++ {
+		if iface = wifiIface(); iface == "" {
+			if i == 15 {
+				m.set(func(s *Status) {
+					if s.Mode != "online" {
+						s.Mode, s.Error = "off", "Nie znalazłem karty Wi-Fi"
+					}
+				})
+			}
+			wait(ctx, 2*time.Second)
+		}
+	}
+	creds, known := m.load()
+	fresh := false // nowe dane, jeszcze niesprawdzone
+	for ctx.Err() == nil {
+		if !known {
+			c, ok := m.setup(ctx, iface, 0)
+			if !ok {
+				continue
+			}
+			creds, known, fresh = c, true, true
+		}
+		err := m.client(ctx, iface, creds, fresh)
+		var n *newCreds
+		switch {
+		case ctx.Err() != nil:
+			return
+		case errors.As(err, &n):
+			creds, fresh = n.Creds, true
+		case fresh:
+			m.set(func(s *Status) { s.Error = err.Error() })
+			if old, ok := m.load(); ok {
+				creds, fresh = old, false // nowe hasło było złe, wracamy do działającej sieci
+			} else {
+				known, fresh = false, false
+			}
+		default:
+			// Znana sieć zniknęła: przez 5 minut pozwól podać inną, potem próbuj dalej.
+			m.set(func(s *Status) { s.Error = err.Error() })
+			if c, ok := m.setup(ctx, iface, 5*time.Minute); ok {
+				creds, fresh = c, true
+			}
+		}
+	}
+}
+
+// dropWifiTxt usuwa plik z hasłem z partycji startowej, która na co dzień jest tylko do odczytu.
+func (m *Manager) dropWifiTxt(file string) {
+	_ = syscall.Mount("", m.Boot, "", syscall.MS_REMOUNT, "")
+	if err := os.Remove(file); err != nil {
+		log.Printf("usuwanie wifi.txt: %v", err)
+	}
+	syscall.Sync()
+	_ = syscall.Mount("", m.Boot, "", syscall.MS_REMOUNT|syscall.MS_RDONLY, "")
+}
+
+type newCreds struct{ Creds }
+
+func (*newCreds) Error() string { return "zmiana sieci" }
+
+func wait(ctx context.Context, d time.Duration) {
+	select {
+	case <-ctx.Done():
+	case <-time.After(d):
+	}
+}
+
+func wifiIface() string {
+	l, _ := filepath.Glob("/sys/class/net/*/phy80211")
+	if len(l) == 0 {
+		return ""
+	}
+	return filepath.Base(filepath.Dir(l[0]))
+}
+
+func ipv4(iface string) string {
+	ifi, err := net.InterfaceByName(iface)
+	if err != nil {
+		return ""
+	}
+	addrs, _ := ifi.Addrs()
+	for _, a := range addrs {
+		if n, ok := a.(*net.IPNet); ok && n.IP.To4() != nil {
+			return n.IP.String()
+		}
+	}
+	return ""
+}
+
+func run(name string, args ...string) error {
+	out, err := exec.Command(name, args...).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("%s: %w: %s", name, err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+// spawn uruchamia program i zatrzymuje go po zakończeniu ctx; zwrócony kanał zamyka się po jego wyjściu.
+func spawn(ctx context.Context, name string, args ...string) (<-chan struct{}, error) {
+	c := exec.CommandContext(ctx, name, args...)
+	c.Cancel = func() error { return c.Process.Signal(syscall.SIGTERM) }
+	c.WaitDelay = 3 * time.Second
+	c.Stdout, c.Stderr = os.Stdout, os.Stderr
+	if err := c.Start(); err != nil {
+		return nil, err
+	}
+	done := make(chan struct{})
+	go func() { _ = c.Wait(); close(done) }()
+	return done, nil
+}
+
+func (m *Manager) supplicant(ctx context.Context, iface, conf string) (<-chan struct{}, error) {
+	if err := os.MkdirAll(ctrlDir, 0o700); err != nil {
+		return nil, err
+	}
+	os.Remove(ctrlDir + "/" + iface)
+	file := "/run/wpa.conf"
+	if err := os.WriteFile(file, []byte(conf), 0o600); err != nil {
+		return nil, err
+	}
+	_ = run("ip", "addr", "flush", "dev", iface)
+	if err := run("ip", "link", "set", iface, "up"); err != nil {
+		return nil, err
+	}
+	done, err := spawn(ctx, "wpa_supplicant", "-i", iface, "-D", "nl80211", "-c", file, "-q")
+	if err != nil {
+		return nil, err
+	}
+	for range 50 {
+		if _, err := os.Stat(ctrlDir + "/" + iface); err == nil {
+			return done, nil
+		}
+		select {
+		case <-done:
+			return nil, errors.New("wpa_supplicant się nie uruchomił")
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	return done, nil
+}
+
+// client trzyma połączenie z siecią domową. Wraca z błędem, gdy sieci długo nie ma.
+func (m *Manager) client(parent context.Context, iface string, c Creds, fresh bool) error {
+	conf, err := clientConf(c)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithCancel(parent)
+	m.set(func(s *Status) { s.Mode, s.SSID, s.IP, s.Password = "connecting", c.SSID, "", "" })
+	sup, err := m.supplicant(ctx, iface, conf)
+	if err != nil {
+		cancel()
+		wait(parent, 5*time.Second)
+		return err
+	}
+	dhcp, err := m.dhcp(ctx, iface)
+	defer func() {
+		cancel()
+		<-sup
+		if dhcp != nil {
+			<-dhcp
+		}
+	}()
+	if err != nil {
+		return err
+	}
+	ctl, err := dialWPA(iface)
+	if err != nil {
+		return err
+	}
+	defer ctl.Close()
+	_, _ = ctl.cmd("ATTACH")
+	limit := 3 * time.Minute
+	if fresh {
+		limit = 45 * time.Second
+	}
+	down := time.Now()
+	reason := "Nie widzę sieci " + c.SSID
+	saved := !fresh
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-sup:
+			return errors.New("wpa_supplicant zakończył działanie")
+		case n := <-m.submit:
+			return &newCreds{n}
+		case <-time.After(time.Second):
+		}
+		st, err := ctl.cmd("STATUS")
+		if err != nil {
+			st = ""
+		}
+		for _, l := range ctl.log {
+			if strings.Contains(l, "WRONG_KEY") {
+				reason = "Hasło do sieci " + c.SSID + " jest nieprawidłowe"
+			}
+		}
+		ctl.log = nil
+		ip := ""
+		if strings.Contains(st, "wpa_state=COMPLETED") {
+			if ip = ipv4(iface); ip == "" && !strings.Contains(reason, "nieprawidłowe") {
+				reason = "Router nie przydzielił adresu"
+			}
+		}
+		if ip != "" {
+			down = time.Now()
+			if !saved {
+				if err := m.save(c); err != nil {
+					log.Printf("zapis Wi-Fi: %v", err)
+				}
+				saved = true
+				limit = 3 * time.Minute
+			}
+			if m.Status().IP != ip {
+				m.set(func(s *Status) { s.Mode, s.SSID, s.IP, s.Error = "online", c.SSID, ip, "" })
+			}
+			continue
+		}
+		if m.Status().Mode == "online" {
+			m.set(func(s *Status) { s.Mode, s.IP = "connecting", "" })
+		}
+		if time.Since(down) > limit || fresh && !saved && strings.Contains(reason, "nieprawidłowe") {
+			return errors.New(reason)
+		}
+	}
+}
+
+func (m *Manager) dhcp(ctx context.Context, iface string) (<-chan struct{}, error) {
+	return spawn(ctx, "udhcpc", "-i", iface, "-f", "-t", "5", "-T", "2", "-A", "5", "-s", "/etc/udhcpc.sh", "-x", "hostname:"+m.Hostname)
+}
+
+// wired obsługuje kartę sieciową USB, jeśli jest podłączona.
+func (m *Manager) wired(ctx context.Context) {
+	busy := map[string]bool{}
+	for ; ctx.Err() == nil; wait(ctx, 3*time.Second) {
+		list, _ := filepath.Glob("/sys/class/net/*")
+		for _, p := range list {
+			n := filepath.Base(p)
+			if n == "lo" || busy[n] {
+				continue
+			}
+			if _, err := os.Stat(p + "/phy80211"); err == nil {
+				continue
+			}
+			if _, err := os.Stat(p + "/device"); err != nil {
+				continue
+			}
+			busy[n] = true
+			log.Printf("sieć: karta przewodowa %s", n)
+			if err := run("ip", "link", "set", n, "up"); err != nil {
+				log.Print(err)
+			}
+			if _, err := m.dhcp(ctx, n); err != nil {
+				log.Print(err)
+			}
+		}
+		for n := range busy {
+			ip := ipv4(n)
+			if st := m.Status(); ip != "" && st.IP == "" && st.Mode != "setup" {
+				m.set(func(s *Status) { s.Mode, s.SSID, s.IP, s.Error = "online", "", ip, "" })
+			}
+		}
+	}
+}
+
+func digits(n int) string {
+	var b strings.Builder
+	for range n {
+		d, err := rand.Int(rand.Reader, big.NewInt(10))
+		if err != nil {
+			panic(err)
+		}
+		b.WriteString(d.String())
+	}
+	return b.String()
+}
+
+// setup tworzy własną sieć i czeka na dane sieci domowej; limit 0 znaczy bez końca.
+func (m *Manager) setup(parent context.Context, iface string, limit time.Duration) (Creds, bool) {
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+	// Lista sieci musi powstać wcześniej: karta w Zero W nie szuka sieci, gdy sama jest punktem dostępu.
+	sctx, stop := context.WithCancel(ctx)
+	if sup, err := m.supplicant(sctx, iface, header()); err == nil {
+		if n, err := scan(sctx, iface); err == nil {
+			m.set(func(s *Status) { s.Networks = n })
+		}
+		stop()
+		<-sup
+	}
+	stop()
+	pass := digits(8)
+	sup, err := m.supplicant(ctx, iface, apConf(pass))
+	if err != nil {
+		log.Printf("własna sieć Wi-Fi: %v", err)
+		wait(ctx, 10*time.Second)
+		return Creds{}, false
+	}
+	defer func() { cancel(); <-sup }()
+	if err := run("ip", "addr", "add", APIP+"/24", "dev", iface); err != nil {
+		log.Print(err)
+	}
+	const lease = "/run/udhcpd.leases"
+	_ = os.WriteFile(lease, nil, 0o600)
+	conf := fmt.Sprintf("start 192.168.4.10\nend 192.168.4.60\ninterface %s\nmax_leases 50\nlease_file %s\npidfile /run/udhcpd.pid\noption subnet 255.255.255.0\noption router %s\noption dns %s\noption lease 600\n", iface, lease, APIP, APIP)
+	_ = os.WriteFile("/run/udhcpd.conf", []byte(conf), 0o600)
+	if done, err := spawn(ctx, "udhcpd", "-f", "/run/udhcpd.conf"); err != nil {
+		log.Print(err)
+	} else {
+		defer func() { cancel(); <-done }()
+	}
+	go captiveDNS(ctx)
+	m.set(func(s *Status) { s.Mode, s.SSID, s.IP, s.Password = "setup", APName, APIP, pass })
+	log.Printf("sieć: czekam na konfigurację w sieci %s, hasło %s", APName, pass)
+	var timeout <-chan time.Time
+	if limit > 0 {
+		t := time.NewTimer(limit)
+		defer t.Stop()
+		timeout = t.C
+	}
+	select {
+	case c := <-m.submit:
+		wait(ctx, time.Second) // telefon musi zdążyć dostać odpowiedź
+		m.set(func(s *Status) { s.Error = "" })
+		return c, true
+	case <-timeout:
+	case <-sup:
+	case <-ctx.Done():
+	}
+	return Creds{}, false
+}
+
+// captiveDNS odpowiada na każde pytanie adresem panelu, dzięki czemu telefon sam otwiera stronę.
+func captiveDNS(ctx context.Context) {
+	pc, err := net.ListenPacket("udp4", APIP+":53")
+	if err != nil {
+		log.Printf("dns: %v", err)
+		return
+	}
+	go func() { <-ctx.Done(); pc.Close() }()
+	buf := make([]byte, 1500)
+	for {
+		n, src, err := pc.ReadFrom(buf)
+		if err != nil {
+			return
+		}
+		if b := dnsReply(buf[:n]); b != nil {
+			_, _ = pc.WriteTo(b, src)
+		}
+	}
+}
+
+func dnsReply(q []byte) []byte {
+	var m dnsmessage.Message
+	if m.Unpack(q) != nil || m.Response || len(m.Questions) != 1 {
+		return nil
+	}
+	out := dnsmessage.Message{Header: dnsmessage.Header{ID: m.ID, Response: true, Authoritative: true, RecursionDesired: m.RecursionDesired, RecursionAvailable: true}, Questions: m.Questions}
+	if x := m.Questions[0]; x.Type == dnsmessage.TypeA {
+		out.Answers = []dnsmessage.Resource{{Header: dnsmessage.ResourceHeader{Name: x.Name, Class: x.Class, TTL: 5},
+			Body: &dnsmessage.AResource{A: [4]byte(net.ParseIP(APIP).To4())}}}
+	}
+	b, err := out.Pack()
+	if err != nil {
+		return nil
+	}
+	return b
+}

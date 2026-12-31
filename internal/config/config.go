@@ -1,0 +1,285 @@
+// Package config przechowuje ustawienia użytkownika w jednym pliku JSON.
+package config
+
+import (
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+)
+
+const (
+	Keys   = 6
+	Rounds = 3
+	Knobs  = 3
+)
+
+// Action to jedno polecenie: „zrób Do z Entity”. Do w postaci „level:<id>” ustawia poziom na Value.
+type Action struct {
+	Entity string `json:"entity"`
+	Do     string `json:"do"`
+	Value  string `json:"value,omitempty"`
+}
+
+// Override zmienia wygląd klawisza w jednym stanie; puste pola zostają domyślne.
+type Override struct {
+	Icon  string  `json:"icon,omitempty"`
+	Label *string `json:"label,omitempty"`
+	Big   string  `json:"big,omitempty"`
+	Bg    string  `json:"bg,omitempty"`
+	Fg    string  `json:"fg,omitempty"`
+}
+
+// Key to przypisanie klawisza LCD.
+type Key struct {
+	Entity string              `json:"entity"`
+	Name   string              `json:"name,omitempty"` // używane, gdy urządzenia nie ma w sieci
+	Icon   string              `json:"icon,omitempty"`
+	Press  *Action             `json:"press,omitempty"`
+	Hold   *Action             `json:"hold,omitempty"`
+	Looks  map[string]Override `json:"looks,omitempty"`
+}
+
+// Control to okrągły przycisk albo pokrętło.
+type Control struct {
+	Press *Action `json:"press,omitempty"`
+	Hold  *Action `json:"hold,omitempty"`
+	Turn  *Turn   `json:"turn,omitempty"`
+}
+
+// Turn mówi, co zmienia obrót pokrętła. Level „@page” przełącza strony.
+type Turn struct {
+	Entity string  `json:"entity"`
+	Level  string  `json:"level"`
+	Step   float64 `json:"step"`
+	Quiet  bool    `json:"quiet,omitempty"` // nie pokazuj poziomu na klawiszach
+}
+
+// Page to strona panelu. Rounds i Knobs zastępują ustawienia wspólne, gdy nie są puste.
+type Page struct {
+	ID     string           `json:"id"`
+	Name   string           `json:"name"`
+	Keys   [Keys]*Key       `json:"keys"`
+	Rounds [Rounds]*Control `json:"rounds"`
+	Knobs  [Knobs]*Control  `json:"knobs"`
+}
+
+type Scene struct {
+	ID    string   `json:"id"`
+	Name  string   `json:"name"`
+	Steps []Action `json:"steps"`
+}
+
+type Panel struct {
+	Brightness int  `json:"brightness"`
+	SleepMin   int  `json:"sleepMin"` // 0 = nigdy
+	WakeActs   bool `json:"wakeActs"`
+	ImageSize  int  `json:"imageSize,omitempty"` // 0 = dobierz do rewizji
+	Rotate     *int `json:"rotate,omitempty"`
+}
+
+type Module struct {
+	Off      bool           `json:"off,omitempty"`
+	Settings map[string]any `json:"settings,omitempty"`
+}
+
+type Updates struct {
+	Check   bool `json:"check"`
+	Modules bool `json:"modules"`
+}
+
+// Layout to część ustawień, którą zapisuje edytor układu.
+type Layout struct {
+	Pages  []Page           `json:"pages"`
+	Rounds [Rounds]*Control `json:"rounds"`
+	Knobs  [Knobs]*Control  `json:"knobs"`
+	Scenes []Scene          `json:"scenes"`
+}
+
+type Config struct {
+	Layout
+	Panel    Panel              `json:"panel"`
+	Modules  map[string]*Module `json:"modules"`
+	Updates  Updates            `json:"updates"`
+	Password string             `json:"password,omitempty"` // skrót hasła
+	TimeZone string             `json:"timeZone"`
+}
+
+// NewID zwraca krótki losowy identyfikator.
+func NewID() string { return strings.ToLower(rand.Text()[:8]) }
+
+// Default to ustawienia pierwszego uruchomienia.
+func Default() Config {
+	return Config{
+		Layout: Layout{
+			Pages: []Page{{ID: "dom", Name: "Dom"}},
+			Rounds: [Rounds]*Control{
+				{Press: &Action{Entity: "core:nav", Do: "prev"}},
+				{Press: &Action{Entity: "core:nav", Do: "home"}},
+				{Press: &Action{Entity: "core:nav", Do: "next"}},
+			},
+			Knobs: [Knobs]*Control{
+				nil, nil,
+				{Turn: &Turn{Entity: "core:panel", Level: "brightness", Step: 5}, Press: &Action{Entity: "core:panel", Do: "sleep"}},
+			},
+		},
+		Panel:    Panel{Brightness: 70, SleepMin: 30},
+		Modules:  map[string]*Module{},
+		Updates:  Updates{Check: true, Modules: true},
+		TimeZone: "Europe/Warsaw",
+	}
+}
+
+// Validate sprawdza układ przed zapisem.
+func (l *Layout) Validate() error {
+	if len(l.Pages) == 0 {
+		return errors.New("musi zostać co najmniej jedna strona")
+	}
+	if len(l.Pages) > 50 || len(l.Scenes) > 200 {
+		return errors.New("za dużo stron lub scen")
+	}
+	seen := map[string]bool{}
+	for i := range l.Pages {
+		p := &l.Pages[i]
+		p.Name = strings.TrimSpace(p.Name)
+		if p.Name == "" {
+			return errors.New("strona musi mieć nazwę")
+		}
+		if p.ID == "" {
+			p.ID = NewID()
+		}
+		if seen[p.ID] {
+			return fmt.Errorf("strona %q występuje dwa razy", p.Name)
+		}
+		seen[p.ID] = true
+	}
+	for i := range l.Scenes {
+		s := &l.Scenes[i]
+		s.Name = strings.TrimSpace(s.Name)
+		if s.Name == "" {
+			return errors.New("scena musi mieć nazwę")
+		}
+		if s.ID == "" {
+			s.ID = NewID()
+		}
+		if seen["s"+s.ID] {
+			return fmt.Errorf("scena %q występuje dwa razy", s.Name)
+		}
+		seen["s"+s.ID] = true
+	}
+	return nil
+}
+
+// Store trzyma ustawienia w pamięci i zapisuje je na karcie.
+type Store struct {
+	mu   sync.Mutex
+	path string
+	cur  Config
+}
+
+// Open wczytuje ustawienia. Gdy plik jest uszkodzony, próbuje poprzedniej kopii.
+func Open(dir string) (*Store, error) {
+	s := &Store{path: filepath.Join(dir, "config.json")}
+	var first error
+	for _, p := range []string{s.path, s.path + ".bak"} {
+		b, err := os.ReadFile(p)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		c := Default()
+		if err == nil {
+			err = json.Unmarshal(b, &c)
+		}
+		if err == nil {
+			err = c.Validate()
+		}
+		if err == nil {
+			if c.Modules == nil {
+				c.Modules = map[string]*Module{}
+			}
+			s.cur = c
+			return s, first
+		}
+		if first == nil {
+			first = fmt.Errorf("%s: %w", p, err)
+		}
+	}
+	s.cur = Default()
+	return s, first
+}
+
+func clone(c Config) Config {
+	b, err := json.Marshal(c)
+	if err != nil {
+		panic(err)
+	}
+	var out Config
+	if err := json.Unmarshal(b, &out); err != nil {
+		panic(err)
+	}
+	if out.Modules == nil {
+		out.Modules = map[string]*Module{}
+	}
+	return out
+}
+
+// Get zwraca niezależną kopię ustawień.
+func (s *Store) Get() Config {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return clone(s.cur)
+}
+
+// Update zmienia ustawienia i zapisuje je na karcie, jeśli fn nie zwróci błędu.
+func (s *Store) Update(fn func(*Config) error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c := clone(s.cur)
+	if err := fn(&c); err != nil {
+		return err
+	}
+	if err := c.Validate(); err != nil {
+		return err
+	}
+	b, err := json.MarshalIndent(c, "", " ")
+	if err != nil {
+		return err
+	}
+	if old, err := os.ReadFile(s.path); err == nil && json.Valid(old) {
+		if err := WriteFile(s.path+".bak", old); err != nil {
+			return err
+		}
+	}
+	if err := WriteFile(s.path, b); err != nil {
+		return err
+	}
+	s.cur = c
+	return nil
+}
+
+// WriteFile zapisuje plik tak, żeby zanik prądu zostawił starą albo nową wersję, nigdy połowę.
+func WriteFile(path string, b []byte) error {
+	tmp := path + ".tmp"
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(b)
+	err = errors.Join(err, f.Sync(), f.Close())
+	if err == nil {
+		err = os.Rename(tmp, path)
+	}
+	if err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	if d, err := os.Open(filepath.Dir(path)); err == nil {
+		_ = d.Sync()
+		d.Close()
+	}
+	return nil
+}

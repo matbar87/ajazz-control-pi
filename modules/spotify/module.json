@@ -1,0 +1,18 @@
+{
+  "id": "spotify",
+  "name": "Spotify",
+  "version": "1.0.0",
+  "api": 1,
+  "icon": "note",
+  "description": "Odtwarzanie, playlisty, polubienia.",
+  "about": "Pokazuje, co gra, i steruje odtwarzaniem na telefonie, komputerze i głośnikach Spotify Connect. Głośnikami Sonos i Symfonisk steruje moduł Sonos, bo Spotify na to nie pozwala.",
+  "needs": "Konta Premium i własnego identyfikatora aplikacji Spotify.",
+  "permissions": { "http": ["api.spotify.com", "accounts.spotify.com"] },
+  "settings": [
+    { "id": "clientId", "type": "text", "label": "Client ID", "help": "Na developer.spotify.com/dashboard utwórz aplikację, zaznacz Web API i dodaj Redirect URI: http://127.0.0.1:8888/callback" }
+  ],
+  "setup": [
+    { "id": "login", "label": "Zaloguj do Spotify", "help": "Otworzy się strona Spotify. Po zgodzie przeglądarka pokaże błąd połączenia z 127.0.0.1. Tak ma być: skopiuj wtedy cały adres z paska." },
+    { "id": "code", "label": "Dokończ logowanie", "fields": [{ "id": "url", "type": "text", "label": "Skopiowany adres (zaczyna się od http://127.0.0.1:8888)" }] }
+  ]
+}

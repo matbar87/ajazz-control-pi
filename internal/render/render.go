@@ -1,0 +1,232 @@
+// Package render rysuje klawisze panelu i plansze na telewizor.
+package render
+
+import (
+	_ "embed"
+	"image"
+	"image/color"
+	"image/draw"
+	"strconv"
+	"strings"
+	"sync"
+
+	"golang.org/x/image/font"
+	"golang.org/x/image/font/opentype"
+	"golang.org/x/image/font/sfnt"
+	"golang.org/x/image/math/fixed"
+)
+
+//go:embed fonts/semi-600.ttf
+var ttf600 []byte
+
+//go:embed fonts/semi-700.ttf
+var ttf700 []byte
+
+// Look to gotowy opis wyglądu jednego klawisza.
+type Look struct {
+	State string `json:"state,omitempty"` // on, off, info, nav, offline, empty
+	Icon  string `json:"icon,omitempty"`  // nazwa z Icons albo ścieżka SVG zaczynająca się od M
+	Big   string `json:"big,omitempty"`   // tekst zamiast ikony
+	Label string `json:"label,omitempty"`
+	Bg    string `json:"bg,omitempty"`
+	Fg    string `json:"fg,omitempty"`
+	Bar   *Bar   `json:"bar,omitempty"`
+}
+
+// Bar to wycinek paska poziomu, który zajmuje kilka klawiszy obok siebie.
+type Bar struct {
+	Fill float64 `json:"fill"` // zapełnienie tego klawisza, 0–1
+}
+
+var palette = map[string][2]string{
+	"on":      {"#FFB020", "#1A1300"},
+	"off":     {"#262C31", "#C3CCD2"},
+	"info":    {"#0F1214", "#EEF1F3"},
+	"nav":     {"#1F5FD0", "#FFFFFF"},
+	"offline": {"#1A1E21", "#C3CCD2"},
+	"empty":   {"#000000", "#7D888F"},
+}
+
+// Color czyta zapis #RRGGBB.
+func Color(s string) (color.RGBA, bool) {
+	if len(s) != 7 || s[0] != '#' {
+		return color.RGBA{}, false
+	}
+	v, err := strconv.ParseUint(s[1:], 16, 32)
+	return color.RGBA{uint8(v >> 16), uint8(v >> 8), uint8(v), 255}, err == nil
+}
+
+type faceKey struct {
+	bold bool
+	size int // w 1/4 piksela
+}
+
+var (
+	mu    sync.Mutex // kroje pisma nie są bezpieczne współbieżnie
+	faces = map[faceKey]font.Face{}
+	fonts = sync.OnceValue(func() [2]*sfnt.Font {
+		a, err := opentype.Parse(ttf600)
+		if err != nil {
+			panic(err)
+		}
+		b, err := opentype.Parse(ttf700)
+		if err != nil {
+			panic(err)
+		}
+		return [2]*sfnt.Font{a, b}
+	})
+)
+
+func face(bold bool, size float64) font.Face {
+	k := faceKey{bold, int(size*4 + 0.5)}
+	if f := faces[k]; f != nil {
+		return f
+	}
+	if len(faces) > 40 {
+		clear(faces)
+	}
+	i := 0
+	if bold {
+		i = 1
+	}
+	f, err := opentype.NewFace(fonts()[i], &opentype.FaceOptions{Size: float64(k.size) / 4, DPI: 72})
+	if err != nil {
+		panic(err)
+	}
+	faces[k] = f
+	return f
+}
+
+// text rysuje wyśrodkowany napis; zmniejsza go do minSize, a potem ucina wielokropkiem.
+func text(dst *image.RGBA, s string, bold bool, size, minSize, cx, baseline, maxW float64, c color.Color) {
+	f := face(bold, size)
+	for font.MeasureString(f, s) > fixed.Int26_6(maxW*64) && size > minSize {
+		size = max(minSize, size-0.5)
+		f = face(bold, size)
+	}
+	if font.MeasureString(f, s) > fixed.Int26_6(maxW*64) {
+		r := []rune(s)
+		for len(r) > 1 && font.MeasureString(f, strings.TrimSpace(string(r))+"…") > fixed.Int26_6(maxW*64) {
+			r = r[:len(r)-1]
+		}
+		s = strings.TrimSpace(string(r)) + "…"
+	}
+	w := font.MeasureString(f, s)
+	d := font.Drawer{Dst: dst, Src: image.NewUniform(c), Face: f,
+		Dot: fixed.Point26_6{X: fixed.Int26_6(cx*64) - w/2, Y: fixed.Int26_6(baseline * 64)}}
+	d.DrawString(s)
+}
+
+func fill(dst *image.RGBA, r image.Rectangle, c color.Color) {
+	draw.Draw(dst, r, image.NewUniform(c), image.Point{}, draw.Src)
+}
+
+func iconPath(name string) string {
+	if p, ok := Icons[name]; ok {
+		return p
+	}
+	if len(name) > 1 && (name[0] == 'M' || name[0] == 'm') {
+		return name
+	}
+	return Icons["puzzle"]
+}
+
+// Key rysuje klawisz o boku n pikseli.
+func Key(l Look, n int) *image.RGBA {
+	mu.Lock()
+	defer mu.Unlock()
+	im := image.NewRGBA(image.Rect(0, 0, n, n))
+	pal, ok := palette[l.State]
+	if !ok {
+		pal = palette["off"]
+	}
+	bg, _ := Color(pal[0])
+	fg, _ := Color(pal[1])
+	if c, ok := Color(l.Bg); ok {
+		bg = c
+	}
+	if c, ok := Color(l.Fg); ok {
+		fg = c
+	}
+	fill(im, im.Bounds(), bg)
+	s := float64(n)
+	if l.Bar != nil {
+		amber, _ := Color(palette["on"][0])
+		x := int(min(max(l.Bar.Fill, 0), 1)*s + 0.5)
+		fill(im, image.Rect(0, n/3, x, n-n/3), amber)
+		grey, _ := Color("#3A434A")
+		fill(im, image.Rect(x, n/3, n, n-n/3), grey)
+		return im
+	}
+	if l.State == "offline" && l.Bg == "" {
+		stripe, _ := Color("#2C3237")
+		w := max(4, n/7)
+		for y := range n {
+			for x := range n {
+				if (x+y)/w%2 == 1 {
+					im.SetRGBA(x, y, stripe)
+				}
+			}
+		}
+	}
+	icon := l.Icon != "" && l.Big == ""
+	switch {
+	case l.Label == "" && icon:
+		strokePath(im, iconPath(l.Icon), s*0.18, s*0.18, s*0.64/24, 1.9, fg)
+	case l.Label == "":
+		text(im, l.Big, true, s*0.62, s*0.24, s/2, s*0.71, s*0.92, fg)
+	default:
+		if icon {
+			strokePath(im, iconPath(l.Icon), s*0.235, s*0.10, s*0.53/24, 2, fg)
+		} else {
+			text(im, l.Big, true, s*0.46, s*0.22, s/2, s*0.53, s*0.92, fg)
+		}
+		text(im, l.Label, false, s*0.235, s*0.19, s/2, s*0.88, s*0.94, fg)
+	}
+	return im
+}
+
+// Board to plansza wyświetlana na telewizorze.
+type Board struct {
+	Title string      `json:"title"`
+	Note  string      `json:"note"`
+	Items []BoardItem `json:"items"`
+}
+
+type BoardItem struct {
+	Icon  string `json:"icon"`
+	Big   string `json:"big"`
+	Label string `json:"label"`
+}
+
+// DrawBoard rysuje planszę 1280 × 720.
+func DrawBoard(b Board) *image.RGBA {
+	mu.Lock()
+	defer mu.Unlock()
+	const w, h = 1280, 720
+	im := image.NewRGBA(image.Rect(0, 0, w, h))
+	bg, _ := Color("#14181B")
+	fg, _ := Color("#EEF1F3")
+	dim, _ := Color("#C3CCD2")
+	amber, _ := Color("#FFB020")
+	fill(im, im.Bounds(), bg)
+	text(im, b.Title, true, 64, 30, w/2, 110, w-120, fg)
+	items := b.Items[:min(len(b.Items), 6)]
+	if n := len(items); n > 0 {
+		cols := min(n, 3)
+		rows := (n + cols - 1) / cols
+		cw, ch := float64(w-160)/float64(cols), 480/float64(rows)
+		for i, it := range items {
+			cx := 80 + cw*(float64(i%cols)+0.5)
+			y := 150 + ch*float64(i/cols)
+			size := min(ch*0.36, 130)
+			if it.Icon != "" {
+				strokePath(im, iconPath(it.Icon), cx-size/2, y+ch*0.04, size/24, 1.6, amber)
+			}
+			text(im, it.Big, true, min(ch*0.30, 100), 24, cx, y+ch*0.70, cw-24, fg)
+			text(im, it.Label, false, 32, 18, cx, y+ch*0.90, cw-24, dim)
+		}
+	}
+	text(im, b.Note, false, 28, 18, w/2, 684, w-120, dim)
+	return im
+}

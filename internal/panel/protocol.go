@@ -1,0 +1,232 @@
+// Package panel obsługuje panele Ajazz AKP03E przez USB HID (hidraw).
+//
+// Protokół nie jest udokumentowany przez producenta. Stałe pochodzą z projektów
+// 4ndv/mirajazz, 4ndv/opendeck-akp03 i tomekceszke/ajazz-akp03e.
+package panel
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"sync"
+	"time"
+)
+
+const (
+	packetSize = 1024 // dane pakietu, bez bajtu z numerem raportu
+	inputSize  = 512
+
+	KeyCount   = 6 // klawisze LCD
+	RoundCount = 3 // okrągłe przyciski
+	KnobCount  = 3
+)
+
+// Revision opisuje różnice między odmianami AKP03E.
+type Revision struct {
+	Name         string
+	VID, PID     uint16
+	SendsRelease bool // panel zgłasza też puszczenie klawisza
+	Format       ImageFormat
+}
+
+// RevisionFor dobiera ustawienia po identyfikatorze USB.
+func RevisionFor(vid, pid uint16) (Revision, bool) {
+	r := Revision{VID: vid, PID: pid}
+	if vid != 0x0300 {
+		return r, false
+	}
+	switch pid {
+	case 0x1001, 0x1002, 0x1003:
+		r.Name, r.Format = "rewizja 1", ImageFormat{Size: 60, Rotate: 0}
+	case 0x3002, 0x3003:
+		r.Name, r.Format, r.SendsRelease = "rewizja 2", ImageFormat{Size: 64, Rotate: 90}, true
+	default:
+		return r, false
+	}
+	return r, true
+}
+
+// Kind to rodzaj elementu, który zgłosił zdarzenie.
+type Kind int
+
+const (
+	Key   Kind = iota // klawisz LCD
+	Round             // okrągły przycisk
+	Knob              // wciśnięcie pokrętła
+	Turn              // obrót pokrętła
+	Unknown
+)
+
+// Event to jedno zdarzenie z panelu.
+type Event struct {
+	Kind  Kind
+	Index int  // od zera; pokrętła: 0 lewe, 1 duże, 2 prawe
+	Down  bool // dla Key, Round i Knob
+	Delta int  // dla Turn: -1 w lewo, +1 w prawo
+	Code  byte
+	At    time.Time
+}
+
+// parseInput zamienia raport wejściowy na zdarzenie.
+func parseInput(b []byte, sendsRelease bool) (Event, bool) {
+	if len(b) < 11 || !bytes.HasPrefix(b, []byte("ACK")) || b[9] == 0 {
+		return Event{}, false
+	}
+	e := Event{Code: b[9], Down: b[10] != 0 || !sendsRelease}
+	switch c := b[9]; {
+	case c >= 1 && c <= KeyCount:
+		e.Kind, e.Index = Key, int(c)-1
+	case c == 0x25:
+		e.Kind, e.Index = Round, 0
+	case c == 0x30:
+		e.Kind, e.Index = Round, 1
+	case c == 0x31:
+		e.Kind, e.Index = Round, 2
+	case c == 0x33:
+		e.Kind, e.Index = Knob, 0
+	case c == 0x35:
+		e.Kind, e.Index = Knob, 1
+	case c == 0x34:
+		e.Kind, e.Index = Knob, 2
+	case c == 0x90 || c == 0x91:
+		e.Kind, e.Index, e.Delta = Turn, 0, int(c&1)*2-1
+	case c == 0x50 || c == 0x51:
+		e.Kind, e.Index, e.Delta = Turn, 1, int(c&1)*2-1
+	case c == 0x60 || c == 0x61:
+		e.Kind, e.Index, e.Delta = Turn, 2, int(c&1)*2-1
+	default:
+		e.Kind = Unknown
+	}
+	return e, true
+}
+
+// Panel to otwarte połączenie z panelem. Metody zapisu są bezpieczne współbieżnie.
+type Panel struct {
+	Rev Revision
+
+	mu     sync.Mutex
+	rw     io.ReadWriteCloser
+	closed chan struct{}
+	once   sync.Once
+}
+
+// New przejmuje połączenie i co 10 s wysyła sygnał podtrzymania.
+func New(rw io.ReadWriteCloser, rev Revision) *Panel {
+	p := &Panel{Rev: rev, rw: rw, closed: make(chan struct{})}
+	go func() {
+		t := time.NewTicker(10 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-t.C:
+				_ = p.command("CONNECT")
+			case <-p.closed:
+				return
+			}
+		}
+	}()
+	return p
+}
+
+func (p *Panel) Close() error {
+	var err error
+	p.once.Do(func() { close(p.closed); err = p.rw.Close() })
+	return err
+}
+
+// writePacket wysyła jeden pakiet; pierwszy bajt to numer raportu HID (0).
+func (p *Panel) writePacket(data []byte) error {
+	if len(data) > packetSize {
+		return fmt.Errorf("pakiet ma %d bajtów, limit to %d", len(data), packetSize)
+	}
+	buf := make([]byte, 1+packetSize)
+	copy(buf[1:], data)
+	_, err := p.rw.Write(buf)
+	return err
+}
+
+func (p *Panel) commandLocked(name string, args ...byte) error {
+	return p.writePacket(append(append([]byte{'C', 'R', 'T', 0, 0}, name...), args...))
+}
+
+func (p *Panel) command(name string, args ...byte) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.commandLocked(name, args...)
+}
+
+// Init budzi panel, czyści ekrany i ustawia jasność. Panel bywa uśpiony, a wtedy
+// pierwsza sekwencja tylko go budzi, dlatego jest wysyłana dwa razy.
+func (p *Panel) Init(brightness int) error {
+	for i := range 2 {
+		if i > 0 {
+			time.Sleep(500 * time.Millisecond)
+		}
+		if err := errors.Join(p.command("DIS"), p.SetBrightness(brightness), p.Clear()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// SetBrightness ustawia jasność w zakresie 0–100.
+func (p *Panel) SetBrightness(v int) error {
+	return p.command("LIG", 0, 0, byte(min(max(v, 0), 100)))
+}
+
+// Clear czyści wszystkie ekrany.
+func (p *Panel) Clear() error {
+	return errors.Join(p.command("CLE", 0, 0, 0, 0xFF), p.command("STP"))
+}
+
+// Show wysyła obrazki JPEG (indeks klawisza → dane) i wyświetla je naraz.
+func (p *Panel) Show(images map[int][]byte) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for key, jpg := range images {
+		if key < 0 || key >= KeyCount {
+			return fmt.Errorf("nie ma klawisza LCD nr %d", key)
+		}
+		if len(jpg) == 0 || len(jpg) > 0xFFFF {
+			return fmt.Errorf("obrazek klawisza %d ma niedozwolony rozmiar %d B", key, len(jpg))
+		}
+		if err := p.commandLocked("BAT", 0, 0, byte(len(jpg)>>8), byte(len(jpg)), byte(key+1)); err != nil {
+			return err
+		}
+		for len(jpg) > 0 {
+			n := min(len(jpg), packetSize)
+			if err := p.writePacket(jpg[:n]); err != nil {
+				return err
+			}
+			jpg = jpg[n:]
+		}
+	}
+	return p.commandLocked("STP")
+}
+
+// Events czyta zdarzenia aż do błędu lub zamknięcia panelu, po czym zamyka kanał.
+func (p *Panel) Events() <-chan Event {
+	ch := make(chan Event, 64)
+	go func() {
+		defer close(ch)
+		buf := make([]byte, inputSize)
+		for {
+			n, err := p.rw.Read(buf)
+			if err != nil {
+				return
+			}
+			e, ok := parseInput(buf[:n], p.Rev.SendsRelease)
+			if !ok {
+				continue
+			}
+			e.At = time.Now()
+			select {
+			case ch <- e:
+			case <-p.closed:
+				return
+			}
+		}
+	}()
+	return ch
+}

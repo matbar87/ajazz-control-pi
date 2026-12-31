@@ -1,0 +1,48 @@
+// Package core łączy panel, układ stron i moduły.
+package core
+
+import "context"
+
+// Entity to wszystko, co można pokazać na klawiszu albo czym można sterować:
+// gniazdko, głośnik, utwór, temperatura, strona panelu.
+type Entity struct {
+	ID      string   `json:"id"` // „<moduł>:<nazwa>”
+	Name    string   `json:"name"`
+	Kind    string   `json:"kind"`             // light, switch, speaker, screen, player, value, button, scene, page
+	Detail  string   `json:"detail,omitempty"` // np. „lampa”
+	Link    string   `json:"link,omitempty"`   // np. „Lokalnie”
+	State   string   `json:"state"`            // on, off, info, nav, offline
+	Status  string   `json:"status,omitempty"` // stan słowami, np. „Gra, 32%”
+	Icon    string   `json:"icon,omitempty"`
+	Big     string   `json:"big,omitempty"`
+	Label   string   `json:"label,omitempty"` // domyślny napis, gdy ma być inny niż Name
+	Actions []Choice `json:"actions,omitempty"`
+	Levels  []Level  `json:"levels,omitempty"`
+}
+
+type Choice struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+}
+
+// Level to wartość 0–100, którą można kręcić.
+type Level struct {
+	ID    string  `json:"id"`
+	Label string  `json:"label"`
+	Value float64 `json:"value"`
+}
+
+func (e *Entity) level(id string) *Level {
+	for i := range e.Levels {
+		if e.Levels[i].ID == id {
+			return &e.Levels[i]
+		}
+	}
+	return nil
+}
+
+// Provider wykonuje polecenia dla urządzeń jednego modułu. ID jest bez przedrostka modułu.
+type Provider interface {
+	Action(ctx context.Context, id, action, value string) error
+	Level(ctx context.Context, id, level string, value float64) error
+}

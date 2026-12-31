@@ -1,0 +1,14 @@
+{
+  "id": "cast",
+  "name": "Chromecast",
+  "version": "1.0.0",
+  "api": 1,
+  "icon": "cast",
+  "description": "Telewizory i ekrany z Google Cast.",
+  "about": "Uruchamia aplikacje, wyświetla na telewizorze obrazy, filmy i planszę z pogodą, wstrzymuje odtwarzanie i zmienia głośność.",
+  "needs": "Niczego. Ekrany wykrywa sam.",
+  "permissions": { "lan": true },
+  "settings": [
+    { "id": "links", "type": "list", "label": "Własne obrazy i filmy", "help": "Jeden w wierszu: nazwa | adres. Na przykład: Kamera | http://192.168.1.20/obraz.jpg" }
+  ]
+}

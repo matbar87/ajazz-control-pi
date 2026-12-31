@@ -1,0 +1,208 @@
+package render
+
+import (
+	"image"
+	"image/color"
+	"image/draw"
+	"math"
+	"strconv"
+
+	"golang.org/x/image/vector"
+)
+
+type pt struct{ x, y float64 }
+
+// flatten zamienia ścieżkę SVG na łamane. Niepoprawną resztę ścieżki pomija.
+func flatten(d string) [][]pt {
+	var out [][]pt
+	var cur []pt
+	var p, start, ctrl pt
+	i := 0
+	skip := func() {
+		for i < len(d) && (d[i] == ' ' || d[i] == ',' || d[i] == '\n' || d[i] == '\t') {
+			i++
+		}
+	}
+	ok := true
+	num := func() float64 {
+		skip()
+		s, dot := i, false
+		if i < len(d) && (d[i] == '-' || d[i] == '+') {
+			i++
+		}
+		for i < len(d) && (d[i] >= '0' && d[i] <= '9' || d[i] == '.' && !dot) {
+			dot = dot || d[i] == '.'
+			i++
+		}
+		v, err := strconv.ParseFloat(d[s:i], 64)
+		if err != nil {
+			ok = false
+		}
+		return v
+	}
+	flag := func() bool {
+		skip()
+		if i >= len(d) || d[i] != '0' && d[i] != '1' {
+			ok = false
+			return false
+		}
+		i++
+		return d[i-1] == '1'
+	}
+	line := func(q pt) { cur = append(cur, q); p = q }
+	cubic := func(a, b, c pt) {
+		const n = 12
+		o := p
+		for k := 1; k <= n; k++ {
+			t := float64(k) / n
+			u := 1 - t
+			w0, w1, w2, w3 := u*u*u, 3*u*u*t, 3*u*t*t, t*t*t
+			cur = append(cur, pt{w0*o.x + w1*a.x + w2*b.x + w3*c.x, w0*o.y + w1*a.y + w2*b.y + w3*c.y})
+		}
+		ctrl, p = b, c
+	}
+	flush := func() {
+		if len(cur) > 1 {
+			out = append(out, cur)
+		}
+		cur = nil
+	}
+	var cmd, prev byte
+	for {
+		skip()
+		if i >= len(d) {
+			break
+		}
+		if c := d[i]; c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' {
+			cmd = c
+			i++
+		} else if cmd == 0 || cmd == 'z' || cmd == 'Z' {
+			break
+		}
+		rel := cmd >= 'a'
+		var o pt
+		if rel {
+			o = p
+		}
+		at := func() pt { x := num(); y := num(); return pt{o.x + x, o.y + y} }
+		if cur == nil && cmd != 'M' && cmd != 'm' {
+			cur = []pt{p}
+		}
+		switch cmd {
+		case 'M', 'm':
+			flush()
+			p = at()
+			start, cur = p, []pt{p}
+		case 'L', 'l':
+			line(at())
+		case 'H', 'h':
+			line(pt{o.x + num(), p.y})
+		case 'V', 'v':
+			line(pt{p.x, o.y + num()})
+		case 'C', 'c':
+			a, b, c := at(), at(), at()
+			cubic(a, b, c)
+		case 'S', 's':
+			a := p
+			if prev == 'C' || prev == 'c' || prev == 'S' || prev == 's' {
+				a = pt{2*p.x - ctrl.x, 2*p.y - ctrl.y}
+			}
+			b, c := at(), at()
+			cubic(a, b, c)
+		case 'A', 'a':
+			rx, ry, _ := num(), num(), num() // obrót elipsy nie jest potrzebny w ikonach
+			large, sweep := flag(), flag()
+			q := at()
+			cur = append(cur, arc(p, q, rx, ry, large, sweep)...)
+			p = q
+		case 'Z', 'z':
+			line(start)
+			flush()
+		default:
+			ok = false
+		}
+		if !ok {
+			break
+		}
+		prev = cmd
+		if cmd == 'M' {
+			cmd = 'L'
+		} else if cmd == 'm' {
+			cmd = 'l'
+		}
+	}
+	flush()
+	return out
+}
+
+func arc(p, q pt, rx, ry float64, large, sweep bool) []pt {
+	rx, ry = math.Abs(rx), math.Abs(ry)
+	if rx == 0 || ry == 0 || p == q {
+		return []pt{q}
+	}
+	dx, dy := (p.x-q.x)/2, (p.y-q.y)/2
+	if l := dx*dx/(rx*rx) + dy*dy/(ry*ry); l > 1 {
+		rx, ry = rx*math.Sqrt(l), ry*math.Sqrt(l)
+	}
+	den := rx*rx*dy*dy + ry*ry*dx*dx
+	k := math.Sqrt(max(0, (rx*rx*ry*ry-den)/den))
+	if large == sweep {
+		k = -k
+	}
+	cx, cy := k*rx*dy/ry, -k*ry*dx/rx
+	mx, my := (p.x+q.x)/2+cx, (p.y+q.y)/2+cy
+	a0 := math.Atan2((dy-cy)/ry, (dx-cx)/rx)
+	a1 := math.Atan2((-dy-cy)/ry, (-dx-cx)/rx)
+	da := a1 - a0
+	if sweep && da < 0 {
+		da += 2 * math.Pi
+	} else if !sweep && da > 0 {
+		da -= 2 * math.Pi
+	}
+	n := max(2, int(math.Ceil(math.Abs(da)/0.25)))
+	out := make([]pt, 0, n)
+	for i := 1; i < n; i++ {
+		s, c := math.Sincos(a0 + da*float64(i)/float64(n))
+		out = append(out, pt{mx + rx*c, my + ry*s})
+	}
+	return append(out, q)
+}
+
+// strokePath rysuje ścieżkę kreską o zaokrąglonych końcach.
+func strokePath(dst *image.RGBA, d string, x, y, scale, width float64, c color.Color) {
+	b := dst.Bounds()
+	r := vector.NewRasterizer(b.Dx(), b.Dy())
+	w := width * scale / 2
+	// Każdy kawałek ma ten sam kierunek obiegu, więc nakładanie się nie wycina dziur.
+	poly := func(ps ...pt) {
+		r.MoveTo(float32(ps[0].x), float32(ps[0].y))
+		for _, q := range ps[1:] {
+			r.LineTo(float32(q.x), float32(q.y))
+		}
+		r.ClosePath()
+	}
+	dot := make([]pt, 12)
+	for _, l := range flatten(d) {
+		for i := range l {
+			p := pt{x + l[i].x*scale, y + l[i].y*scale}
+			for k := range dot {
+				s, c := math.Sincos(float64(k) * 2 * math.Pi / float64(len(dot)))
+				dot[k] = pt{p.x + w*c, p.y + w*s}
+			}
+			poly(dot...)
+			if i == 0 {
+				continue
+			}
+			o := pt{x + l[i-1].x*scale, y + l[i-1].y*scale}
+			dx, dy := p.x-o.x, p.y-o.y
+			n := math.Hypot(dx, dy)
+			if n < 1e-6 {
+				continue
+			}
+			nx, ny := -dy/n*w, dx/n*w
+			poly(pt{o.x - nx, o.y - ny}, pt{p.x - nx, p.y - ny}, pt{p.x + nx, p.y + ny}, pt{o.x + nx, o.y + ny})
+		}
+	}
+	r.DrawOp = draw.Over
+	r.Draw(dst, b, image.NewUniform(c), image.Point{})
+}

@@ -1,0 +1,112 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/matbar87/ajazz-control-pi/internal/config"
+	"github.com/matbar87/ajazz-control-pi/internal/core"
+	"github.com/matbar87/ajazz-control-pi/internal/netcfg"
+	"github.com/matbar87/ajazz-control-pi/internal/update"
+)
+
+// health decyduje, czy próbnie uruchomiona wersja zostaje.
+type health struct {
+	data   string
+	boot   *update.Boot
+	engine *core.Engine
+	net    *netcfg.Manager
+	port   int
+}
+
+// before to stan sprzed aktualizacji. Nowa wersja musi umieć co najmniej tyle samo.
+type before struct {
+	Panel  bool `json:"panel"`
+	Online bool `json:"online"`
+}
+
+func (h *health) file() string { return filepath.Join(h.data, "przed-aktualizacja.json") }
+
+func (h *health) now() before {
+	return before{Panel: h.engine.View().Panel != "", Online: h.net != nil && h.net.Status().Mode == "online"}
+}
+
+func (h *health) remember() {
+	b, _ := json.Marshal(h.now())
+	if err := config.WriteFile(h.file(), b); err != nil {
+		log.Printf("zapis stanu przed aktualizacją: %v", err)
+	}
+}
+
+// confirm zatwierdza wersję próbną po udanym sprawdzeniu albo wraca do poprzedniej.
+func (h *health) confirm(ctx context.Context) {
+	if !h.boot.Trial() {
+		return
+	}
+	var want before
+	if b, err := os.ReadFile(h.file()); err == nil {
+		_ = json.Unmarshal(b, &want)
+	}
+	log.Printf("wersja próbna: sprawdzam, czy działa (panel: %v, sieć: %v)", want.Panel, want.Online)
+	good := 0
+	for end := time.Now().Add(4 * time.Minute); time.Now().Before(end) && ctx.Err() == nil; time.Sleep(3 * time.Second) {
+		n := h.now()
+		if (n.Panel || !want.Panel) && (n.Online || !want.Online) && h.web() {
+			good++
+		} else {
+			good = 0
+		}
+		if good < 5 { // 15 sekund bez przerwy
+			continue
+		}
+		if err := h.boot.Commit(); err != nil {
+			log.Printf("zatwierdzanie wersji: %v", err)
+			good = 0
+			continue
+		}
+		log.Printf("wersja %s zatwierdzona", version)
+		return
+	}
+	if ctx.Err() != nil {
+		return
+	}
+	log.Print("wersja próbna nie działa poprawnie, wracam do poprzedniej")
+	time.Sleep(time.Second)
+	if err := h.boot.Reboot(""); err != nil {
+		log.Printf("restart: %v", err)
+	}
+}
+
+func (h *health) web() bool {
+	c := http.Client{Timeout: 5 * time.Second}
+	r, err := c.Get(fmt.Sprintf("http://127.0.0.1:%d/api/session", h.port))
+	if err != nil {
+		return false
+	}
+	r.Body.Close()
+	return r.StatusCode == 200
+}
+
+// watchdog uruchamia Raspberry Pi ponownie, gdy program przestanie odpowiadać.
+func watchdog(ctx context.Context, e *core.Engine) {
+	f, err := os.OpenFile("/dev/watchdog", os.O_WRONLY, 0)
+	if err != nil {
+		log.Printf("watchdog: %v", err)
+		return
+	}
+	for ctx.Err() == nil {
+		e.View() // zablokowany rdzeń zatrzyma to wywołanie, a wtedy zadziała watchdog
+		if _, err := f.Write([]byte{0}); err != nil {
+			log.Printf("watchdog: %v", err)
+		}
+		time.Sleep(4 * time.Second)
+	}
+	_, _ = f.Write([]byte("V")) // zwykłe zakończenie programu
+	f.Close()
+}
