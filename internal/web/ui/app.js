@@ -786,12 +786,14 @@ function drawSystem() {
   };
   const p = cfg.panel, savePanel = async v => { await api('PUT', 'panel', v); Object.assign(p, v); };
   const quiet = f => e => f(e).catch(x => toast(x.message, true));
-  const image = `${p.imageSize || 0}/${p.rotate ?? ''}`;
+  const saveImage = v => savePanel(v).catch(x => toast(x.message, true));
+  const sizes = [[0, 'Dobierz automatycznie'], [60, '60 × 60'], [64, '64 × 64'], [72, '72 × 72, próbny'], [76, '76 × 76, próbny'], [80, '80 × 80, próbny'], [126, '126 × 126, próbny']];
   const panelCard = h('section.card', null, h('h2', null, 'Panel'), h('p.dim', null, view.panel ? 'Podłączony: AKP03E, ' + view.panel : 'Panel nie jest podłączony.'),
     field('Jasność', h('input', { type: 'range', min: 5, max: 100, value: ((byId['core:panel'] || {}).levels || [{ value: p.brightness }])[0].value, onchange: quiet(e => savePanel({ brightness: +e.target.value })) })),
     field('Wygaś ekrany po', select([[5, '5 minutach'], [10, '10 minutach'], [30, '30 minutach'], [60, 'godzinie'], [0, 'nigdy']], p.sleepMin, v => savePanel({ sleepMin: +v }).catch(x => toast(x.message, true)))),
     field('Pierwsze naciśnięcie po wygaszeniu', select([['', 'Tylko budzi panel'], ['1', 'Budzi i działa']], p.wakeActs ? '1' : '', v => savePanel({ wakeActs: !!v }).catch(x => toast(x.message, true)))),
-    field('Obrazki na klawiszach', select([['0/', 'Dobierz automatycznie']].concat([60, 64].flatMap(s => [0, 90, 180, 270].map(r => [`${s}/${r}`, `${s} × ${s}, obrót ${r}°`]))), image, v => { const [s, r] = v.split('/'); savePanel({ imageSize: +s, rotate: r === '' ? null : +r }).catch(x => toast(x.message, true)); }), 'Zmień tylko wtedy, gdy obrazki są obrócone albo przycięte.'));
+    field('Wielkość obrazków na klawiszach', select(sizes, p.imageSize || 0, v => saveImage({ imageSize: +v })), 'Zmiana działa od razu. Rozmiarów próbnych producent nie opisuje. Jeśli obraz się rozsypie, wybierz 64 × 64, a w razie potrzeby odłącz i podłącz panel.'),
+    field('Obrót obrazków', select([['', 'Dobierz automatycznie'], [0, 'Bez obrotu'], [90, '90°'], [180, '180°'], [270, '270°']], p.rotate ?? '', v => saveImage({ rotate: v === '' ? null : +v }))));
   const u = cfg.updates, saveUpd = v => { Object.assign(u, v); return api('PUT', 'updates', u); };
   const file = h('input', { type: 'file', accept: 'application/json', hidden: true, onchange: async e => {
     const f = e.target.files[0]; e.target.value = '';

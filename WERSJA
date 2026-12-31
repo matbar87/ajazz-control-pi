@@ -1,4 +1,5 @@
-1.2.2
+1.2.3
+- Większe obrazki na klawiszach do wypróbowania, np. 76 × 76: System, Panel.
 - Własny minutnik na pokrętle: obrót to minuty, naciśnięcie przechodzi do sekund, a kolejne uruchamia odliczanie.
 - Klawisze przenosisz i kopiujesz między stronami: przeciągając albo wybierając miejsce z listy.
 - Konfigurator na telefonie: panel mieści się na ekranie, ustawienia otwierają się od razu po dotknięciu, a zapis jest zawsze pod ręką.

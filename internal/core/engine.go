@@ -58,6 +58,7 @@ type Engine struct {
 	}
 	dev     *panel.Panel
 	shown   *Looks // co jest teraz na panelu; nil = trzeba wysłać wszystko
+	wipe    bool   // zmienił się rozmiar obrazków, więc trzeba zmazać resztki starych
 	version int
 	subs    map[chan struct{}]bool
 	bright  *time.Timer // jasność czeka na zapis
@@ -113,7 +114,7 @@ func (e *Engine) Reload() {
 		}
 	}
 	if format {
-		e.shown = nil
+		e.shown, e.wipe = nil, true
 	}
 	e.refreshCore()
 	dev, asleep := e.dev, e.asleep
@@ -503,7 +504,8 @@ func (e *Engine) draw() {
 		f.Rotate = *e.pcfg.Rotate
 	}
 	bright := e.pcfg.Brightness
-	e.shown = &want
+	wipe := e.wipe
+	e.shown, e.wipe = &want, false
 	e.mu.Unlock()
 
 	images := map[int][]byte{}
@@ -519,8 +521,11 @@ func (e *Engine) draw() {
 		images[i] = jpg
 	}
 	var err error
+	if wipe {
+		err = dev.Clear()
+	}
 	if len(images) > 0 {
-		err = dev.Show(images)
+		err = errors.Join(err, dev.Show(images))
 	}
 	if asleep {
 		err = errors.Join(err, dev.SetBrightness(0))

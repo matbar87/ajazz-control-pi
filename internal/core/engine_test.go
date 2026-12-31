@@ -467,3 +467,26 @@ func TestKnobTimer(t *testing.T) {
 	e.press(panel.Knob, 2, 0)
 	until(t, "nazwa i pole", func() bool { l := e.View().Looks; return l[0].Label == "Kuchnia" && l[1].Label == "Sekundy" })
 }
+
+// Po zmianie rozmiaru obrazków panel jest czyszczony i rysowany od nowa w nowej wielkości.
+func TestImageSize(t *testing.T) {
+	e, _, u := setup(t, true)
+	time.Sleep(50 * time.Millisecond)
+	clears := u.count("CLE")
+	sizes := func() int { // ile obrazków JPEG ma wymiar 76 × 76
+		u.mu.Lock()
+		defer u.mu.Unlock()
+		return bytes.Count(u.out.Bytes(), []byte{0xFF, 0xC0, 0, 17, 8, 0, 76, 0, 76})
+	}
+	if sizes() != 0 {
+		t.Fatal("76 px przed zmianą")
+	}
+	if err := e.Cfg.Update(func(c *config.Config) error { c.Panel.ImageSize = 76; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	e.Reload()
+	until(t, "sześć nowych obrazków", func() bool { return sizes() == 6 })
+	if n := u.count("CLE"); n != clears+1 {
+		t.Errorf("czyszczenie: %d, było %d", n, clears)
+	}
+}
