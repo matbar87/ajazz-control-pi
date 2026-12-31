@@ -31,7 +31,18 @@ var screen2 = &Screen{
 	Origins: []image.Point{{20, 92}, {124, 92}, {224, 92}, {20, 195}, {124, 195}, {224, 195}},
 }
 
-// Tile to część ekranu, którą można zmienić samym obrazkiem klawisza, bez rysowania całego ekranu. Wielkość jest
+// Strip to część ekranu, którą rysuje obrazek klawisza zakrywający całe jego okienko od góry do dołu. Jest tak wysoka, że
+// panel dosuwa ją do krawędzi ekranu: w górnym rzędzie sięga za okienko, a w dolnym obejmuje całą kolumnę, razem z klawiszem
+// nad nim. Z lewej strony dwóch pierwszych kolumn zostają 4 piksele, które zmienia tylko obraz całego ekranu.
+func (s *Screen) Strip(key int) image.Rectangle {
+	x, bottom := s.Origins[key].X, s.Size.Y
+	if key < 3 {
+		bottom = 112
+	}
+	return image.Rect(x, 0, x+96, bottom)
+}
+
+// Tile to najmniejszy obrazek klawisza: nie obejmuje dolnych pikseli okienka, ale nie zależy od dosuwania. Wielkość jest
 // stała, bo dla niej zmierzono Origins: panel liczy miejsce całymi blokami JPEG po 16 pikseli i przy prawym brzegu ekranu
 // przesuwa obrazek w lewo.
 func (s *Screen) Tile(key int) image.Rectangle {

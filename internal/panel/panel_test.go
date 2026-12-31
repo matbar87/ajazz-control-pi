@@ -219,6 +219,12 @@ func TestScreenSize(t *testing.T) {
 		if r := screen2.Tile(k); !r.In(im.Rect) || r.Min.X+(r.Dx()+15)&^15 > 320 || r.Dy()%16 != 0 || r.Max.X < screen2.Windows[k].Max.X {
 			t.Errorf("klawisz %d: %v", k, r)
 		}
+		// Obrazek musi zakrywać okienko w pionie, także przesunięte kalibracją, a górny nie może ruszać dolnego.
+		r, w := screen2.Strip(k), screen2.Windows[k]
+		if !r.In(im.Rect) || r.Dx()%16 != 0 || r.Dy()%16 != 0 || r.Min.Y > w.Min.Y-12 || r.Max.Y < w.Max.Y+12 || r.Max.X < w.Max.X ||
+			r.Min.X > w.Min.X+4 || r.Dy() < screen2.Origins[k].Y+8 || k < 3 && r.Overlaps(screen2.Windows[k+3]) {
+			t.Errorf("klawisz %d: %v nie zakrywa %v", k, r, w)
+		}
 	}
 }
 

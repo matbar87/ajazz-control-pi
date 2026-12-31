@@ -1121,7 +1121,7 @@ func TestScreen(t *testing.T) {
 		}
 		return in
 	}
-	full, tile := image.Pt(320, 240), image.Pt(88, 80)
+	full, tile, column := image.Pt(320, 240), image.Pt(88, 80), image.Pt(96, 240)
 	o := view(map[image.Point]int{full: 1})
 	for _, p := range []image.Point{{16, 131}, {91, 131}, {16, 202}, {91, 202}} {
 		if !amber(o, p.X, p.Y) {
@@ -1140,20 +1140,20 @@ func TestScreen(t *testing.T) {
 	}
 	// Zmiana ikony na jednym klawiszu nie rysuje całego ekranu, a zmiana koloru tła, które sięga brzegu, już tak.
 	e.SetEntities("m", []Entity{{ID: "lampa", Name: "Lampa", State: "on", Icon: "plug"}, {ID: "nic", Name: "Czwartek", State: "off", Big: "31.12"}})
-	view(map[image.Point]int{full: 1, tile: 1})
+	view(map[image.Point]int{full: 1, column: 1})
 	e.SetEntities("m", []Entity{{ID: "lampa", Name: "Lampa", State: "off", Icon: "plug"}, {ID: "nic", Name: "Czwartek", State: "off", Big: "31.12"}})
-	if o := view(map[image.Point]int{full: 2, tile: 1}); amber(o, 16, 202) {
+	if o := view(map[image.Point]int{full: 2, column: 1}); amber(o, 16, 202) {
 		t.Error("po zgaszeniu został brzeg")
 	}
 	set(func(c *config.Config) { c.Panel.Fill = config.FillTiles })
-	o = view(map[image.Point]int{full: 2, tile: 7})
+	o = view(map[image.Point]int{full: 2, column: 1, tile: 6})
 	for i, w := range rev.Screen.Windows {
 		if in := white(o, w); in.Min.X-w.Min.X < 2 || in.Max.Y >= rev.Screen.Origins[i].Y {
 			t.Errorf("osobno, klawisz %d: ucięty, %v w %v", i+1, in, w)
 		}
 	}
 	set(func(c *config.Config) { c.Panel.Fill, c.Panel.ImageSize = config.FillOld, 64 })
-	view(map[image.Point]int{full: 2, tile: 7, image.Pt(64, 64): 6})
+	view(map[image.Point]int{full: 2, column: 1, tile: 6, image.Pt(64, 64): 6})
 }
 
 // Szczegółowe obrazki na wszystkich klawiszach nie mieszczą się w buforze panelu w dobrej jakości, więc po całym ekranie
@@ -1181,7 +1181,7 @@ func TestScreenPhotos(t *testing.T) {
 	}
 	var l Looks
 	for i := range l {
-		l[i] = render.Look{State: "on", Icon: name, Full: true, Label: "Składanka"}
+		l[i] = render.Look{State: "on", Icon: name, Full: true, Label: []string{"Składanka", "I Know A Name", "Bohemian Rhapsody", "I Know A Name", "Konstantynopolitańczykowianeczka"}[i%5]}
 	}
 	l[5] = render.Look{State: "empty"}
 	e.Takeover(&l)
@@ -1193,7 +1193,7 @@ func TestScreenPhotos(t *testing.T) {
 	defer u.mu.Unlock()
 	got := map[image.Point]int{}
 	o := lcd(t, u.out.Bytes(), got)
-	if want := (map[image.Point]int{{X: 320, Y: 240}: 1, {X: 88, Y: 80}: 5}); !maps.Equal(got, want) {
+	if want := (map[image.Point]int{{X: 320, Y: 240}: 1, {X: 96, Y: 240}: 2, {X: 96, Y: 112}: 1}); !maps.Equal(got, want) {
 		t.Errorf("wysłane obrazki: %v, powinno być %v", got, want)
 	}
 	if d := os.Getenv("ZRZUT"); d != "" {

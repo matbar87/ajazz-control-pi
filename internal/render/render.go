@@ -139,11 +139,11 @@ func text(dst *image.RGBA, s string, bold bool, size, minSize, cx, baseline, max
 }
 
 // paragraph rysuje tekst w tylu wierszach, ile się zmieści, możliwie dużą czcionką.
-func paragraph(dst *image.RGBA, s string, size, minSize, cx, top, bottom, maxW float64, c color.Color) {
+func paragraph(dst *image.RGBA, s string, bold bool, size, minSize, cx, top, bottom, maxW float64, c color.Color) {
 	var lines []string
 	for ; ; size -= 1 {
 		size = max(size, minSize)
-		f := face(true, size)
+		f := face(bold, size)
 		tooWide := func(s string) bool { return font.MeasureString(f, s) > fixed.Int26_6(maxW*64) }
 		room, fits := max(int((bottom-top)/(size*1.12)), 1), true
 		lines = nil
@@ -170,7 +170,7 @@ func paragraph(dst *image.RGBA, s string, size, minSize, cx, top, bottom, maxW f
 	h := size * 1.12
 	y := top + (bottom-top-h*float64(len(lines)))/2 + size*0.9
 	for i, l := range lines {
-		text(dst, l, true, size, size, cx, y+h*float64(i), maxW, c)
+		text(dst, l, bold, size, size, cx, y+h*float64(i), maxW, c)
 	}
 }
 
@@ -367,7 +367,7 @@ func drawKey(l Look, n int) *image.RGBA {
 			bottom = s * 0.71
 			text(im, l.Label, false, s*0.2, s*0.17, s/2, s*0.88, s*wide, fg)
 		}
-		paragraph(im, l.Text, s*0.27, s*0.17, s/2, s*0.07, bottom, s*wide, ink)
+		paragraph(im, l.Text, true, s*0.27, s*0.17, s/2, s*0.07, bottom, s*wide, ink)
 		return im
 	}
 	icon := l.Icon != "" && l.Big == ""
@@ -378,8 +378,18 @@ func drawKey(l Look, n int) *image.RGBA {
 	if own && icon && l.Full {
 		pic.draw(im, im.Bounds(), tint)
 		if l.Label != "" { // napis na półprzezroczystym pasku
-			draw.Draw(im, image.Rect(0, n-n*30/100, n, n), image.NewUniform(color.NRGBA{0, 0, 0, 165}), image.Point{}, draw.Over)
-			text(im, l.Label, false, s*0.235, s*0.19, s/2, s*0.91, s*wide, color.White)
+			// Tytuł, który się nie mieści, dostaje drugi wiersz.
+			long := strings.Contains(strings.TrimSpace(l.Label), " ") && fit(l.Label, false, s*0.235, s*0.185, s*wide) <= s*0.185
+			strip := n * 30 / 100
+			if long {
+				strip = n * 46 / 100
+			}
+			draw.Draw(im, image.Rect(0, n-strip, n, n), image.NewUniform(color.NRGBA{0, 0, 0, 165}), image.Point{}, draw.Over)
+			if long {
+				paragraph(im, l.Label, false, s*0.2, s*0.175, s/2, s*0.55, s*0.97, s*wide, color.White)
+			} else {
+				text(im, l.Label, false, s*0.235, s*0.19, s/2, s*0.91, s*wide, color.White)
+			}
 		}
 		return im
 	}

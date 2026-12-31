@@ -97,10 +97,11 @@ Emulator nie ma układu Wi-Fi i Bluetooth z Raspberry Pi ani jego programu start
 
 Pod klawiszami rewizji 2 jest jeden ekran 320 × 240. Panel rysuje obrazek klawisza bez skalowania, od stałego punktu w jego lewym
 dolnym rogu, a za duży przesuwa tak, żeby zmieścił się na ekranie. Ten punkt nie pokrywa się z rogiem
-okienka, więc obrazek klawisza nigdy nie wypełni go całego. Dlatego `internal/panel` ma wymiary okienek (`Screen`), a program
-trzyma obraz całego ekranu. Wysyła obrazki klawiszy, gdy zmiana się w nich mieści, a w innym razie jeden obrazek 320 × 240.
+okienka, więc mały obrazek klawisza nigdy nie wypełni go całego. Dlatego `internal/panel` ma wymiary okienek (`Screen`), a program
+trzyma obraz całego ekranu i wysyła go w jednym obrazku 320 × 240. Gdy zmiana mieści się w klawiszach, wysyła tylko je: obrazek
+górnego klawisza ma 96 × 112, a dolnego 96 × 240 pikseli, więc panel dosuwa je do krawędzi ekranu i w okienku nie ma łączenia.
 Panel przyjmuje najwyżej 8192 bajty na obrazek, a resztę gubi, dlatego jakość JPEG dobiera się do tego limitu. Miejsce liczy całymi
-blokami po 16 pikseli, więc obrazek 88 × 80 przy prawym brzegu przesuwa o 4 piksele. `Origins` uwzględnia to przesunięcie.
+blokami po 16 pikseli, więc w prawej kolumnie zaczyna obrazek 4 piksele bliżej lewej strony. `Origins` uwzględnia to przesunięcie.
 
 Ekran leży głębiej niż szybki klawiszy, więc położenie okienek zależy od tego, skąd się patrzy, a zdjęcie z bliska pokazuje
 skrajne kolumny o około 3 piksele dalej od środka. *System → Panel → Kalibruj klawisze* pokazuje na panelu ramki
