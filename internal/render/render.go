@@ -180,8 +180,12 @@ func Key(l Look, n int) *image.RGBA {
 		}
 	}
 	icon := l.Icon != "" && l.Big == ""
+	var tint *color.RGBA
+	if own && pic.mono {
+		tint = &fg
+	}
 	if own && icon && l.Full {
-		pic.draw(im, im.Bounds(), nil)
+		pic.draw(im, im.Bounds(), tint)
 		if l.Label != "" { // napis na półprzezroczystym pasku
 			draw.Draw(im, image.Rect(0, n-n*30/100, n, n), image.NewUniform(color.NRGBA{0, 0, 0, 165}), image.Point{}, draw.Over)
 			text(im, l.Label, false, s*0.235, s*0.19, s/2, s*0.925, s*0.94, color.White)
@@ -192,10 +196,6 @@ func Key(l Look, n int) *image.RGBA {
 		if !own {
 			t.icon(im, iconPath(l.Icon), x, y, size/24, width, fg)
 			return
-		}
-		var tint *color.RGBA
-		if pic.mono {
-			tint = &fg
 		}
 		pic.draw(im, image.Rect(int(x+0.5), int(y+0.5), int(x+size+0.5), int(y+size+0.5)), tint)
 	}

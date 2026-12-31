@@ -128,6 +128,7 @@ async function loadDevices() {
   }
   devices = out.filter(d => d.map && Object.keys(d.map.prop).length);
   store.set('devices', devices);
+  listen();
 }
 
 // ---- miIO w sieci domowej ----
@@ -253,6 +254,10 @@ function onBeacon(mac, b, rssi) {
   publish();
 }
 
+// Bluetooth włącza się dopiero, gdy na koncie jest czujnik.
+let ears = null;
+function listen() { if (!ears && settings.ble !== false && devices.some(d => d.key)) ears = ble.listen(0xFE95, onBeacon); }
+
 // ---- co widać na panelu ----
 const FAULTS = { 501: 'zablokowane koła', 502: 'słaba bateria', 503: 'brak pojemnika na kurz', 508: 'nierówna podłoga', 509: 'czujnik krawędzi', 510: 'czujnik zderzenia', 511: 'nie wrócił do stacji', 512: 'nie wrócił do stacji', 513: 'nie może przejechać', 514: 'utknął', 515: 'błąd ładowania', 521: 'brak zbiornika wody', 522: 'brak mopa', 525: 'mało wody', 528: 'brak pojemnika na kurz' };
 const VACUUM = [[/sweep.*mop/i, 'Sprząta i mopuje', 'on'], [/pause/i, 'Pauza', 'info'], [/go ?charging|back|return/i, 'Wraca do stacji', 'info'], [/charg/i, 'Ładuje się', 'off'], [/mopping/i, 'Mopuje', 'on'], [/sweep|clean/i, 'Sprząta', 'on'], [/error|fault/i, 'Błąd', 'info']];
@@ -313,8 +318,7 @@ async function awaitLogin(j, mine) {
 module.exports = {
   start() {
     sock = net.udp(0, onUDP);
-    if (settings.ble !== false) ble.listen(0xFE95, onBeacon);
-    publish(); refresh();
+    listen(); publish(); refresh();
     let n = 0;
     setInterval(() => { n++; poll(d => isVac(d) && vacState(d)[2] === 'on' || n % 3 === 0 && (!d.map.prop.temperature || isVac(d)) || n % 12 === 0); }, 10000);
     setInterval(refresh, 6 * 3600000);

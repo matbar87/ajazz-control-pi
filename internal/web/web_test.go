@@ -11,13 +11,18 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/matbar87/ajazz-control-pi/internal/render"
+	"image"
+	"image/png"
 	"io"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -69,6 +74,7 @@ func newRig(t *testing.T, addr string) *rig {
 	if err != nil {
 		t.Fatal(err)
 	}
+	render.Custom.Load(filepath.Join(r.dir, "ikony"))
 	pub, priv, _ := ed25519.GenerateKey(nil)
 	r.key = priv
 	bootDir := filepath.Join(r.dir, "boot")
@@ -267,6 +273,70 @@ func TestLayoutAndBackup(t *testing.T) {
 }
 
 const storePath = "/" + update.Repo + "/releases/download/sklep/"
+
+func TestIconsNamesThemes(t *testing.T) {
+	r := newRig(t, "127.0.0.1:0")
+	c := r.enter()
+	im := image.NewNRGBA(image.Rect(0, 0, 40, 20))
+	for i := range im.Pix {
+		im.Pix[i] = byte(i * 7)
+	}
+	var b bytes.Buffer
+	_ = png.Encode(&b, im)
+	post := func(body []byte, want int) map[string]any {
+		t.Helper()
+		q, _ := http.NewRequest("POST", r.url+"/api/icons", bytes.NewReader(body))
+		q.Header.Set("X-Ajazz", "1")
+		resp, err := c.Do(q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var j map[string]any
+		_ = json.NewDecoder(resp.Body).Decode(&j)
+		if resp.StatusCode != want {
+			t.Fatalf("ikona: %d %v", resp.StatusCode, j)
+		}
+		return j
+	}
+	name := post(b.Bytes(), 200)["name"].(string)
+	if post(b.Bytes(), 200)["name"] != name { // ta sama ikona nie powiela się
+		t.Error("ta sama ikona dostała inną nazwę")
+	}
+	post([]byte("nie obraz"), 400)
+	post(b.Bytes()[:60], 400)
+	r.call(c, "PUT", "/api/panel", map[string]any{"brightness": 50, "theme": "neon"}, 200)
+	r.call(c, "PUT", "/api/panel", map[string]any{"brightness": 50, "theme": "nieznany"}, 400)
+	r.call(c, "PUT", "/api/name", map[string]any{"entity": "core:clock", "name": " Która godzina "}, 200)
+	r.call(c, "PUT", "/api/name", map[string]any{"entity": "core:clock", "name": strings.Repeat("ż", 61)}, 400)
+	named := func() string {
+		for _, e := range r.call(c, "GET", "/api/state", nil, 200)["entities"].([]any) {
+			if x := e.(map[string]any); x["id"] == "core:clock" {
+				return x["name"].(string)
+			}
+		}
+		return ""
+	}
+	if n := named(); n != "Która godzina" {
+		t.Errorf("nazwa: %q", n)
+	}
+	bk := Backup{Cfg: r.s.Cfg, Modules: r.s.Modules}
+	raw, err := bk.Export()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.call(c, "DELETE", "/api/icons/"+url.PathEscape(name), nil, 200)
+	if err := bk.Import(raw); err != nil {
+		t.Fatal(err)
+	}
+	if l := render.Custom.List(); !slices.Contains(l, name) || r.s.Cfg.Get().Names["core:clock"] != "Która godzina" {
+		t.Errorf("kopia nie przywróciła ikony %q lub nazwy: %v %v", name, l, r.s.Cfg.Get().Names)
+	}
+	r.call(c, "PUT", "/api/name", map[string]any{"entity": "core:clock", "name": ""}, 200)
+	if n := named(); n == "Która godzina" || n == "" {
+		t.Errorf("nazwa nie wróciła: %q", n)
+	}
+}
 
 func (r *rig) publish(version string) update.Item {
 	p := modules.Package{Manifest: modules.Manifest{ID: "minutnik", Name: "Minutnik", Version: version, API: modules.APIVersion, Icon: "clock", Description: "Odlicza czas"}, Code: "module.exports = { start() {} }"}

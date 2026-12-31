@@ -18,7 +18,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 .btn:hover{background:#0000000d}.btn:disabled{opacity:.5;cursor:default}
 .btn.main{background:var(--blue);border-color:var(--blue);color:#fff}.btn.main:hover{background:#184ca8}
 .btn.amber{background:var(--amber);border-color:var(--amber);color:#1A1300}
-.btn.small{min-height:38px;padding:0 12px;font-size:15px}
+.btn.small{white-space:nowrap;min-height:38px;padding:0 12px;font-size:15px}
 .btn.danger{color:#A3211B;border-color:#A3211B}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.col{display:flex;flex-direction:column;gap:16px}
 .between{justify-content:space-between}.dim{color:var(--dim)}.grow{flex:1 1 0;min-width:0}

@@ -287,6 +287,7 @@ function keyForm() {
   k.looks = k.looks || {};
   const o = k.looks[look] || {};
   const setLook = v => change(() => { const n = { ...o, ...v }; for (const x in n) if (n[x] === undefined || x !== 'label' && n[x] === '') delete n[x]; if (Object.keys(n).length) k.looks[look] = n; else delete k.looks[look]; });
+  const setIcon = v => sameIcon ? change(() => { for (const s of states) k.looks[s] = clean({ ...k.looks[s], ...v }); }) : setLook(v);
   const img = h('img', { alt: 'Podgląd klawisza', width: 92, height: 92, style: 'border-radius:9px' });
   live.push(() => { img.src = keyURL(k, look); });
   const name = h('input', { value: k.label ?? '', placeholder: e.label || e.name || '', maxlength: 24, onchange: x => change(() => { k.label = x.target.value.trim() || undefined; }) });
@@ -299,10 +300,11 @@ function keyForm() {
     h('div.f', { role: 'group', 'aria-label': 'Tło klawisza' }, h('span', null, 'Tło'), h('div.sw', null, SW.map(c => h('button', { type: 'button', style: 'background:' + c[0], title: c[2], 'aria-label': c[2], 'aria-pressed': String(o.bg === c[0]), onclick: () => setLook(o.bg === c[0] ? { bg: undefined, fg: undefined } : { bg: c[0], fg: c[1] }) })))),
     field(states.length > 2 ? `Inny napis w stanie „${(STATES[look] || '').toLowerCase()}”` : 'Inny napis w tym stanie', label),
     h('details', { open: iconsOpen, ontoggle: x => { iconsOpen = x.target.open; } }, h('summary', null, 'Ikona lub własny tekst'), h('div.col', null,
-      h('div.sw', null, cfg.icons.slice().sort().map(n => iconButton(n, o, setLook))),
-      h('div.f', null, h('span', null, 'Własne ikony'), h('div.sw', null, cfg.custom.map((n, i) => iconButton(n, o, setLook, `Własna ikona ${i + 1}`))),
-        h('small', null, 'PNG, JPG, SVG lub WebP. Najlepiej kwadrat. Jednokolorowe ikony na przezroczystym tle przyjmą kolor motywu.'), uploadButton(n => setLook({ icon: n, big: undefined }))),
-      (o.icon || '').startsWith('u:') && [h('label.check', null, h('input', { type: 'checkbox', checked: !!o.full, onchange: x => setLook({ full: x.target.checked || undefined }) }), 'Na cały klawisz'),
+      h('label.check', null, h('input', { type: 'checkbox', checked: sameIcon, onchange: x => { sameIcon = x.target.checked; } }), 'Ta sama ikona w każdym stanie'),
+      h('div.sw', null, cfg.icons.slice().sort().map(n => iconButton(n, o, setIcon))),
+      h('div.f', null, h('span', null, 'Własne ikony'), h('div.sw', null, cfg.custom.map((n, i) => iconButton(n, o, setIcon, `Własna ikona ${i + 1}`))),
+        h('small', null, 'PNG, JPG, SVG lub WebP. Najlepiej kwadrat. Jednokolorowe ikony na przezroczystym tle przyjmą kolor motywu.'), uploadButton(n => setIcon({ icon: n, big: undefined }))),
+      (o.icon || '').startsWith('u:') && [h('label.check', null, h('input', { type: 'checkbox', checked: !!o.full, onchange: x => setIcon({ full: x.target.checked || undefined }) }), 'Na cały klawisz'),
         h('button.btn.small.danger', { type: 'button', onclick: () => removeIcon(o.icon).catch(x => toast(x.message, true)) }, 'Usuń tę ikonę z panelu')],
       field('Tekst zamiast ikony', big))),
     h('hr'),
@@ -311,7 +313,8 @@ function keyForm() {
     h('div.row', null, k.press && act('Wypróbuj', 'small', () => api('POST', 'do', k.press)), h('button.btn.small.danger', { type: 'button', onclick: () => choose('') }, 'Usuń z klawisza'))
   ];
 }
-let iconsOpen = false;
+let iconsOpen = false, sameIcon = true;
+const clean = l => Object.fromEntries(Object.entries(l).filter(([, v]) => v !== undefined));
 const iconButton = (n, o, setLook, name) => h('button', { type: 'button', title: name || n, 'aria-label': name || 'Ikona ' + n, 'aria-pressed': String(o.icon === n), onclick: () => setLook({ icon: o.icon === n ? undefined : n, big: undefined, full: undefined }) },
   h('img', { alt: '', loading: 'lazy', src: lookURL({ icon: n, state: 'off', theme: cfg.panel.theme }) }));
 const lookURL = (l, size) => '/api/key.png?' + new URLSearchParams({ look: JSON.stringify(l), size: size || 64 });
@@ -473,7 +476,7 @@ function drawShop() {
     const status = () => { const x = mods.find(y => y.id === m.id); state.textContent = x && x.enabled ? x.status : ''; state.className = x && x.enabled && !x.ok ? 'err' : 'dim'; };
     status();
     put(aside, h('div', null, h('h2', null, m.name), h('span.dim', null, 'Wersja ' + m.version)), state, h('p', null, m.about || m.description),
-      h('div', null, h('h3', null, 'Ten moduł może'), h('ul', { style: 'margin:6px 0 0;padding-left:20px' }, m.permissions.lan && h('li', null, 'łączyć się z urządzeniami w sieci domowej'), m.permissions.ble && h('li', null, 'odbierać dane czujników Bluetooth'), HTTP(m.permissions).map(x => h('li', null, 'łączyć się z ' + x)), !m.permissions.lan && !HTTP(m.permissions).length && h('li', null, 'działać bez dostępu do sieci'))),
+      h('div', null, h('h3', null, 'Ten moduł może'), h('ul', { style: 'margin:6px 0 0;padding-left:20px' }, m.permissions.lan && h('li', null, 'łączyć się z urządzeniami w sieci domowej'), m.permissions.ble && h('li', null, 'odbierać dane czujników Bluetooth'), HTTP(m.permissions).map(x => h('li', null, x.startsWith('*.') ? 'łączyć się z serwerami ' + x.slice(2) : 'łączyć się z ' + x)), !m.permissions.lan && !HTTP(m.permissions).length && h('li', null, 'działać bez dostępu do sieci'))),
       m.needs && h('div', null, h('h3', null, 'Czego potrzebuje'), h('p', null, m.needs)),
       m.away ? act('Zainstaluj', 'main', async () => { await api('POST', 'store/' + m.id, {}); await refresh(); detail(); toast('Zainstalowano ' + m.name); })
         : m.enabled ? [

@@ -11,6 +11,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -135,8 +136,22 @@ func mono(im *image.RGBA) bool {
 	return seen && clear > customSize*customSize/20
 }
 
+var iconID = regexp.MustCompile(`^[0-9a-f]{12}$`)
+
 // Add zapisuje ikonę i zwraca jej nazwę.
-func (p *pictures) Add(b []byte) (string, error) {
+func (p *pictures) Add(b []byte) (string, error) { return p.save("", b) }
+
+// Restore zapisuje ikonę z kopii pod jej dawną nazwą, bo używają jej klawisze.
+func (p *pictures) Restore(name string, b []byte) error {
+	id := strings.TrimPrefix(name, "u:")
+	if !iconID.MatchString(id) {
+		return errors.New("kopia zawiera niedozwoloną nazwę ikony")
+	}
+	_, err := p.save(id, b)
+	return err
+}
+
+func (p *pictures) save(id string, b []byte) (string, error) {
 	x, err := decode(b)
 	if err != nil {
 		return "", err
@@ -145,8 +160,10 @@ func (p *pictures) Add(b []byte) (string, error) {
 	if err := png.Encode(&out, x.im); err != nil {
 		return "", err
 	}
-	h := sha256.Sum256(out.Bytes())
-	id := hex.EncodeToString(h[:6])
+	if id == "" {
+		h := sha256.Sum256(out.Bytes())
+		id = hex.EncodeToString(h[:6])
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if _, ok := p.m[id]; ok {

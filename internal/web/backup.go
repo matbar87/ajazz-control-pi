@@ -63,8 +63,8 @@ func (b *Backup) Import(raw []byte) error {
 			return errors.New("kopia zawiera niedozwoloną nazwę modułu")
 		}
 	}
-	for _, x := range f.Icons { // nazwa wynika z treści, więc przypisania klawiszy się zgodzą
-		if _, err := render.Custom.Add(x); err != nil {
+	for n, x := range f.Icons {
+		if err := render.Custom.Restore(n, x); err != nil {
 			return err
 		}
 	}
