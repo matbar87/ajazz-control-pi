@@ -99,7 +99,7 @@ type Panel struct {
 	IconSize   int       `json:"iconSize,omitempty"` // bok rysunku w pikselach; 0 = na cały klawisz
 	ShiftX     int       `json:"shiftX,omitempty"`   // przesunięcie wszystkich rysunków w prawo i w dół
 	ShiftY     int       `json:"shiftY,omitempty"`
-	KeyFit     [Keys]Fit `json:"fit,omitzero"`        // z kalibracji, dla każdego klawisza osobno; keyFit z 1.4.3 pasował do innego rysowania
+	KeyFit     [Keys]Fit `json:"window,omitzero"`     // z kalibracji, dla każdego klawisza osobno; keyFit i fit z 1.4.3 i 1.4.4 liczyły się od innych okienek
 	ImageSize  int       `json:"imageSize,omitempty"` // wielkość obrazka przy FillOld i na innych rewizjach; 0 = dobierz
 	Rotate     *int      `json:"rotate,omitempty"`
 	Theme      string    `json:"theme,omitempty"` // motyw ikon

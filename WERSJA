@@ -1,5 +1,5 @@
-1.4.4
-- Klawisze są równo na każdej stronie: panel rysował część z nich o 3–4 piksele za daleko od środka. Kalibracja zaczyna się od nowa, bo stare wartości wyrównywały ten błąd.
+1.4.5
+- Klawisze są od razu równo, bez kalibracji: domyślne położenie i wielkość pochodzą z ustawień dopasowanych na prawdziwym panelu. Kalibracja zaczyna się od zera.
 - Kalibracja klawiszy: każdy przesuniesz i powiększysz osobno, z telefonu albo pokrętłami na panelu. System, Panel, Kalibruj klawisze.
 - Koniec z kolorowymi pasami po prawej stronie: obraz mieści się teraz w pamięci panelu.
 - Ikony i napisy są równo na środku klawiszy, a podpisy nie dochodzą do krawędzi.

@@ -24,15 +24,16 @@ type Screen struct {
 
 var screen2 = &Screen{
 	Size: image.Pt(320, 240),
-	// Zmierzone na zdjęciach i podczas kalibracji; zależnie od kąta patrzenia krawędzie przesuwają się o 1–2 piksele.
-	Windows: []image.Rectangle{image.Rect(13, 21, 89, 97), image.Rect(120, 21, 196, 97), image.Rect(229, 21, 305, 97),
-		image.Rect(13, 127, 89, 203), image.Rect(120, 127, 196, 203), image.Rect(229, 127, 305, 203)},
+	// Z kalibracji na prawdziwym panelu, oglądanym ze zwykłej odległości. Ekran leży głębiej niż szybki klawiszy, więc na
+	// zdjęciach z bliska skrajne kolumny wydają się o około 3 piksele dalej od środka.
+	Windows: []image.Rectangle{image.Rect(16, 21, 92, 97), image.Rect(120, 21, 196, 97), image.Rect(226, 21, 302, 97),
+		image.Rect(16, 127, 92, 203), image.Rect(120, 127, 196, 203), image.Rect(226, 127, 302, 203)},
 	Origins: []image.Point{{20, 92}, {124, 92}, {224, 92}, {20, 195}, {124, 195}, {224, 195}},
 }
 
 // Tile to część ekranu, którą można zmienić samym obrazkiem klawisza, bez rysowania całego ekranu. Wielkość jest
 // stała, bo dla niej zmierzono Origins: panel liczy miejsce całymi blokami JPEG po 16 pikseli i przy prawym brzegu ekranu
-// przesuwa obrazek w lewo, a przy 80 × 80 pikseli klawisze skrajnych kolumn trafiały o 3–4 piksele za daleko od środka.
+// przesuwa obrazek w lewo.
 func (s *Screen) Tile(key int) image.Rectangle {
 	o := s.Origins[key]
 	return image.Rect(o.X, o.Y-80, o.X+88, o.Y)

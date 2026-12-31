@@ -1123,7 +1123,7 @@ func TestScreen(t *testing.T) {
 	}
 	full, tile := image.Pt(320, 240), image.Pt(88, 80)
 	o := view(map[image.Point]int{full: 1})
-	for _, p := range []image.Point{{14, 131}, {87, 131}, {14, 205}, {87, 205}} {
+	for _, p := range []image.Point{{16, 131}, {91, 131}, {16, 202}, {91, 202}} {
 		if !amber(o, p.X, p.Y) {
 			t.Errorf("tło nie sięga rogu klawisza %v", p)
 		}
@@ -1142,7 +1142,7 @@ func TestScreen(t *testing.T) {
 	e.SetEntities("m", []Entity{{ID: "lampa", Name: "Lampa", State: "on", Icon: "plug"}, {ID: "nic", Name: "Czwartek", State: "off", Big: "31.12"}})
 	view(map[image.Point]int{full: 1, tile: 1})
 	e.SetEntities("m", []Entity{{ID: "lampa", Name: "Lampa", State: "off", Icon: "plug"}, {ID: "nic", Name: "Czwartek", State: "off", Big: "31.12"}})
-	if o := view(map[image.Point]int{full: 2, tile: 1}); amber(o, 14, 205) {
+	if o := view(map[image.Point]int{full: 2, tile: 1}); amber(o, 16, 202) {
 		t.Error("po zgaszeniu został brzeg")
 	}
 	set(func(c *config.Config) { c.Panel.Fill = config.FillTiles })
@@ -1295,7 +1295,7 @@ func TestCalib(t *testing.T) {
 	for _, c := range []struct {
 		x    int
 		edge bool
-	}{{w.Min.X - 4, true}, {w.Min.X, true}, {w.Min.X + 4, false}, {w.Max.X - 12, false}, {w.Max.X - 8, true}, {w.Max.X - 1, true}} {
+	}{{w.Min.X - 4, true}, {w.Min.X - 1, true}, {w.Min.X + 4, false}, {w.Max.X - 12, false}, {w.Max.X - 8, true}, {w.Max.X - 1, true}} {
 		if p := o.RGBAAt(c.x, w.Min.Y+20); (p.R > 200 && p.B < 110) != c.edge {
 			t.Errorf("x=%d: %v", c.x, p)
 		}

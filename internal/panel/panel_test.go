@@ -221,3 +221,13 @@ func TestScreenSize(t *testing.T) {
 		}
 	}
 }
+
+// Okienka dopasowane przez użytkownika na prawdziwym panelu: równe, w równych odstępach.
+func TestWindows(t *testing.T) {
+	for i, w := range screen2.Windows {
+		want := image.Rect(0, 0, 76, 76).Add(image.Pt([]int{16, 120, 226}[i%3], []int{21, 127}[i/3]))
+		if w != want {
+			t.Errorf("klawisz %d: %v, z kalibracji wyszło %v", i+1, w, want)
+		}
+	}
+}
