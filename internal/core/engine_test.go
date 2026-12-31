@@ -449,9 +449,21 @@ func TestKnobTimer(t *testing.T) {
 	e.press(panel.Knob, 2, 0)
 	until(t, "naciśnięcie", func() bool { s.mu.Lock(); defer s.mu.Unlock(); return slices.Contains(s.log, "own step") })
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if n := len(s.log); s.log[n-1] != "own step" || s.log[n-2] != "own set=8" {
 		t.Errorf("kolejność: %q", s.log)
 	}
+	s.mu.Unlock()
 	until(t, "minutnik na klawiszach", func() bool { l := e.View().Looks; return l[0].Label == "Minutnik" && l[1].Label == "Sekundy" })
+	// Naciśnięcie zmienia znaczenie poziomu, więc następny obrót liczy od wartości z modułu, a nie od poprzedniego celu.
+	e.Input(panel.Event{Kind: panel.Turn, Index: 2, Delta: 1})
+	if l := e.View().Looks[1]; l.Big != "6 min" {
+		t.Errorf("obrót po naciśnięciu: %+v", l)
+	}
+	// Własna nazwa nie ukrywa tego, co się teraz ustawia.
+	if err := e.Cfg.Update(func(c *config.Config) error { c.Names = map[string]string{"t:own": "Kuchnia"}; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	e.Reload()
+	e.press(panel.Knob, 2, 0)
+	until(t, "nazwa i pole", func() bool { l := e.View().Looks; return l[0].Label == "Kuchnia" && l[1].Label == "Sekundy" })
 }

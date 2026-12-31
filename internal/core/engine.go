@@ -695,14 +695,15 @@ func pick(page, global *config.Control) *config.Control {
 
 // runFor wykonuje polecenie z panelu i pokazuje, że się nie udało: na naciśniętym klawiszu,
 // jeśli nadal go widać, a po użyciu przycisku lub pokrętła (key < 0) na górnych klawiszach.
+// key -2 to obrót, przy którym klawisze mają zostać bez zmian.
 func (e *Engine) runFor(a config.Action, page string, key int) {
 	err := e.Do(a)
 	if err == nil {
-		if key < 0 { // przycisk i pokrętło nie mają ekranu, a po minutniku trzeba widzieć, co się teraz ustawia
+		if key == -1 { // przycisk i pokrętło nie mają ekranu, a po minutniku trzeba widzieć, co się teraz ustawia
 			e.mu.Lock()
 			defer e.mu.Unlock()
 			if x, ok := e.entity(a.Entity); ok && x.Kind == "timer" {
-				e.show(Looks{{State: "info", Icon: x.Icon, Label: x.Name}, {State: cmp.Or(x.State, "info"), Big: cmp.Or(x.Big, "0:00"), Label: x.Label}})
+				e.show(Looks{{State: "info", Icon: x.Icon, Label: x.Name}, {State: cmp.Or(x.State, "info"), Big: cmp.Or(x.Big, "0:00"), Label: e.entities[a.Entity].Label}})
 				e.touch()
 			}
 		}
@@ -781,7 +782,17 @@ func (e *Engine) do(a config.Action, depth int) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), callTimeout)
 	defer cancel()
-	return p.Action(ctx, id, a.Do, a.Value)
+	err := p.Action(ctx, id, a.Do, a.Value)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.entities[a.Entity].Kind == "timer" { // ten sam poziom znaczy teraz co innego, np. sekundy zamiast minut
+		for key, j := range e.jobs {
+			if strings.HasPrefix(key, a.Entity+"/") {
+				j.expires = time.Time{}
+			}
+		}
+	}
+	return err
 }
 
 func (e *Engine) doCore(id string, a config.Action, depth int) error {
@@ -888,7 +899,11 @@ func (e *Engine) step(knob int, t config.Turn, delta int) {
 		e.show(Looks{{State: "info", Icon: x.Icon, Label: x.Name}, {State: "info", Icon: icon, Label: label}})
 		e.touch()
 	}
-	go e.runFor(*a, "", -1)
+	from := -1
+	if t.Quiet {
+		from = -2
+	}
+	go e.runFor(*a, "", from)
 }
 
 func clock(v float64) string { return fmt.Sprintf("%d:%02d", int(v)/60, int(v)%60) }

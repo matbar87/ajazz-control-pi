@@ -52,7 +52,7 @@ module.exports = {
     if (id === own.id) {
       if (own.end || what === 'reset') { own.end = 0; own.part = ''; }
       else if (what === 'step' && own.part !== 'sec') { own.part = 'sec'; own.touched = now; }
-      else if (own.min || own.sec) { own.end = now + (own.min * 60 + own.sec) * 1000; own.part = ''; store.set('own', { min: own.min, sec: own.sec }); }
+      else if (own.min || own.sec) { own.end = now + (own.min * 60 + own.sec) * 1000; own.part = ''; try { store.set('own', { min: own.min, sec: own.sec }); } catch (e) { /* odliczanie działa także bez zapisu */ } }
       else own.part = ''; // zero minut i zero sekund: wróć do minut
       return tick();
     }

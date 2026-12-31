@@ -49,6 +49,7 @@ function act(label, cls, fn, props) {
 }
 const field = (label, input, help) => h('label.f', null, h('span', null, label), input, help && h('small', null, help));
 const options = (list, value) => list.map(o => h('option', { value: o[0], selected: String(o[0]) === String(value) }, o[1]));
+const reveal = (...inputs) => h('label.check', null, h('input', { type: 'checkbox', onchange: e => inputs.forEach(i => { i.type = e.target.checked ? 'text' : 'password'; }) }), 'Pokaż hasło');
 const select = (list, value, onchange) => h('select', { onchange: e => onchange && onchange(e.target.value) }, options(list, value));
 
 // ---- stan ----
@@ -100,7 +101,7 @@ function wifiGate(s) {
     h('p.dim', null, 'Telefon jest teraz połączony z siecią panelu. Wybierz swoją sieć domową w paśmie 2,4 GHz.'),
     nets.length ? field('Sieć', select(nets.map(n => [n.ssid, n.ssid]).concat([['', 'Inna sieć…']]), nets[0].ssid, v => { ssid.value = v; ssid.parentNode.hidden = !!v; })) : null,
     (() => { const f = field('Nazwa sieci', ssid); f.hidden = nets.length > 0; return f; })(),
-    field('Hasło do Wi‑Fi', pass),
+    field('Hasło do Wi‑Fi', pass), reveal(pass),
     act('Połącz', 'main', async () => {
       await api('POST', 'wifi', { ssid: ssid.value, password: pass.value });
       gate('Panel łączy się z siecią', h('p', null, `Połącz telefon z siecią ${ssid.value} i otwórz `, h('a', { href: 'http://ajazz.local' }, 'http://ajazz.local'), '.'),
@@ -125,7 +126,7 @@ function codeGate(s) {
     h('p.dim', null, panel ? 'Kod świeci na sześciu klawiszach. Jeśli go nie widzisz, wpisz hasło z pliku HASLO.txt na karcie.'
       : first ? 'Kodu nie ma gdzie pokazać, więc wpisz 12345678 i ustaw własne hasło.' : 'Wpisz osiem cyfr z pliku HASLO.txt na karcie.'),
     trouble(s),
-    field('Kod', code), field('Nowe hasło do konfiguratora', pass, 'Co najmniej 8 znaków.'),
+    field('Kod', code), field('Nowe hasło do konfiguratora', pass, 'Co najmniej 8 znaków.'), reveal(pass),
     act('Dalej', 'main', async () => {
       await api('POST', 'password', { code: code.value.trim(), password: pass.value, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
       location.hash = first ? '#sklep' : '#uklad'; boot();
@@ -143,12 +144,29 @@ function loginGate() {
 
 // ---- rama ----
 const TABS = [['uklad', 'Układ'], ['urzadzenia', 'Urządzenia'], ['sklep', 'Sklep'], ['system', 'System']];
+// Na telefonie i tablecie ustawienia otwierają się jako arkusz nad stroną; przycisk Wstecz go zamyka.
+const small = matchMedia('(max-width:1180px)'), touchy = matchMedia('(pointer:coarse)');
+let sheet = false, wantSheet = false;
+function setSheet(on) { sheet = on; document.body.classList.toggle('sheet', on); }
+function openSheet(root) {
+  if (!small.matches) return;
+  if (!sheet) { setSheet(true); history.pushState({ sheet: 1 }, ''); }
+  const el = (root || document).querySelector('.pane'); if (el) el.scrollTop = 0;
+}
+const sheetBar = text => h('div.bar', null, h('button.btn.small', { type: 'button', onclick: () => sheet && history.back() }, text));
+window.addEventListener('popstate', () => { if (sheet) { setSheet(false); if (tab === 'uklad') soft(); } });
+
 function route() {
   tab = TABS.some(t => t[0] === location.hash.slice(1)) ? location.hash.slice(1) : 'uklad';
+  setSheet(false);
   draw();
+  scrollTo(0, 0);
+  if (wantSheet) openSheet();
+  wantSheet = false;
 }
 function draw() {
   live = [];
+  const old = document.querySelector('.pane'), top = old ? old.scrollTop : 0;
   const dot = h('span.dot', { 'aria-hidden': 'true' }), st = h('span');
   live.push(() => { dot.className = 'dot' + (view.panel ? ' on' : ''); st.textContent = view.panel ? 'Panel podłączony' : 'Panel odłączony'; });
   const main = { uklad: drawLayout, urzadzenia: drawDevices, sklep: drawShop, system: drawSystem }[tab]();
@@ -156,12 +174,29 @@ function draw() {
     h('nav', { 'aria-label': 'Główna' }, TABS.map(t => h('a', { href: '#' + t[0], 'aria-current': t[0] === tab ? 'page' : undefined }, t[1]))),
     h('span.st', null, dot, st)), main);
   for (const f of live) f();
+  const pane = document.querySelector('.pane'); if (pane) pane.scrollTop = top;
 }
 window.addEventListener('hashchange', () => cfg && route());
 window.addEventListener('beforeunload', e => { if (dirty) e.preventDefault(); });
 
 // ---- układ ----
 const change = f => { f(); dirty = true; draw(); };
+// Zmiana tekstu nie przebudowuje formularza, bo dotknięcie kolejnego pola lub przycisku trafiłoby w próżnię.
+const typed = f => { f(); dirty = true; soft(); };
+let pressed = false, later = false;
+window.addEventListener('mousedown', () => { pressed = true; }, true);
+window.addEventListener('mouseup', () => setTimeout(() => { pressed = false; if (later) soft(); }, 50), true);
+// Odświeża strony i podgląd panelu, a formularz zostawia.
+function soft() {
+  later = pressed;
+  const main = $('main.edit');
+  if (!main) return;
+  if (!pressed) {
+    live = live.filter(f => !f.stage);
+    main.querySelector('.side').replaceWith(drawSide()); main.querySelector('.stage').replaceWith(drawStage());
+  }
+  for (const f of live) f();
+}
 const DEVICE = ['on', 'off', 'offline'], STATES = { on: 'Włączone', off: 'Wyłączone', offline: 'Brak sieci' };
 const ROUNDS = ['Lewy przycisk', 'Środkowy przycisk', 'Prawy przycisk'], KNOBS = ['Lewe pokrętło', 'Duże pokrętło', 'Prawe pokrętło'];
 
@@ -192,25 +227,103 @@ function knobName(c) {
   return actionName(c.press) || 'Wolne';
 }
 
+// Miejsce klawisza to para [strona, numer]. Kopia zastępuje to, co było w nowym miejscu, a przeniesienie zamienia klawisze.
+function moveKey([fp, fi], [tp, ti], copy) {
+  const from = layout.pages[fp], to = layout.pages[tp];
+  if (!from || !to || !from.keys[fi] || fp === tp && fi === ti) return;
+  change(() => {
+    if (copy) to.keys[ti] = clone(from.keys[fi]);
+    else [from.keys[fi], to.keys[ti]] = [to.keys[ti], from.keys[fi]];
+    page = tp; sel = { t: 'k', i: ti }; look = null;
+  });
+}
+// Przeciąganie myszą albo palcem po przytrzymaniu. Wbudowane w przeglądarkę nie działa na telefonach.
+let drag = null;
+const dragKey = i => ({
+  onpointerdown: e => { if (!e.button && !drag) startDrag(e, [page, i]); },
+  oncontextmenu: e => { if (touchy.matches || drag) e.preventDefault(); },
+  ontouchmove: e => { if (drag && drag.on && e.cancelable) e.preventDefault(); } // inaczej strona przewijałaby się pod palcem
+});
+function startDrag(e, from) {
+  const d = drag = { from, on: false, x: e.clientX, y: e.clientY }, touch = e.pointerType !== 'mouse', x0 = d.x, y0 = d.y, src = keyURL(layout.pages[from[0]].keys[from[1]]);
+  let ghost, over = null, turn, raf;
+  const hold = touch && setTimeout(() => begin(), 350);
+  const begin = () => {
+    d.on = true;
+    if (navigator.vibrate) navigator.vibrate(15);
+    ghost = h('img.ghost', { alt: '', src }); document.body.append(ghost); document.body.classList.add('dragging');
+    const edge = () => { if (d.y < 70) scrollBy(0, -7); else if (d.y > innerHeight - 70) scrollBy(0, 7); aim(); raf = requestAnimationFrame(edge); };
+    edge();
+  };
+  const aim = () => {
+    ghost.style.transform = `translate(${d.x - 46}px,${d.y - (touch ? 80 : 46)}px)`;
+    const hit = document.elementFromPoint(d.x, d.y), at = hit && hit.closest('[data-drop]');
+    if (at === over) return;
+    clearTimeout(turn);
+    if (over) over.classList.remove('over');
+    if (over = at) {
+      at.classList.add('over');
+      const p = +at.dataset.drop.slice(1); // zatrzymanie nad nazwą strony otwiera ją
+      if (at.dataset.drop[0] === 'p' && p !== page) turn = setTimeout(() => { page = p; look = null; sel = { t: 'k', i: 0 }; draw(); }, 600);
+    }
+  };
+  const move = ev => {
+    if (ev.pointerId !== e.pointerId) return;
+    d.x = ev.clientX; d.y = ev.clientY;
+    if (d.on) return;
+    if (Math.hypot(d.x - x0, d.y - y0) > 8) { if (touch) stop(); else begin(); }
+  };
+  const up = ev => {
+    if (ev.pointerId !== e.pointerId) return;
+    const to = d.on && over && over.dataset.drop, copy = ev.ctrlKey || ev.altKey;
+    if (d.on) { // to było przeciągnięcie, a nie kliknięcie
+      const eat = c => { c.stopPropagation(); c.preventDefault(); };
+      window.addEventListener('click', eat, true); setTimeout(() => window.removeEventListener('click', eat, true), 80);
+    }
+    stop();
+    if (!to) return;
+    const n = +to.slice(1);
+    if (to[0] === 'k') return moveKey(from, [page, n], copy);
+    if (n === from[0]) return;
+    const free = layout.pages[n].keys.findIndex(k => !k);
+    if (free < 0) toast(`Na stronie ${layout.pages[n].name} nie ma wolnego klawisza`, true); else moveKey(from, [n, free], copy);
+  };
+  const cancel = ev => { if (ev.pointerId === e.pointerId) stop(); }, esc = ev => { if (ev.key === 'Escape') stop(); };
+  const on = [['pointermove', move], ['pointerup', up], ['pointercancel', cancel], ['keydown', esc]];
+  const stop = () => {
+    clearTimeout(hold); clearTimeout(turn); cancelAnimationFrame(raf);
+    for (const [n, f] of on) window.removeEventListener(n, f);
+    if (ghost) ghost.remove();
+    if (over) over.classList.remove('over');
+    document.body.classList.remove('dragging'); drag = null;
+  };
+  for (const [n, f] of on) window.addEventListener(n, f);
+}
+const keyName = k => k.label || (byId[k.entity] || k).name || 'bez nazwy';
+const spots = f => layout.pages.flatMap((p, n) => p.keys.map((k, i) => f(k, n, i) ? [n + '.' + i, `${p.name}, klawisz ${i + 1}: ${k ? keyName(k) : 'wolny'}`] : null)).filter(Boolean);
+const spot = v => v.split('.').map(Number);
+// Wybór listą działa też na telefonie, gdzie nie da się przeciągać.
+function copyFrom() {
+  const list = spots((k, n, i) => k && !(n === page && i === sel.i));
+  return list.length > 0 && field('Skopiuj gotowy klawisz', select([['', 'Wybierz klawisz']].concat(list), '', v => v && moveKey(spot(v), [page, sel.i], true)));
+}
+function moveForm() {
+  const list = spots((k, n, i) => !(n === page && i === sel.i)), free = (n, i) => !layout.pages[n].keys[i];
+  let to = (list.find(o => free(...spot(o[0])) && spot(o[0])[0] === page) || list.find(o => free(...spot(o[0]))) || list[0])[0];
+  return h('details', null, h('summary', null, 'Przenieś lub skopiuj'), h('div.col', null, field('Dokąd', select(list, to, v => { to = v; }), 'Zajęty klawisz przy przenoszeniu zamieni się miejscem, a przy kopiowaniu zostanie zastąpiony.'),
+    h('div.row', null, h('button.btn.small', { type: 'button', onclick: () => moveKey([page, sel.i], spot(to), false) }, 'Przenieś'), h('button.btn.small', { type: 'button', onclick: () => moveKey([page, sel.i], spot(to), true) }, 'Skopiuj')), copyFrom()));
+}
+
 function drawPanel() {
   const pg = layout.pages[page], is = (t, i) => sel.t === t && sel.i === i ? 'sel' : '';
-  const pick = (t, i) => () => { sel = { t, i }; look = null; draw(); };
+  const pick = (t, i) => () => { sel = { t, i }; look = null; draw(); openSheet(); };
   const keys = pg.keys.map((k, i) => {
-    const drag = {
-      draggable: k ? 'true' : undefined,
-      ondragstart: e => e.dataTransfer.setData('text/plain', 'k' + i),
-      ondragover: e => { e.preventDefault(); e.currentTarget.classList.add('over'); },
-      ondragleave: e => e.currentTarget.classList.remove('over'),
-      ondrop: e => {
-        e.preventDefault();
-        const from = /^k([0-5])$/.exec(e.dataTransfer.getData('text/plain'));
-        if (from) change(() => { [pg.keys[+from[1]], pg.keys[i]] = [pg.keys[i], pg.keys[+from[1]]]; sel = { t: 'k', i }; });
-      }
-    };
-    if (!k) return h('button.key.free', { type: 'button', class: is('k', i), 'aria-label': `Klawisz ${i + 1}, wolny`, onclick: pick('k', i), ...drag }, '+');
+    const spot = { 'data-drop': 'k' + i };
+    if (!k) return h('button.key.free', { type: 'button', class: is('k', i), 'aria-label': `Klawisz ${i + 1}, wolny`, onclick: pick('k', i), ...spot }, '+');
     const img = h('img', { alt: '', width: 92, height: 92, draggable: 'false' });
-    live.push(() => { const u = keyURL(k); if (img.getAttribute('src') !== u) img.src = u; });
-    return h('button.key', { type: 'button', class: is('k', i), 'aria-label': `Klawisz ${i + 1}: ${(byId[k.entity] || k).name || ''}`, onclick: pick('k', i), ...drag }, img);
+    const show = () => { const u = keyURL(k); if (img.getAttribute('src') !== u) img.src = u; };
+    show.stage = true; live.push(show);
+    return h('button.key', { type: 'button', class: is('k', i), 'aria-label': `Klawisz ${i + 1}: ${(byId[k.entity] || k).name || ''}`, onclick: pick('k', i), ...spot, ...dragKey(i) }, img);
   });
   const knob = (i, big) => {
     const c = control('knobs', i), click = c && c.press && (c.turn || c.name) ? actionLabel(c.press) : '', name = knobName(c);
@@ -225,30 +338,43 @@ function drawPanel() {
     h('div.knobs', null, knob(1, true), h('div', null, knob(0), knob(2))));
 }
 
-function drawLayout() {
-  page = Math.min(page, layout.pages.length - 1);
+const blankPage = () => ({ id: rid(), name: 'Nowa strona', keys: Array(6).fill(null), rounds: [null, null, null], knobs: [null, null, null] });
+function drawSide() {
+  const open = s => { sel = s; draw(); openSheet(); };
+  return h('section.side', { 'aria-label': 'Strony i sceny' },
+    h('div.pages', null, h('h2', null, 'Strony'),
+      layout.pages.map((p, i) => h('button.item', { type: 'button', 'data-drop': 'p' + i, 'aria-pressed': String(i === page && !'st'.includes(sel.t)), onclick: () => { page = i; sel = { t: 'k', i: 0 }; look = null; draw(); } }, p.name)),
+      h('button.add', { type: 'button', onclick: () => { change(() => { layout.pages.push(blankPage()); page = layout.pages.length - 1; sel = { t: 'p' }; }); openSheet(); } }, 'Dodaj stronę')),
+    h('div.more', null, h('h2', null, 'Sceny'),
+      (layout.scenes || []).map((s, i) => h('button.item', { type: 'button', 'aria-pressed': String(sel.t === 's' && sel.i === i), onclick: () => open({ t: 's', i }) }, s.name)),
+      h('button.add', { type: 'button', onclick: () => { change(() => { layout.scenes = layout.scenes || []; layout.scenes.push({ id: rid(), name: 'Nowa scena', steps: [] }); sel = { t: 's', i: layout.scenes.length - 1 }; }); openSheet(); } }, 'Dodaj scenę'),
+      h('h2', null, 'Wygląd'), h('button.item', { type: 'button', 'aria-pressed': String(sel.t === 't'), onclick: () => open({ t: 't' }) }, 'Motyw ikon')));
+}
+function drawStage() {
   const pg = layout.pages[page];
-  const side = h('section.side', { 'aria-label': 'Strony i sceny' }, h('h2', null, 'Strony'),
-    layout.pages.map((p, i) => h('button.item', { type: 'button', 'aria-pressed': String(i === page && !'st'.includes(sel.t)), onclick: () => { page = i; sel = { t: 'k', i: 0 }; look = null; draw(); } }, p.name)),
-    h('button.add', { type: 'button', onclick: () => change(() => { layout.pages.push({ id: rid(), name: 'Nowa strona', keys: Array(6).fill(null), rounds: [null, null, null], knobs: [null, null, null] }); page = layout.pages.length - 1; sel = { t: 'p' }; }) }, 'Dodaj stronę'),
-    h('h2', { style: 'margin-top:14px' }, 'Sceny'),
-    (layout.scenes || []).map((s, i) => h('button.item', { type: 'button', 'aria-pressed': String(sel.t === 's' && sel.i === i), onclick: () => { sel = { t: 's', i }; draw(); } }, s.name)),
-    h('button.add', { type: 'button', onclick: () => change(() => { layout.scenes = layout.scenes || []; layout.scenes.push({ id: rid(), name: 'Nowa scena', steps: [] }); sel = { t: 's', i: layout.scenes.length - 1 }; }) }, 'Dodaj scenę'),
-    h('h2', { style: 'margin-top:14px' }, 'Wygląd'), h('button.item', { type: 'button', 'aria-pressed': String(sel.t === 't'), onclick: () => { sel = { t: 't' }; draw(); } }, 'Motyw ikon'));
-  const stage = h('section.stage', { 'aria-label': 'Podgląd panelu' },
+  return h('section.stage', { 'aria-label': 'Podgląd panelu' },
     h('div.row.between', null, h('h1', null, 'Strona ' + pg.name), h('div.row', null,
-      h('button.btn.small', { type: 'button', onclick: () => { sel = { t: 'p' }; draw(); } }, 'Nazwa i kolejność'),
+      h('button.btn.small', { type: 'button', onclick: () => { sel = { t: 'p' }; draw(); openSheet(); } }, 'Nazwa i kolejność'),
       act('Pokaż na panelu', 'small', () => api('POST', 'do', { entity: 'core:page.' + pg.id, do: 'open' }), { disabled: dirty, title: dirty ? 'Najpierw zapisz zmiany' : undefined }))),
     h('div.scroll', null, drawPanel()),
-    h('p.dim', { style: 'text-align:center' }, 'Kliknij klawisz, przycisk albo pokrętło, aby je ustawić. Klawisze można też przeciągać. Podgląd pokazuje bieżący stan urządzeń.'));
+    h('p.dim', { style: 'text-align:center' }, touchy.matches ? 'Dotknij klawisza, przycisku albo pokrętła, aby je ustawić. Przytrzymaj klawisz, żeby przeciągnąć go w inne miejsce lub na inną stronę.'
+      : 'Kliknij klawisz, przycisk albo pokrętło, aby je ustawić. Klawisz możesz przeciągnąć w inne miejsce lub na nazwę strony, a z wciśniętym Ctrl skopiować.'));
+}
+function drawLayout() {
+  page = Math.min(page, layout.pages.length - 1);
   const insp = { k: keyForm, r: roundForm, n: knobForm, p: pageForm, s: sceneForm, t: themeForm }[sel.t]();
-  const save = act(dirty ? 'Zapisz na panelu' : 'Zapisano', 'main', saveLayout, { disabled: !dirty });
-  return h('main.edit', null, side, stage, h('section.insp', { 'aria-label': 'Ustawienia' }, insp, h('div.grow'), h('div', { class: dirty ? 'save' : '' }, save)));
+  const save = act('Zapisz na panelu', 'main', saveLayout), undo = h('button.btn', { type: 'button', onclick: () => { if (confirm('Cofnąć wszystkie niezapisane zmiany?')) { layout = clone(cfg.layout); dirty = false; draw(); } } }, 'Cofnij zmiany');
+  const foot = h('div.save', null, undo, save);
+  live.push(() => { foot.classList.toggle('dirty', dirty); undo.hidden = !dirty; save.disabled = !dirty; save.textContent = dirty ? 'Zapisz na panelu' : 'Zapisano'; });
+  // Zapis staje się możliwy już podczas pisania, a nie dopiero po wyjściu z pola.
+  const pane = h('section.insp.pane', { 'aria-label': 'Ustawienia', oninput: e => { if (e.target.matches('input:not([type]),input[type=number]') && !dirty) { dirty = true; for (const f of live) f(); } } }, sheetBar('Wróć do układu'), insp);
+  return h('main.edit', null, drawSide(), drawStage(), h('div.right', null, pane, foot));
 }
 const rid = () => Math.random().toString(36).slice(2, 10);
 async function saveLayout() {
   const r = await api('PUT', 'layout', layout);
   cfg.layout = r.layout; layout = clone(r.layout); dirty = false;
+  if (sheet) history.back(); // po zapisaniu widać efekt na układzie
   await loadState(); draw(); toast('Zapisano na panelu');
 }
 
@@ -270,7 +396,7 @@ function range(entity, id) {
   if (l.unit === 'time') return { min: 0, max: l.max || 0, unit: 's', mid: '0' };
   return l.max > (l.min || 0) ? { min: l.min || 0, max: l.max, unit: l.unit || '', mid: String(Math.round(((l.min || 0) + l.max) / 2)) } : { min: 0, max: 100, unit: '%', mid: '50' };
 }
-const fixed = l => l.id !== '@page' && l.unit !== 'time'; // poziom, który ma sens ustawić jednym naciśnięciem
+const fixed = l => l.id !== '@page' && l.unit !== 'time' && !l.step; // poziom, który ma sens ustawić jednym naciśnięciem
 // Wybór polecenia: urządzenie, a potem co ma zrobić.
 function actionEditor(label, value, set, prefer) {
   const can = e => (e.actions || []).length || (e.levels || []).some(fixed);
@@ -317,18 +443,18 @@ function keyForm() {
     look = null;
   });
   const what = field('Pokazuje', entitySelect(k ? k.entity : '', choose, e => e.id !== 'core:nav' && e.id !== 'core:panel', 'Wolny klawisz'));
-  if (!k) return [h('h2', null, 'Klawisz ' + (sel.i + 1)), what, ents.some(e => MODULE(e.id) !== 'core') ? null : h('p.hint', null, 'Nie ma jeszcze żadnych urządzeń. Ustaw moduły w ', h('a', { href: '#sklep' }, 'Sklepie'), '.')];
+  if (!k) return [h('h2', null, 'Klawisz ' + (sel.i + 1)), what, copyFrom(), ents.some(e => MODULE(e.id) !== 'core') ? null : h('p.hint', null, 'Nie ma jeszcze żadnych urządzeń. Ustaw moduły w ', h('a', { href: '#sklep' }, 'Sklepie'), '.')];
   const e = byId[k.entity] || { state: 'offline', name: k.name };
   const states = DEVICE.includes(e.state) ? DEVICE : [e.state, 'offline'];
   if (!states.includes(look)) look = e.state;
   k.looks = k.looks || {};
   const o = k.looks[look] || {};
-  const setLook = v => change(() => { const n = { ...o, ...v }; for (const x in n) if (n[x] === undefined || x !== 'label' && n[x] === '') delete n[x]; if (Object.keys(n).length) k.looks[look] = n; else delete k.looks[look]; });
+  const setLook = (v, how = change) => how(() => { const n = { ...k.looks[look], ...v }; for (const x in n) if (n[x] === undefined || x !== 'label' && n[x] === '') delete n[x]; if (Object.keys(n).length) k.looks[look] = n; else delete k.looks[look]; });
   const setIcon = v => sameIcon ? change(() => { for (const s of states) k.looks[s] = clean({ ...k.looks[s], ...v }); }) : setLook(v);
   const img = h('img', { alt: 'Podgląd klawisza', width: 92, height: 92, style: 'border-radius:9px' });
   live.push(() => { img.src = keyURL(k, look); });
-  const name = h('input', { value: k.label ?? '', placeholder: e.label || e.name || '', maxlength: 24, onchange: x => change(() => { k.label = x.target.value.trim() || undefined; }) });
-  const label = h('input', { value: o.label ?? '', placeholder: k.label || e.label || e.name || '', maxlength: 24, onchange: x => setLook({ label: x.target.value || undefined }) });
+  const name = h('input', { value: k.label ?? '', placeholder: e.label || e.name || '', maxlength: 24, onchange: x => typed(() => { k.label = x.target.value.trim() || undefined; }) });
+  const label = h('input', { value: o.label ?? '', placeholder: k.label || e.label || e.name || '', maxlength: 24, onchange: x => setLook({ label: x.target.value || undefined }, typed) });
   const big = h('input', { value: o.big || '', maxlength: 6, onchange: x => setLook({ big: x.target.value, icon: undefined, full: undefined }) });
   return [
     h('div.row', { style: 'flex-wrap:nowrap;gap:16px' }, img, h('div', null, h('h2', null, e.name || 'Klawisz'), h('span.dim', null, modName(k.entity)))),
@@ -346,6 +472,7 @@ function keyForm() {
       (o.icon || '').startsWith('u:') && [h('label.check', null, h('input', { type: 'checkbox', checked: !!o.full, onchange: x => setIcon({ full: x.target.checked || undefined }) }), 'Na cały klawisz'),
         h('button.btn.small.danger', { type: 'button', onclick: () => removeIcon(o.icon).catch(x => toast(x.message, true)) }, 'Usuń tę ikonę z panelu')],
       field('Tekst zamiast ikony', big))),
+    moveForm(),
     h('hr'),
     actionEditor('Po naciśnięciu', k.press, v => change(() => { k.press = v; }), (e.actions || []).length ? k.entity : null),
     holdEditor(k),
@@ -415,7 +542,7 @@ function scoped(kind) {
     radio(own, 'Tylko na stronie ' + pg.name, () => { pg[kind][sel.i] = clone(c); }));
   return { c, put, scope };
 }
-const nameField = (c, put, auto) => field('Nazwa', h('input', { value: c.name || '', placeholder: auto || 'Wolny', maxlength: 24, onchange: e => change(() => { c.name = e.target.value.trim() || undefined; put(); }) }), 'Widać ją w konfiguratorze. Ten element nie ma ekranu.');
+const nameField = (c, put, auto) => field('Nazwa', h('input', { value: c.name || '', placeholder: auto || 'Wolny', maxlength: 24, onchange: e => typed(() => { c.name = e.target.value.trim() || undefined; put(); }) }), 'Widać ją w konfiguratorze. Ten element nie ma ekranu.');
 function roundForm() {
   const { c, put, scope } = scoped('rounds');
   return [h('h2', null, ROUNDS[sel.i]), nameField(c, put, actionName(c.press)), actionEditor('Po naciśnięciu', c.press, v => change(() => { c.press = v; put(); })),
@@ -468,15 +595,15 @@ function knobForm() {
 function pageForm() {
   const pg = layout.pages[page];
   const move = d => change(() => { layout.pages.splice(page, 1); page += d; layout.pages.splice(page, 0, pg); });
-  return [h('h2', null, 'Strona'), field('Nazwa', h('input', { value: pg.name, maxlength: 20, onchange: e => change(() => { pg.name = e.target.value.trim() || pg.name; }) })),
+  return [h('h2', null, 'Strona'), field('Nazwa', h('input', { value: pg.name, maxlength: 20, onchange: e => typed(() => { pg.name = e.target.value.trim() || pg.name; }) })),
     h('p.hint', null, 'Pierwsza strona pokazuje się po włączeniu panelu.'),
-    h('div.row', null, h('button.btn.small', { type: 'button', disabled: page === 0, onclick: () => move(-1) }, 'Wyżej'), h('button.btn.small', { type: 'button', disabled: page === layout.pages.length - 1, onclick: () => move(1) }, 'Niżej'),
+    h('div.row', null, h('button.btn.small', { type: 'button', disabled: page === 0, onclick: () => move(-1) }, 'Wcześniej'), h('button.btn.small', { type: 'button', disabled: page === layout.pages.length - 1, onclick: () => move(1) }, 'Później'),
       h('button.btn.small.danger', { type: 'button', disabled: layout.pages.length === 1, onclick: () => change(() => { layout.pages.splice(page, 1); page = Math.max(0, page - 1); sel = { t: 'k', i: 0 }; }) }, 'Usuń stronę'))];
 }
 function sceneForm() {
-  const s = layout.scenes[sel.i];
+  const s = (layout.scenes || [])[sel.i];
   if (!s) { sel = { t: 'k', i: 0 }; return keyForm(); }
-  return [h('h2', null, 'Scena'), field('Nazwa', h('input', { value: s.name, maxlength: 20, onchange: e => change(() => { s.name = e.target.value.trim() || s.name; }) })),
+  return [h('h2', null, 'Scena'), field('Nazwa', h('input', { value: s.name, maxlength: 20, onchange: e => typed(() => { s.name = e.target.value.trim() || s.name; }) })),
     h('p.hint', null, 'Scena wykonuje wszystkie polecenia naraz. Po zapisaniu przypiszesz ją do klawisza lub przycisku.'),
     s.steps.map((a, i) => h('div.step', null, actionEditor(`Polecenie ${i + 1}`, a, v => change(() => { if (v) s.steps[i] = v; else s.steps.splice(i, 1); })))),
     actionEditor('Dodaj polecenie', null, v => v && change(() => { s.steps.push(v); })),
@@ -497,18 +624,25 @@ function drawDevices() {
     empty.hidden = list.length > 0;
     put(body, ...list.map(e => {
       const on = layout.pages.filter(p => p.keys.some(k => k && k.entity === e.id)).map(p => p.name).join(', ');
-      return h('tr', null, h('th', { scope: 'row' }, e.name, ' ', h('span.dim', { style: 'font-weight:500' }, e.orig || e.detail || '')), h('td', null, modName(e.id)), h('td', null, e.link || ''),
-        h('td', null, h('span.tag', { class: e.state }, e.status || '')), h('td', null, on || h('button.btn.small', { type: 'button', onclick: () => place(e) }, 'Dodaj do układu')),
+      return h('tr', { class: on ? '' : 'loose' }, h('th', { scope: 'row' }, e.name, ' ', h('span.dim', { style: 'font-weight:500' }, e.orig || e.detail || '')), h('td', null, modName(e.id)), h('td', null, e.link || ''),
+        h('td', null, h('span.tag', { class: e.state }, e.status || '')), h('td.on', null, on || h('button.btn.small', { type: 'button', onclick: () => place(e) }, 'Dodaj do układu')),
         h('td', null, h('div.row', { style: 'flex-wrap:nowrap' }, act('Zmień nazwę', 'small', () => rename(e)), (e.actions || []).some(a => a.id === 'toggle') && e.state !== 'offline' ? act('Przełącz', 'small', () => api('POST', 'do', { entity: e.id, do: 'toggle' })) : null)));
     }));
   };
   live.push(fill);
-  const drawBands = () => put(bands, ...mods.filter(m => m.enabled && !m.ok).map(m => h('section.band', null, h('div', null, h('h2', null, m.name), h('p.dim', null, m.status)),
-    h('button.btn.amber', { type: 'button', onclick: () => { shopSel = m.id; location.hash = '#sklep'; } }, 'Ustaw'))));
+  let opened;
+  const drawBands = () => {
+    const todo = mods.filter(m => m.enabled && !m.ok);
+    put(bands, todo.length > 0 && h('details.card.todo', { open: opened ?? (todo.length < 4 || !ents.some(e => MODULE(e.id) !== 'core' && MODULE(e.id) !== 'timer')), ontoggle: e => { opened = e.target.open; } },
+      h('summary', null, `Moduły do ustawienia: ${todo.length}`),
+      h('ul', null, todo.map(m => h('li', null, h('div.grow', null, h('b', null, m.name), h('span.dim', null, m.status)),
+        act('Nie używam', 'small', async () => { await api('POST', `modules/${m.id}/enable`, { on: false }); await reload(); toast(`Moduł ${m.name} jest wyłączony. Włączysz go w Sklepie.`); }),
+        h('button.btn.small.amber', { type: 'button', onclick: () => { shopSel = m.id; wantSheet = true; location.hash = '#sklep'; } }, 'Ustaw'))))));
+  };
   drawBands();
   const reload = async () => { mods = await api('GET', 'modules'); drawBands(); };
   reload().catch(() => {});
-  return h('main.wrap', null, h('div.row.between', null, h('h1', null, 'Urządzenia'), act('Odśwież', 'main', reload)), bands,
+  return h('main.wrap', null, h('div.row.between', null, h('h1', null, 'Urządzenia'), act('Odśwież', 'small', reload)), bands,
     h('div.tw', null, h('table', null, h('thead', null, h('tr', null, ['Nazwa', 'Moduł', 'Połączenie', 'Stan', 'Strona', ''].map(t => h('th', { scope: 'col' }, t)))), body)), empty);
 }
 async function rename(e) {
@@ -517,22 +651,22 @@ async function rename(e) {
 }
 function place(e) {
   let p = layout.pages.findIndex(x => x.keys.some(k => !k));
-  if (p < 0) { layout.pages.push({ id: rid(), name: 'Nowa strona', keys: Array(6).fill(null), rounds: [null, null, null], knobs: [null, null, null] }); p = layout.pages.length - 1; }
+  if (p < 0) { layout.pages.push(blankPage()); p = layout.pages.length - 1; }
   const i = layout.pages[p].keys.findIndex(k => !k);
   layout.pages[p].keys[i] = { entity: e.id, name: e.name, icon: e.icon, press: e.actions && e.actions.length ? { entity: e.id, do: e.actions[0].id } : undefined, looks: {} };
-  page = p; sel = { t: 'k', i }; look = null; dirty = true; location.hash = '#uklad';
+  page = p; sel = { t: 'k', i }; look = null; dirty = wantSheet = true; location.hash = '#uklad';
 }
 
 // ---- sklep ----
 let shopSel = '', store = null, storeErr = '';
 const HTTP = p => ((p || {}).http || []);
 function drawShop() {
-  const grid = h('div.mods'), aside = h('aside.card'), note = h('p.dim');
+  const grid = h('div.mods'), body = h('div.col'), aside = h('aside.card.pane', null, sheetBar('Wróć do listy'), body), note = h('p.dim');
   const refresh = async () => { mods = await api('GET', 'modules'); fill(); };
   const list = () => mods.concat((store || []).filter(s => !mods.some(m => m.id === s.id)).map(s => ({ ...s, away: true })));
   const fill = () => {
     note.textContent = store ? 'Moduły pochodzą z publicznego repozytorium na GitHubie.' : storeErr ? 'Sklep jest niedostępny: ' + storeErr + '. Moduły dostarczone z systemem działają normalnie.' : 'Sprawdzam sklep…';
-    put(grid, ...list().map(m => h('button.mod', { type: 'button', class: m.away || !m.enabled ? 'away' : '', 'aria-pressed': String(m.id === shopSel), onclick: () => { shopSel = m.id; fill(); detail(); } },
+    put(grid, ...list().map(m => h('button.mod', { type: 'button', class: m.away || !m.enabled ? 'away' : '', 'aria-pressed': String(m.id === shopSel), onclick: () => { shopSel = m.id; fill(); detail(); aside.scrollTop = 0; openSheet(); } },
       h('div.row', null, h('img', { alt: '', width: 40, height: 40, style: 'border-radius:7px', src: '/api/key.png?' + new URLSearchParams({ look: JSON.stringify({ icon: m.icon || 'puzzle', state: m.away || !m.enabled ? 'off' : 'on' }), size: 80 }) }), h('h3', null, m.name)),
       h('span', null, m.description), h('span.stt', null, m.away ? 'Do pobrania' : !m.enabled ? 'Wyłączony' : m.status || 'Działa'))));
   };
@@ -544,7 +678,7 @@ function drawShop() {
     const state = h('p');
     const status = () => { const x = mods.find(y => y.id === m.id); state.textContent = x && x.enabled ? x.status : ''; state.className = x && x.enabled && !x.ok ? 'err' : 'dim'; };
     status();
-    put(aside, h('div', null, h('h2', null, m.name), h('span.dim', null, 'Wersja ' + m.version)), state, h('p', null, m.about || m.description),
+    put(body, h('div', null, h('h2', null, m.name), h('span.dim', null, 'Wersja ' + m.version)), state, h('p', null, m.about || m.description),
       h('div', null, h('h3', null, 'Ten moduł może'), h('ul', { style: 'margin:6px 0 0;padding-left:20px' }, m.permissions.lan && h('li', null, 'łączyć się z urządzeniami w sieci domowej'), m.permissions.ble && h('li', null, 'odbierać dane czujników Bluetooth'), m.permissions.own && h('li', null, 'łączyć się z adresami, które wpiszesz w jego ustawieniach'), m.permissions.players && h('li', null, 'odtwarzać na głośnikach i ekranach z innych modułów'), HTTP(m.permissions).map(x => h('li', null, x.startsWith('*.') ? 'łączyć się z serwerami ' + x.slice(2) : 'łączyć się z ' + x)), !m.permissions.lan && !m.permissions.own && !HTTP(m.permissions).length && h('li', null, 'działać bez dostępu do sieci'))),
       m.needs && h('div', null, h('h3', null, 'Czego potrzebuje'), h('p', null, m.needs)),
       m.away ? act('Zainstaluj', 'main', async () => { await api('POST', 'store/' + m.id, {}); await refresh(); detail(); toast('Zainstalowano ' + m.name); })
@@ -641,7 +775,7 @@ function drawSystem() {
       kids.push(h('p.dim', null, n.ssid ? 'Wi‑Fi: ' + n.ssid : n.mode === 'online' ? 'Połączenie kablem' : ''), n.error && h('p.err', null, n.error));
       const ssid = h('input', { list: 'sieci', autocapitalize: 'none' }), pass = h('input', { type: 'password', autocomplete: 'off' }), dl = h('datalist', { id: 'sieci' });
       kids.push(h('details', { ontoggle: async e => { if (e.target.open) try { put(dl, ...(await api('POST', 'wifi/scan', {}) || []).map(x => h('option', { value: x.ssid }))); } catch (x) { /* nazwę można wpisać ręcznie */ } } },
-        h('summary', null, 'Zmień Wi‑Fi'), h('div.col', null, field('Nazwa sieci', ssid), dl, field('Hasło do Wi‑Fi', pass), h('p.hint', null, 'Jeśli nowe dane nie zadziałają, panel wróci do obecnej sieci.'),
+        h('summary', null, 'Zmień Wi‑Fi'), h('div.col', null, field('Nazwa sieci', ssid), dl, field('Hasło do Wi‑Fi', pass), reveal(pass), h('p.hint', null, 'Jeśli nowe dane nie zadziałają, panel wróci do obecnej sieci.'),
           act('Połącz', 'main', async () => { await api('POST', 'wifi', { ssid: ssid.value, password: pass.value }); toast('Panel łączy się z siecią ' + ssid.value); }))));
     }
     const old = h('input', { type: 'password', autocomplete: 'current-password' }), next = h('input', { type: 'password', autocomplete: 'new-password' });
