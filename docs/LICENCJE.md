@@ -16,8 +16,9 @@ i `os/deps.sh`. Teksty licencji oprogramowania układów są też na karcie SD, 
 | wireless-regdb | ISC | [wireless-regdb](https://git.kernel.org/pub/scm/linux/kernel/git/wens/wireless-regdb.git) |
 | Go, golang.org/x | BSD-3-Clause | [go.dev](https://go.dev) |
 | goja, regexp2, sourcemap, pprof | MIT, MIT, BSD-2-Clause, Apache-2.0 | [dop251/goja](https://github.com/dop251/goja) |
+| rsc.io/qr (kody QR) | BSD-3-Clause | [rsc/qr](https://github.com/rsc/qr) |
 | Czcionka Barlow Semi Condensed | OFL-1.1 | [jpt/barlow](https://github.com/jpt/barlow) |
 
-Sposób porozumiewania się z urządzeniami sprawdzałem w projektach: opendeck-akp03, mirajazz i ajazz-akp03e (panel), tinytuya (Tuya),
-SonoffLAN (Sonoff), SoCo (Sonos), pychromecast (Chromecast), greeclimate (Sinclair), python-miio, hass-xiaomi-miot
+Sposób porozumiewania się z urządzeniami sprawdzałem w projektach: opendeck-akp03, mirajazz i ajazz-akp03e (panel), tinytuya i tuya-device-sharing-sdk (Tuya),
+SonoffLAN (Sonoff), SoCo (Sonos), pychromecast (Chromecast), greeclimate (Sinclair), msmart-ng (Midea), python-miio, hass-xiaomi-miot
 i Xiaomi-cloud-tokens-extractor (Xiaomi). Kod w tym repozytorium jest napisany od nowa.

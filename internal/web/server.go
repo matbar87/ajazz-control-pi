@@ -20,6 +20,8 @@ import (
 	"sync"
 	"time"
 
+	"rsc.io/qr"
+
 	"github.com/matbar87/ajazz-control-pi/internal/config"
 	"github.com/matbar87/ajazz-control-pi/internal/core"
 	"github.com/matbar87/ajazz-control-pi/internal/modules"
@@ -403,6 +405,19 @@ func (s *Server) private(m *http.ServeMux) {
 		w.Header().Set("Cache-Control", "private, max-age=3600")
 		enc := png.Encoder{CompressionLevel: png.BestSpeed}
 		_ = enc.Encode(w, render.Key(l, min(max(n, 32), 256)))
+	})
+
+	// Kod QR, który moduł każe zeskanować telefonem.
+	m.HandleFunc("GET /api/qr.png", func(w http.ResponseWriter, r *http.Request) {
+		c, err := qr.Encode(r.URL.Query().Get("text"), qr.M)
+		if err != nil {
+			http.Error(w, "za długi tekst", 400)
+			return
+		}
+		c.Scale = 6
+		w.Header().Set("Content-Type", "image/png")
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = w.Write(c.PNG())
 	})
 
 	get("/api/modules", func(*http.Request) (any, error) { return s.Modules.List(), nil })

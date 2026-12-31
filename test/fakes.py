@@ -287,7 +287,7 @@ HOSTS = {}  # serwery z dom.py
 class Internet(Web):
     def do_GET(self):
         host, u = self.headers["Host"], urllib.parse.urlparse(self.path); q = dict(urllib.parse.parse_qsl(u.query))
-        if "tuya" in host: return self.tuya(u)
+        if "tuya" in host and host not in HOSTS: return self.tuya(u)
         if host in HOSTS or host.endswith(".api.radio-browser.info"): return HOSTS[host if host in HOSTS else "radio"](self, u, q)
         if host == "geocoding-api.open-meteo.com":
             if q["name"] == "Nigdzie": return self.reply({"generationtime_ms": 0.5})

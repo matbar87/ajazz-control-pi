@@ -3,7 +3,7 @@
 WebSocket obsługuje biblioteka websockets, a MQTT serwer amqtt, więc nasz własny
 klient w module rozmawia z obcym programem.
 """
-import asyncio, base64, hashlib, json, logging, os, re, socket, threading, time
+import asyncio, base64, hashlib, hmac, json, logging, os, re, socket, threading, time
 import urllib.parse
 
 
@@ -12,7 +12,7 @@ def start(F, zc, tls):
     fakes, Web, STATE, note = F, F.Web, F.STATE, F.note
     logging.getLogger("amqtt").setLevel(logging.ERROR); logging.getLogger("websockets").setLevel(logging.CRITICAL)
     wol()
-    shelly(zc); wled(zc); hue(tls); adblock(); internet(); midea()
+    shelly(zc); wled(zc); hue(tls); adblock(); internet(); midea(); tuya_qr(); ewelink()
     threading.Thread(target=lambda: asyncio.run(aio(tls)), daemon=True).start()
     while not STATE.get("aio"): time.sleep(0.05)
 
@@ -218,6 +218,49 @@ def internet():
         t = lambda line, to, s, late=0, **k: {"place": {"name": "x", "departure": iso(s + late), "scheduledDeparture": iso(s)}, "routeShortName": line, "headsign": to, "realTime": late > 0, "cancelled": False, "tripCancelled": False, "mode": "TRAM", **k}
         h.reply({"stopTimes": [t("8", "Borek Fałęcki", 60), t("10", "Łagiewniki", 200), t("8", "Borek Fałęcki", 300, cancelled=True), t("8", "Borek Fałęcki", 480, 120), t("18", "Borek Fałęcki", 500), t("8", "Borek Fałęcki", 7200)], "place": {}})
     fakes.HOSTS["api.transitous.org"] = transitous
+
+
+# ---- Tuya: konto przez kod QR ----
+def tuya_qr():
+    """Szyfry i podpisy liczy oficjalna biblioteka tuya-device-sharing-sdk."""
+    from tuya_sharing import customerapi as C
+    q = STATE["tuyaqr"] = {"scanned": False, "expired": False}
+    def login(h, u, p):
+        assert p["clientid"].startswith("HA_"); note("tuya qr", h.command)
+        if p["usercode"] != "KOD123": return h.reply({"success": False, "code": "E0020007", "msg": "user code error"})
+        if h.command == "POST": assert p["schema"] == "haauthorize"; return h.reply({"success": True, "result": {"qrcode": "tok-1"}})
+        assert u.path.endswith("/tokens/tok-1")
+        if not q["scanned"]: return h.reply({"success": False, "code": "E0020003", "msg": "token not scanned"})
+        h.reply({"success": True, "t": int(time.time() * 1000), "result": {"access_token": "AT", "refresh_token": "RT", "uid": "u", "expire_time": 7200, "terminal_id": "term", "endpoint": "https://apigw.tuyaeu.com", "username": "x"}})
+    def apigw(h, u, p):
+        H = h.headers; rid = H["X-requestId"]; hk = hashlib.md5((rid + "RT").encode()).hexdigest(); sec = C._secret_generating(rid, "", hk)
+        body = json.loads(h.sent)["encdata"] if h.command == "POST" else ""; enc = p.get("encdata", "")
+        if H["X-sign"] != C._restful_sign(hk, enc, body, {k: H.get(k, "") for k in ("X-appKey", "X-requestId", "X-sid", "X-time", "X-token")}): return h.reply({"success": False, "code": "1004", "msg": "sign invalid"})
+        arg = json.loads(C._aex_gcm_decrypt(enc or body, sec)) if enc or body else {}; note("tuya konto", u.path, json.dumps(arg))
+        out = lambda o: h.reply({"success": True, "t": 1, "result": str(C._aes_gcm_encrypt(json.dumps(o), sec), "utf8")})
+        if u.path == "/v1.0/m/life/users/homes": return out([{"ownerId": 11, "name": "Dom"}, {"ownerId": 12, "name": "Działka"}])
+        if u.path == "/v1.0/m/token/terminal/expire": q["expired"] = arg == {"accessToken": "AT", "terminalId": "term"}; return out(True)
+        assert u.path == "/v1.0/m/life/ha/home/devices"
+        names = {"bfgniazdko33aaaa": ("Lampka biurko", "cz"), "bflampa34bbbbbbb": ("Lampa salon", "dj"), "bflistwa35cccccc": ("Listwa TV", "pc"), "20031eccccdddddd": ("Stare gniazdko", "cz")}
+        out([] if arg["homeId"] == "12" else [{"id": i, "name": n, "category": c, "local_key": fakes.TUYA[i].key.decode(), "sub": False, "status": []} for i, (n, c) in names.items()] + [{"id": "sub1", "name": "Czujnik", "category": "mcs", "local_key": "y" * 16, "sub": True, "status": []}])
+    fakes.HOSTS["apigw.iotbing.com"] = login; fakes.HOSTS["apigw.tuyaeu.com"] = apigw
+
+
+# ---- Sonoff: konto eWeLink (OAuth według ewelink-api-next) ----
+def ewelink():
+    sig = lambda b: "Sign " + base64.b64encode(hmac.new(b"SEKRET", b, hashlib.sha256).digest()).decode()
+    def api(h, u, p):
+        H = h.headers; note("ewelink", u.path, p.get("familyid", "")); assert H["X-CK-Appid"] == "APPID"
+        if u.path == "/v2/user/oauth/token":
+            if H["Authorization"] != sig(h.sent if isinstance(h.sent, bytes) else h.sent.encode()): return h.reply({"error": 407, "msg": "sign error", "data": {}})
+            j = json.loads(h.sent); assert j == {"redirectUrl": "http://127.0.0.1:8888/callback", "code": "KOD", "grantType": "authorization_code"}
+            return h.reply({"error": 0, "msg": "", "data": {"accessToken": "EAT", "refreshToken": "ERT"}})
+        if H["Authorization"] != "Bearer EAT": return h.reply({"error": 401, "msg": "token", "data": {}})
+        if u.path == "/v2/family": return h.reply({"error": 0, "msg": "", "data": {"familyList": [{"id": "f1", "name": "Dom"}, {"id": "f2", "name": "Garaż"}]}})
+        assert u.path == "/v2/device/thing" and p["num"] == "0"
+        things = [{"itemType": 1, "itemData": {"deviceid": "1000aaaa01", "name": "Ekspres", "devicekey": fakes.SONOFF_KEY, "online": True, "params": {}}}, {"itemType": 3, "itemData": {"id": "g", "name": "Grupa"}}] if p["familyid"] == "f1" else [{"itemType": 1, "itemData": {"deviceid": "1000cccc03", "name": "Brama", "devicekey": "x"}}]
+        h.reply({"error": 0, "msg": "", "data": {"thingList": things, "total": 2}})
+    fakes.HOSTS["eu-apia.coolkit.cc"] = api
 
 
 # ---- Klimatyzatory Midea (NetHome Plus) ----

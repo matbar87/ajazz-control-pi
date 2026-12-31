@@ -11,7 +11,7 @@ import (
 )
 
 // APIVersion to wersja funkcji dostępnych dla modułów.
-const APIVersion = 2
+const APIVersion = 3
 
 // Field to pole formularza w ustawieniach modułu.
 type Field struct {
@@ -34,6 +34,7 @@ type Step struct {
 	Label  string  `json:"label"`
 	Help   string  `json:"help,omitempty"`
 	Fields []Field `json:"fields,omitempty"`
+	More   bool    `json:"more,omitempty"` // rzadziej potrzebny krok, zwinięty w konfiguratorze
 }
 
 type Permissions struct {

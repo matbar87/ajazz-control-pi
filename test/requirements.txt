@@ -13,3 +13,4 @@ pillow
 amqtt==0.12.2
 websockets==15.0.1
 msmart-ng==2026.11.1
+tuya-device-sharing-sdk==0.2.15

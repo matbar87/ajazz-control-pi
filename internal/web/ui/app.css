@@ -82,6 +82,13 @@ header .st{display:flex;align-items:center;gap:8px;font-size:14px;color:#C3CCD2}
 .sw{display:flex;flex-wrap:wrap;gap:6px}
 .sw button{width:38px;height:38px;border-radius:6px;border:1.5px solid var(--line);cursor:pointer;padding:0;overflow:hidden}
 .sw button[aria-pressed=true]{box-shadow:0 0 0 2px var(--card),0 0 0 5px var(--blue)}
+.sw .own{position:relative;width:38px;height:38px;border-radius:6px;border:1.5px solid var(--line);cursor:pointer;background:conic-gradient(#f44,#fb0,#5d5,#3cc,#48f,#b5f,#f44)}
+.sw .own input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;padding:0;min-height:0}
+.sw .own.on,.sw .own:focus-within{box-shadow:0 0 0 2px var(--card),0 0 0 5px var(--blue)}
+.sw .auto{width:auto;height:38px;padding:0 12px}
+dialog.qr{border:0;border-radius:12px;padding:24px;max-width:min(400px,92vw);text-align:center;background:var(--card);color:inherit}
+dialog.qr::backdrop{background:#000a}
+dialog.qr img{width:min(280px,70vw);image-rendering:pixelated;margin:12px auto;display:block}
 .sw img{width:100%;height:100%;display:block}
 details summary{cursor:pointer;font-weight:600;min-height:38px;display:flex;align-items:center;gap:8px}
 details summary::before{content:'';border:5px solid transparent;border-left:7px solid var(--dim);border-right:0}details[open] summary::before{transform:rotate(90deg)}

@@ -2,11 +2,15 @@ package modules
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"crypto/tls"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"slices"
@@ -185,7 +189,7 @@ func TestTuya(t *testing.T) {
 		t.Fatalf("zły sekret: %v", err)
 	}
 	res, err := r.m.Setup("tuya", "cloud", obj{"region": "eu", "accessId": " cid123", "secret": "tajne456"})
-	if err != nil || !strings.Contains(res.(map[string]any)["message"].(string), "klucze: 4") {
+	if err != nil || !strings.Contains(res.(map[string]any)["message"].(string), "urządzenia: 4") {
 		t.Fatalf("pobranie kluczy: %v %v", res, err)
 	}
 	for _, id := range ids {
@@ -266,6 +270,37 @@ func TestSonoff(t *testing.T) {
 	if !called(t, `sonoff /zeroconf/switch {"switch": "on"}`) {
 		t.Error("urządzenie nie dostało polecenia")
 	}
+}
+
+// Konto eWeLink podaje nazwy i klucze wszystkich urządzeń naraz.
+func TestSonoffAccount(t *testing.T) {
+	r := newRig(t)
+	r.until("bez klucza", func() bool { return r.ent("sonoff:1000aaaa01").Status == "Czeka na klucz" })
+	r.setup("sonoff", "finish", obj{"url": "x"}, "Zacznij od logowania")
+	r.setup("sonoff", "login", obj{"appId": "APPID"}, "Wpisz APP ID")
+	login := func(secret string) string {
+		res, err := r.m.Setup("sonoff", "login", obj{"appId": "APPID", "secret": secret})
+		if err != nil {
+			t.Fatal(err)
+		}
+		u, err := url.Parse(res.(map[string]any)["open"].(string))
+		if err != nil || u.Host != "c2ccdn.coolkit.cc" {
+			t.Fatal(u, err)
+		}
+		q := u.Query()
+		mac := hmac.New(sha256.New, []byte(secret))
+		mac.Write([]byte("APPID_" + q.Get("seq")))
+		if q.Get("authorization") != base64.StdEncoding.EncodeToString(mac.Sum(nil)) || q.Get("clientId") != "APPID" {
+			t.Fatal("podpis logowania", q)
+		}
+		return "http://127.0.0.1:8888/callback?code=KOD&region=eu&state=" + q.Get("state")
+	}
+	r.setup("sonoff", "finish", obj{"url": login("zly")}, "sign error")
+	at := login("SEKRET")
+	r.setup("sonoff", "finish", obj{"url": strings.Replace(at, "state=", "state=0", 1)}, "ostatniego logowania")
+	r.setup("sonoff", "finish", obj{"url": at}, "Pobrane urządzenia: 2, widoczne teraz w sieci: 1.")
+	r.until("odszyfrowany stan", func() bool { x := r.ent("sonoff:1000aaaa01"); return x.State != "offline" && x.Name == "Ekspres" })
+	r.do("sonoff:1000aaaa01", "on", "")
 }
 
 func TestSonos(t *testing.T) {
@@ -625,4 +660,29 @@ func TestMidea(t *testing.T) {
 	r.fails(b, "on", "limatyzator")
 	fake(t, obj{"midea2": obj{"up": true}})
 	r.do(b, "off", "")
+}
+
+// Konto Smart Life łączy się kodem QR, bez przepisywania identyfikatorów i kluczy.
+func TestTuyaAccount(t *testing.T) {
+	r := newRig(t)
+	fake(t, obj{"tuyaqr": obj{"scanned": false, "expired": false}})
+	r.until("wykrycie bez kluczy", func() bool { return r.ent("tuya:bfgniazdko33aaaa").Status == "Czeka na klucz" })
+	r.setup("tuya", "account", obj{"code": "x y"}, "Wpisz kod")
+	r.setup("tuya", "account", obj{"code": "zlykod"}, "user code error")
+	res, err := r.m.Setup("tuya", "account", obj{"code": " KOD123 "})
+	if m, _ := res.(map[string]any); err != nil || m["qr"] != "tuyaSmart--qrLogin?token=tok-1" || m["then"] != "scan" {
+		t.Fatal(res, err)
+	}
+	if res, err = r.m.Setup("tuya", "scan", nil); err != nil || res.(map[string]any)["wait"] != true {
+		t.Fatal(res, err)
+	}
+	fake(t, obj{"tuyaqr": obj{"scanned": true}})
+	r.setup("tuya", "scan", nil, "Połączone urządzenia: 4. Pominięto urządzenia za bramką (Zigbee, Bluetooth): 1.")
+	if fake(t, nil)["tuyaqr"]["expired"] != true {
+		t.Error("panel nie wylogował się z konta")
+	}
+	r.until("urządzenie działa", func() bool {
+		x := r.ent("tuya:bfgniazdko33aaaa")
+		return x.Name == "Lampka biurko" && (x.State == "on" || x.State == "off")
+	})
 }

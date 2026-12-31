@@ -277,7 +277,7 @@ function publishNow() {
   for (const id in seen) if (!known[id]) out.push({ id, name: 'Tuya ' + id.slice(-5), kind: 'switch', detail: id, icon: 'key', state: 'offline', link: seen[id].ip, status: 'Czeka na klucz', label: 'Brak klucza' });
   entities.set(out);
   const n = Object.keys(known).filter(id => !known[id].sub).length, k = Object.keys(seen).filter(x => !known[x]).length;
-  status(n ? `Połączone urządzenia: ${on} z ${n}` + (k ? `, bez klucza: ${k}` : '') : k ? `Znalezione urządzenia bez klucza: ${k}` : 'Dodaj klucze urządzeń', n > 0 && on === n);
+  status(n ? `Połączone urządzenia: ${on} z ${n}` + (k ? `, bez klucza: ${k}` : '') : k ? `Znalezione urządzenia bez klucza: ${k}` : 'Połącz konto Smart Life', n > 0 && on === n);
 }
 
 function save() { store.set('devices', known); }
@@ -314,6 +314,66 @@ function found(buf, ip) {
 
 // ---- jednorazowe pobranie kluczy ----
 
+// Zapisuje klucze z konta i łączy się z urządzeniami.
+function take(list) {
+  let n = 0;
+  for (const d of list) {
+    if (!d.local_key) continue;
+    const old = known[d.id];
+    const changed = old && old.key !== d.local_key;
+    known[d.id] = Object.assign({}, old, { name: d.name, key: d.local_key, category: d.category, sub: !!d.sub || undefined });
+    if (changed && links[d.id]) { links[d.id].stop(); delete links[d.id]; }
+    if (seen[d.id]) Object.assign(known[d.id], seen[d.id]);
+    if (!d.sub) n++;
+  }
+  save(); connect();
+  const sub = list.filter(d => d.sub).length;
+  return `Połączone urządzenia: ${n}.` + (sub ? ` Pominięto urządzenia za bramką (Zigbee, Bluetooth): ${sub}.` : '');
+}
+
+// Logowanie kodem QR w aplikacji Smart Life albo Tuya Smart. Tą drogą łączy się z Tuya Home Assistant,
+// a jego identyfikator jest jawny. Zgodę daje użytkownik w aplikacji, hasła panel nie widzi.
+const QR = 'https://apigw.iotbing.com/v1.0/m/life/home-assistant/qrcode/tokens', CLIENT = 'HA_3y9q4ak7g4ephrvke';
+let login = null; // { code, token }
+async function askQR(url, method) {
+  const r = await http({ method, url, timeout: 15000 });
+  try { return JSON.parse(r.body); } catch (e) { throw new Error('Tuya odpowiedziała błędem ' + r.status); }
+}
+async function startLogin(code) {
+  if (!/^\w{3,40}$/.test(code)) throw new Error('Wpisz kod użytkownika z aplikacji Smart Life');
+  const j = await askQR(`${QR}?clientid=${CLIENT}&usercode=${code}&schema=haauthorize`, 'POST');
+  if (!j.success || !j.result || !j.result.qrcode) throw new Error('Tuya nie przyjęła kodu użytkownika: ' + (j.msg || j.code));
+  login = { code, token: j.result.qrcode };
+  return { qr: 'tuyaSmart--qrLogin?token=' + login.token, then: 'scan', message: 'Zeskanuj ten kod w aplikacji Smart Life i potwierdź' };
+}
+async function finishLogin() {
+  if (!login) throw new Error('Zacznij łączenie od nowa');
+  const j = await askQR(`${QR}/${encodeURIComponent(login.token)}?clientid=${CLIENT}&usercode=${login.code}`, 'GET');
+  if (!j.success || !j.result || !j.result.access_token) return { wait: true };
+  const a = j.result; login = null;
+  const list = [];
+  for (const h of await share(a, 'GET', '/v1.0/m/life/users/homes') || []) list.push(...(await share(a, 'GET', '/v1.0/m/life/ha/home/devices', { homeId: String(h.ownerId) }) || []));
+  // Klucze już są, więc dostęp do konta nie jest dłużej potrzebny.
+  await share(a, 'POST', '/v1.0/m/token/terminal/expire', null, { accessToken: a.access_token, terminalId: a.terminal_id }).catch(e => log('wylogowanie z Tuya:', e.message));
+  if (!list.length) throw new Error('Na tym koncie nie ma urządzeń. Udostępnione od innej osoby musi połączyć jej konto');
+  return { message: take(list) };
+}
+// Zapytanie do konta: treść i odpowiedź są zaszyfrowane kluczem wyliczonym z numeru zapytania i żetonu.
+async function share(a, method, path, query, body) {
+  const x = bytes.hex(crypto.random(16)), rid = [x.slice(0, 8), x.slice(8, 12), x.slice(12, 16), x.slice(16, 20), x.slice(20)].join('-');
+  const hash = bytes.hex(crypto.md5(rid + a.refresh_token)), secret = bytes.hex(crypto.hmac(rid, hash)).slice(0, 16);
+  const seal = o => { const nonce = crypto.random(12); return o ? bytes.b64(nonce) + bytes.b64(crypto.gcmEncrypt(secret, nonce, JSON.stringify(o), '')) : ''; };
+  const q = seal(query), b = seal(body), headers = { 'X-appKey': CLIENT, 'X-requestId': rid, 'X-time': String(Date.now()), 'X-token': a.access_token };
+  headers['X-sign'] = bytes.hex(crypto.hmac(hash, Object.keys(headers).map(k => k + '=' + headers[k]).join('||') + q + b));
+  if (b) headers['Content-Type'] = 'application/json';
+  const r = await http({ method, url: a.endpoint + path + (q ? '?encdata=' + encodeURIComponent(q) : ''), headers, body: b ? JSON.stringify({ encdata: b }) : undefined, timeout: 15000 });
+  let j; try { j = JSON.parse(r.body); } catch (e) { throw new Error('Tuya odpowiedziała błędem ' + r.status); }
+  if (!j.success) throw new Error('Tuya: ' + (j.msg || j.code));
+  if (typeof j.result !== 'string') return j.result;
+  const d = bytes.fromB64(j.result), t = bytes.text(crypto.gcmDecrypt(secret, d.slice(0, 12), d.slice(12), ''));
+  try { return JSON.parse(t); } catch (e) { return t; }
+}
+
 async function cloudKeys(input) {
   const host = HOSTS[input.region || 'eu'];
   const cid = String(input.accessId || '').trim(), secret = String(input.secret || '').trim();
@@ -338,20 +398,8 @@ async function cloudKeys(input) {
     row = r.last_row_key;
     if (!r.has_more) break;
   }
-  let n = 0;
-  for (const d of list) {
-    if (!d.local_key) continue;
-    const old = known[d.id];
-    const changed = old && old.key !== d.local_key;
-    known[d.id] = Object.assign({}, old, { name: d.name, key: d.local_key, category: d.category, sub: !!d.sub || undefined });
-    if (changed && links[d.id]) { links[d.id].stop(); delete links[d.id]; }
-    if (seen[d.id]) Object.assign(known[d.id], seen[d.id]);
-    if (!d.sub) n++;
-  }
-  save(); connect();
   if (!list.length) return { message: 'Konto działa, ale nie ma na nim urządzeń. Połącz projekt z aplikacją Smart Life w zakładce Devices.' };
-  const sub = list.filter(d => d.sub).length;
-  return { message: `Pobrano klucze: ${n}.` + (sub ? ` Pominięto urządzenia za bramką (Zigbee, Bluetooth): ${sub}.` : '') };
+  return { message: take(list) };
 }
 
 const target = id => {
@@ -383,6 +431,8 @@ module.exports = {
     await l.set(dps);
   },
   async setup(step, input) {
+    if (step === 'account') return startLogin(String(input.code || '').trim());
+    if (step === 'scan') return finishLogin();
     if (step === 'cloud') return cloudKeys(input);
     const id = String(input.id || '').trim();
     if (!id) throw new Error('Wpisz ID urządzenia');

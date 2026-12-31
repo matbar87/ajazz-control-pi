@@ -31,6 +31,7 @@ type Look struct {
 	Label string `json:"label,omitempty"`
 	Bg    string `json:"bg,omitempty"`
 	Fg    string `json:"fg,omitempty"`
+	Tint  string `json:"tint,omitempty"` // kolor ikony albo dużego tekstu, gdy ma być inny niż napisu
 	Bar   *Bar   `json:"bar,omitempty"`
 	Theme string `json:"theme,omitempty"`
 	Full  bool   `json:"full,omitempty"` // własna ikona zajmuje cały klawisz
@@ -183,6 +184,10 @@ func drawKey(l Look, n int) *image.RGBA {
 	if c, ok := Color(l.Fg); ok {
 		fg = c
 	}
+	ink := fg
+	if c, ok := Color(l.Tint); ok {
+		ink = c
+	}
 	fill(im, im.Bounds(), bg)
 	s := float64(n)
 	if l.Bar != nil {
@@ -210,7 +215,7 @@ func drawKey(l Look, n int) *image.RGBA {
 	icon := l.Icon != "" && l.Big == ""
 	var tint *color.RGBA
 	if own && pic.mono {
-		tint = &fg
+		tint = &ink
 	}
 	if own && icon && l.Full {
 		pic.draw(im, im.Bounds(), tint)
@@ -222,7 +227,7 @@ func drawKey(l Look, n int) *image.RGBA {
 	}
 	glyph := func(x, y, size, width float64) {
 		if !own {
-			t.icon(im, iconPath(l.Icon), x, y, size/24, width, fg)
+			t.icon(im, iconPath(l.Icon), x, y, size/24, width, ink)
 			return
 		}
 		pic.draw(im, image.Rect(int(x+0.5), int(y+0.5), int(x+size+0.5), int(y+size+0.5)), tint)
@@ -231,12 +236,12 @@ func drawKey(l Look, n int) *image.RGBA {
 	case l.Label == "" && icon:
 		glyph(s*0.18, s*0.18, s*0.64, 1.9)
 	case l.Label == "":
-		text(im, l.Big, true, s*0.62, s*0.24, s/2, s*0.71, s*0.92, fg)
+		text(im, l.Big, true, s*0.62, s*0.24, s/2, s*0.71, s*0.92, ink)
 	default:
 		if icon {
 			glyph(s*0.235, s*0.10, s*0.53, 2)
 		} else {
-			text(im, l.Big, true, s*0.46, s*0.22, s/2, s*0.53, s*0.92, fg)
+			text(im, l.Big, true, s*0.46, s*0.22, s/2, s*0.53, s*0.92, ink)
 		}
 		text(im, l.Label, false, s*0.235, s*0.19, s/2, s*0.88, s*0.94, fg)
 	}

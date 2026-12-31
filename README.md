@@ -54,8 +54,8 @@ hasło awaryjne jest w pliku `HASLO.txt` na karcie.
 
 | Moduł | Co obsługuje | Czego wymaga |
 |---|---|---|
-| Tuya | gniazdka, listwy, lampy przez Wi-Fi | kluczy pobranych raz z iot.tuya.com albo wpisanych ręcznie |
-| Sonoff | gniazdka i przekaźniki w sieci domowej | trybu DIY albo klucza urządzenia |
+| Tuya | gniazdka, listwy, lampy przez Wi-Fi | zeskanowania raz kodu QR w aplikacji Smart Life |
+| Sonoff | gniazdka i przekaźniki w sieci domowej | trybu DIY albo jednorazowego logowania do eWeLink z kluczem z dev.ewelink.cc |
 | Sonos | Sonos i IKEA Symfonisk | niczego |
 | Chromecast | telewizory i ekrany Google Cast | niczego |
 | Spotify | sterowanie odtwarzaniem | konta Premium i własnego Client ID |
@@ -88,7 +88,7 @@ Ze sklepu:
 
 - Google nie udostępnia listy urządzeń z Google Home, dlatego panel łączy się z urządzeniami bezpośrednio.
 - Urządzeń Tuya podłączonych przez bramkę Zigbee lub Bluetooth moduł Tuya nie obsługuje.
-- Moduł Sonoff nie loguje się do chmury eWeLink.
+- Moduł Sonoff steruje tylko w sieci domowej, więc urządzenie musi mieć w eWeLink włączone sterowanie LAN.
 - Moduł Xiaomi nie pokazuje obrazu z kamery i nie wysyła odkurzacza do wybranych pokoi.
 - Starsza rewizja panelu (USB `0300:1001`–`1003`) nie zgłasza puszczenia klawisza, więc nie ma w niej akcji „po przytrzymaniu”.
 

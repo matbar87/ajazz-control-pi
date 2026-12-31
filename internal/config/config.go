@@ -32,6 +32,7 @@ type Override struct {
 	Big   string  `json:"big,omitempty"`
 	Bg    string  `json:"bg,omitempty"`
 	Fg    string  `json:"fg,omitempty"`
+	Tint  string  `json:"tint,omitempty"` // kolor ikony
 	Full  bool    `json:"full,omitempty"` // własna ikona na cały klawisz
 }
 

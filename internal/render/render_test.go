@@ -147,3 +147,25 @@ func TestBlack(t *testing.T) {
 		t.Error("rogi kolorowego klawisza")
 	}
 }
+
+// Kolor ikony nie zmienia koloru napisu.
+func TestTint(t *testing.T) {
+	has := func(l Look, want color.RGBA, y0, y1 int) bool {
+		im := Key(l, 128)
+		for y := y0; y < y1; y++ {
+			for x := range 128 {
+				if im.RGBAAt(x, y) == want {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	pink, white := color.RGBA{0xFF, 0x5F, 0xB0, 255}, color.RGBA{255, 255, 255, 255}
+	for _, l := range []Look{{Icon: "lamp"}, {Big: "21"}} {
+		l.State, l.Label, l.Tint, l.Fg = "off", "Nazwa", "#FF5FB0", "#FFFFFF"
+		if !has(l, pink, 0, 80) || has(l, white, 0, 80) || !has(l, white, 95, 128) || has(l, pink, 95, 128) {
+			t.Errorf("kolory: %+v", l)
+		}
+	}
+}

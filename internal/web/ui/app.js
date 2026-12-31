@@ -294,7 +294,19 @@ function actionEditor(label, value, set, prefer) {
 const holdEditor = (o) => view.panel && !view.hold ? h('p.hint', null, 'Ta wersja panelu nie wykrywa przytrzymania.')
   : actionEditor('Po przytrzymaniu', o.hold, v => change(() => { o.hold = v; }));
 
-const SW = [['#FFB020', '#1A1300', 'Bursztynowe'], ['#262C31', '#C3CCD2', 'Grafitowe'], ['#0F1214', '#EEF1F3', 'Czarne'], ['#1F5FD0', '#FFFFFF', 'Niebieskie'], ['#0E6B5C', '#FFFFFF', 'Morskie'], ['#A3211B', '#FFFFFF', 'Czerwone'], ['#EEF1F3', '#14181B', 'Białe']];
+const SW = [['#000000', '#EEF1F3', 'Czarne'], ['#FFB020', '#1A1300', 'Bursztynowe'], ['#262C31', '#C3CCD2', 'Grafitowe'], ['#1F5FD0', '#FFFFFF', 'Niebieskie'], ['#0E6B5C', '#FFFFFF', 'Morskie'], ['#A3211B', '#FFFFFF', 'Czerwone'], ['#EEF1F3', '#14181B', 'Białe']];
+
+const INK = [['#FFFFFF', 'Biały'], ['#FFB020', 'Bursztynowy'], ['#FF5A4F', 'Czerwony'], ['#FF5FB0', 'Różowy'], ['#B58CFF', 'Fioletowy'], ['#4DA3FF', 'Niebieski'], ['#3CD6C4', 'Morski'], ['#5BD75B', 'Zielony'], ['#14181B', 'Czarny']];
+// Próbki kolorów, dowolny kolor i powrót do koloru z motywu.
+function colorRow(label, list, value, set) {
+  const own = value && !list.some(c => c[0] === value);
+  return h('div.f', { role: 'group', 'aria-label': label }, h('span', null, label), h('div.sw', null,
+    list.map(c => h('button', { type: 'button', style: 'background:' + c[0], title: c[1], 'aria-label': c[1], 'aria-pressed': String(value === c[0]), onclick: () => set(value === c[0] ? undefined : c[0]) })),
+    h('label.own', { title: 'Dowolny kolor', class: own ? 'on' : '', style: own ? 'background:' + value : '' }, h('input', { type: 'color', value: value || '#4DA3FF', 'aria-label': label + ': dowolny kolor', onchange: x => set(x.target.value.toUpperCase()) })),
+    value && h('button.btn.small.auto', { type: 'button', 'aria-label': label + ': z motywu', onclick: () => set(undefined) }, 'Z motywu')));
+}
+// Czytelny napis na wybranym tle, tak samo jak w render.Ink.
+const inkOn = c => { const n = parseInt(c.slice(1), 16); return 299 * (n >> 16) + 587 * (n >> 8 & 255) + 114 * (n & 255) > 140000 ? '#14181B' : '#FFFFFF'; };
 
 function keyForm() {
   const pg = layout.pages[page], k = pg.keys[sel.i];
@@ -322,7 +334,9 @@ function keyForm() {
     h('div.row', { style: 'flex-wrap:nowrap;gap:16px' }, img, h('div', null, h('h2', null, e.name || 'Klawisz'), h('span.dim', null, modName(k.entity)))),
     what, field('Nazwa na klawiszu', name),
     h('div.f', null, h('span', null, 'Wygląd w stanie'), h('div.seg', null, states.map(s => h('button', { type: 'button', 'aria-pressed': String(s === look), onclick: () => { look = s; draw(); } }, STATES[s] || 'Zwykły')))),
-    h('div.f', { role: 'group', 'aria-label': 'Tło klawisza' }, h('span', null, 'Tło'), h('div.sw', null, SW.map(c => h('button', { type: 'button', style: 'background:' + c[0], title: c[2], 'aria-label': c[2], 'aria-pressed': String(o.bg === c[0]), onclick: () => setLook(o.bg === c[0] ? { bg: undefined, fg: undefined } : { bg: c[0], fg: c[1] }) })))),
+    colorRow('Kolor ikony', INK, o.tint, v => setLook({ tint: v })),
+    colorRow('Kolor napisu', INK, o.fg, v => setLook({ fg: v })),
+    colorRow('Tło', SW.map(c => [c[0], c[2]]), o.bg, v => setLook({ bg: v, fg: v && ((SW.find(c => c[0] === v) || [])[1] || inkOn(v)) })),
     field(states.length > 2 ? `Inny napis w stanie „${(STATES[look] || '').toLowerCase()}”` : 'Inny napis w tym stanie', label),
     h('details', { open: iconsOpen, ontoggle: x => { iconsOpen = x.target.open; } }, h('summary', null, 'Ikona lub własny tekst'), h('div.col', null,
       h('label.check', null, h('input', { type: 'checkbox', checked: sameIcon, onchange: x => { sameIcon = x.target.checked; } }), 'Ta sama ikona w każdym stanie'),
@@ -535,9 +549,11 @@ function drawShop() {
       m.away ? act('Zainstaluj', 'main', async () => { await api('POST', 'store/' + m.id, {}); await refresh(); detail(); toast('Zainstalowano ' + m.name); })
         : m.enabled ? [
           (m.settings || []).length ? moduleForm(m.settings, m, 'Zapisz ustawienia', async v => { await api('POST', 'modules/' + m.id, v); toast('Zapisano'); setTimeout(() => refresh().then(status), 1500); }) : null,
-          (m.setup || []).map(s => moduleForm(s.fields || [], null, s.label, async v => {
+          steps(m.setup || [], s => moduleForm(s.fields || [], null, s.label, async v => {
             const win = s.id === 'login' ? window.open('about:blank', '_blank') : null;
             let r; try { r = await api('POST', `modules/${m.id}/setup/${s.id}`, v); } catch (e) { if (win) win.close(); throw e; }
+            if (r && r.qr) r = await scan(m.id, r);
+            if (!r) return;
             if (r && r.open) { if (win) { win.opener = null; win.location = r.open; } else location.href = r.open; }
             toast((r && r.message) || 'Gotowe'); setTimeout(() => refresh().then(status), 1000);
           }, s)),
@@ -552,6 +568,26 @@ function drawShop() {
   return h('main.wrap', null, h('div', null, h('h1', null, 'Sklep z modułami'), note), h('div.shop', null, grid, aside));
 }
 const newer = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i]; return false; };
+
+// Kroki potrzebne prawie każdemu są od razu widoczne, reszta czeka zwinięta.
+const steps = (list, draw) => [list.filter(s => !s.more).map(draw), list.some(s => s.more) && h('details', null, h('summary', null, 'Inne sposoby'), h('div.col', null, list.filter(s => s.more).map(draw)))];
+// Pokazuje kod QR i pyta moduł, czy został już zeskanowany.
+function scan(id, r) {
+  return new Promise((ok, no) => {
+    const end = Date.now() + 180000;
+    const box = h('dialog.qr', { onclose: () => { box.remove(); ok(null); } }, h('h2', null, r.message), h('img', { alt: 'Kod QR', src: '/api/qr.png?' + new URLSearchParams({ text: r.qr }) }),
+      h('p.hint', null, 'Konfigurator jest otwarty na tym samym telefonie? Zrób zrzut ekranu i wczytaj go w skanerze aplikacji z galerii.'), h('button.btn', { type: 'button', onclick: () => box.close() }, 'Anuluj'));
+    document.body.append(box); box.showModal();
+    const ask = async () => {
+      if (!box.open) return;
+      let x; try { x = await api('POST', `modules/${id}/setup/${r.then}`, {}); } catch (e) { no(e); return box.close(); }
+      if (!x || !x.wait) { ok(x || {}); return box.close(); }
+      if (Date.now() > end) { no(new Error('Kod stracił ważność. Spróbuj jeszcze raz')); return box.close(); }
+      setTimeout(ask, 2500);
+    };
+    setTimeout(ask, 2500);
+  });
+}
 
 function moduleForm(fields, m, label, submit, step) {
   const get = {};

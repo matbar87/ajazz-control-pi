@@ -50,7 +50,7 @@ module.exports = {
 |---|---|
 | `id` | małe litery, cyfry i myślniki, 2–31 znaków, zaczyna się literą |
 | `version` | `1.2.3`; sklep proponuje aktualizację, gdy numer wzrośnie |
-| `api` | `1`; `2`, gdy moduł używa rzeczy oznaczonych niżej jako *api 2*. Starszy system poprosi wtedy o aktualizację |
+| `api` | `1`; `2`, gdy moduł używa rzeczy oznaczonych niżej jako *api 2*, i podobnie `3`. Starszy system poprosi wtedy o aktualizację |
 | `description`, `about`, `needs` | krótki opis, dłuższy opis, czego potrzebuje użytkownik |
 | `permissions.http` | serwery w internecie, tylko HTTPS: `["api.example.com", "*.example.com"]` |
 | `permissions.lan` | `true`, gdy moduł łączy się z urządzeniami w domu |
@@ -58,7 +58,7 @@ module.exports = {
 | `permissions.players` | *api 2*: `true`, gdy włącza coś na głośnikach i ekranach z innych modułów |
 | `permissions.ble` | `true`, gdy odbiera ogłoszenia czujników Bluetooth |
 | `settings` | pola formularza: `id`, `type`, `label`, `help`, `default`, `options` (`[{value, label}]`) |
-| `setup` | czynności z przyciskiem: `id`, `label`, `help`, `fields` |
+| `setup` | czynności z przyciskiem: `id`, `label`, `help`, `fields`; *api 3*: `more: true` chowa rzadziej potrzebną czynność pod „Inne sposoby” |
 
 Typy pól: `text`, `password`, `select`, `checkbox`, `list` (kilka wierszy; w kodzie to jeden tekst z podziałem na linie).
 Hasła nie wracają do przeglądarki. Zmiana ustawień uruchamia moduł od nowa.
@@ -71,7 +71,7 @@ Hasła nie wracają do przeglądarki. Zmiana ustawień uruchamia moduł od nowa.
 | `action(id, action, value)` | użytkownik wydał polecenie; wyjątek pokaże na klawiszu „Błąd” |
 | `level(id, level, value)` | pokrętło lub suwak ustawia poziom; wysyłana jest zawsze ostatnia wartość |
 | `play(id, media)` | *api 2*: inny moduł chce odtworzyć `media.url` (`type`, `title`) na głośniku, który ma `plays: true` |
-| `setup(step, input)` | użytkownik nacisnął przycisk z `setup`; zwróć `{ message: '…' }` albo `{ message, open: 'https://…' }` |
+| `setup(step, input)` | użytkownik nacisnął przycisk z `setup`; zwróć `{ message: '…' }` albo `{ message, open: 'https://…' }`; *api 3*: `{ message, qr: 'tekst', then: 'krok' }` pokazuje kod QR i co 2,5 s woła `setup('krok')`, dopóki ten zwraca `{ wait: true }` |
 
 Polecenie musi skończyć się w 10 sekund. Moduł, który zajmie procesor na dłużej niż 10 sekund, zostanie zatrzymany
 i uruchomiony ponownie.

@@ -46,6 +46,52 @@ function publish() {
   status(n ? `Połączone urządzenia: ${ok} z ${n}` : 'Nie widzę urządzeń Sonoff w sieci', n > 0 && ok === n);
 }
 
+// ---- konto eWeLink ----
+// Oficjalne logowanie OAuth z własnym identyfikatorem aplikacji z dev.ewelink.cc. Hasło widzi tylko strona eWeLink.
+const REDIRECT = 'http://127.0.0.1:8888/callback';
+const API = { eu: 'https://eu-apia.coolkit.cc', us: 'https://us-apia.coolkit.cc', as: 'https://as-apia.coolkit.cc', cn: 'https://cn-apia.coolkit.cn' };
+const sign = (secret, text) => bytes.b64(crypto.hmac(secret, text));
+const nonce = () => bytes.hex(crypto.random(4));
+let pending = null; // { id, secret, state }
+
+async function cloud(url, opts) {
+  const r = await http(Object.assign({ url, timeout: 15000 }, opts));
+  let j; try { j = JSON.parse(r.body); } catch (e) { throw new Error('eWeLink odpowiedział błędem ' + r.status); }
+  if (j.error) throw new Error('eWeLink: ' + (j.msg || 'błąd ' + j.error));
+  return j.data || {};
+}
+function login(input) {
+  const id = String(input.appId || '').trim(), secret = String(input.secret || '').trim();
+  if (!id || !secret) throw new Error('Wpisz APP ID i APP SECRET');
+  const seq = String(Date.now()), state = bytes.hex(crypto.random(8));
+  pending = { id, secret, state };
+  const q = { clientId: id, redirectUrl: REDIRECT, grantType: 'authorization_code', state, nonce: nonce(), seq, authorization: sign(secret, id + '_' + seq) };
+  return { open: 'https://c2ccdn.coolkit.cc/oauth/index.html?' + Object.keys(q).map(k => k + '=' + encodeURIComponent(q[k])).join('&'), message: 'Zaloguj się w nowej karcie, a potem wklej adres poniżej.' };
+}
+async function finish(input) {
+  if (!pending) throw new Error('Zacznij od logowania do eWeLink');
+  const p = pending, get = k => decodeURIComponent((new RegExp('[?&]' + k + '=([^&#]+)').exec(String(input.url || '')) || [])[1] || '');
+  if (!get('code') || get('state') !== p.state) throw new Error('To nie jest adres z ostatniego logowania');
+  const host = API[get('region') || 'eu'];
+  if (!host) throw new Error('Nieznany region konta');
+  const body = JSON.stringify({ redirectUrl: REDIRECT, code: get('code'), grantType: 'authorization_code' });
+  const a = await cloud(host + '/v2/user/oauth/token', { method: 'POST', body, headers: { 'Content-Type': 'application/json', 'X-CK-Appid': p.id, 'X-CK-Nonce': nonce(), Authorization: 'Sign ' + sign(p.secret, body) } });
+  pending = null; // kod działa tylko raz
+  const headers = { 'X-CK-Appid': p.id, Authorization: 'Bearer ' + a.accessToken };
+  const homes = (await cloud(host + '/v2/family', { headers })).familyList || [];
+  let n = 0;
+  for (const f of homes) for (const t of (await cloud(host + '/v2/device/thing?num=0&familyid=' + encodeURIComponent(f.id), { headers })).thingList || []) {
+    const d = t.itemData || {};
+    if (!d.deviceid || !d.devicekey) continue;
+    saved[d.deviceid] = { name: d.name || 'Sonoff ' + d.deviceid.slice(-4), key: d.devicekey }; n++;
+    if (devs[d.deviceid]) onService(devs[d.deviceid].last);
+  }
+  if (!n) throw new Error('eWeLink nie podał kluczy żadnego urządzenia');
+  store.set('devices', saved); publish();
+  const here = Object.keys(devs).filter(id => saved[id] && !devs[id].why).length;
+  return { message: `Pobrane urządzenia: ${n}, widoczne teraz w sieci: ${here}.` + (here < n ? ' Pozostałym włącz sterowanie LAN w aplikacji eWeLink. Nie każdy model je ma.' : '') };
+}
+
 module.exports = {
   start() { publish(); net.mdns('_ewelink._tcp', onService); setInterval(publish, 60000); },
   async action(eid, what) {
@@ -64,7 +110,9 @@ module.exports = {
     if (r.status !== 200 || j.error) throw new Error('Urządzenie odmówiło, błąd ' + (j.error || r.status));
     d.sw[o] = on; d.seen = Date.now(); publish();
   },
-  setup(step, input) {
+  async setup(step, input) {
+    if (step === 'login') return login(input);
+    if (step === 'finish') return finish(input);
     const id = String(input.id || '').trim(), key = String(input.key || '').trim();
     if (!/^[0-9a-f]{10}$/i.test(id)) throw new Error('ID urządzenia ma 10 znaków');
     saved[id] = { name: String(input.name || '').trim() || (saved[id] || {}).name || 'Sonoff ' + id.slice(-4), key: key || (saved[id] || {}).key };

@@ -304,6 +304,9 @@ func (e *Engine) resolve(k *config.Key, state string) render.Look {
 		if o.Fg != "" {
 			l.Fg = o.Fg
 		}
+		if o.Tint != "" {
+			l.Tint = o.Tint
+		}
 	}
 	if c, ok := render.Color(x.Color); ok && l.Bg == "" && (l.State == "on" || l.State == "info") {
 		l.Bg = x.Color

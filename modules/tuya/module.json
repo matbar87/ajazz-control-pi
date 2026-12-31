@@ -1,20 +1,27 @@
 {
   "id": "tuya",
   "name": "Tuya",
-  "version": "1.0.0",
-  "api": 1,
+  "version": "1.1.0",
+  "api": 3,
   "icon": "plug",
   "description": "Gniazdka, lampy i taśmy Tuya / Smart Life.",
   "about": "Włącza, ściemnia i mierzy pobór mocy. Po pobraniu kluczy łączy się z urządzeniami bezpośrednio w sieci domowej, bez chmury.",
-  "needs": "Kluczy urządzeń. Pobierzesz je raz z platformy Tuya IoT albo wpiszesz ręcznie.",
+  "needs": "Konta w aplikacji Smart Life albo Tuya Smart. Wystarczy raz zeskanować kod.",
   "permissions": {
     "lan": true,
-    "http": ["openapi.tuyaeu.com", "openapi-weaz.tuyaeu.com", "openapi.tuyaus.com", "openapi-ueaz.tuyaus.com", "openapi.tuyacn.com", "openapi.tuyain.com"]
+    "http": ["*.iotbing.com", "*.tuyaeu.com", "*.tuyaus.com", "*.tuyacn.com", "*.tuyain.com"]
   },
   "setup": [
     {
+      "id": "account",
+      "label": "Połącz konto Smart Life",
+      "help": "W aplikacji Smart Life lub Tuya Smart otwórz Ja → ikona koła zębatego → Konto i bezpieczeństwo → Kod użytkownika i przepisz go tutaj. Potem pokażę kod QR do zeskanowania tą samą aplikacją. W prośbie o zgodę zobaczysz nazwę Home Assistant, bo panel łączy się tą samą drogą. Panel pobierze nazwy i klucze wszystkich urządzeń i się wyloguje. Po dodaniu nowego urządzenia powtórz łączenie.",
+      "fields": [{ "id": "code", "type": "text", "label": "Kod użytkownika" }]
+    },
+    {
       "id": "cloud",
-      "label": "Pobierz klucze z konta Tuya",
+      "more": true,
+      "label": "Pobierz klucze przez projekt na iot.tuya.com",
       "help": "Na iot.tuya.com utwórz projekt (Cloud → Development), w zakładce Devices połącz go z aplikacją Smart Life kodem QR i przepisz dane z zakładki Overview. Danych logowania nie zapisuję, zostają tylko klucze urządzeń.",
       "fields": [
         { "id": "region", "type": "select", "label": "Centrum danych projektu", "default": "eu", "options": [
@@ -27,6 +34,7 @@
     },
     {
       "id": "manual",
+      "more": true,
       "label": "Dodaj urządzenie ręcznie",
       "fields": [
         { "id": "name", "type": "text", "label": "Nazwa" },
@@ -37,6 +45,7 @@
     },
     {
       "id": "forget",
+      "more": true,
       "label": "Usuń urządzenie",
       "fields": [{ "id": "id", "type": "text", "label": "ID urządzenia (Device ID)" }]
     }
