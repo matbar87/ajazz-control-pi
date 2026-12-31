@@ -17,5 +17,6 @@ jobs:
       - run: |
           python3 -m venv ~/v && ~/v/bin/pip -q install -r test/requirements.txt
           test -z "$(gofmt -l .)" && go vet ./...
+      - run: sudo sysctl -w net.ipv4.ip_unprivileged_port_start=0 # atrapy urządzeń słuchają na portach 80 i 443
       - run: go test ./...
         env: { FAKES_PYTHON: /home/runner/v/bin/python }

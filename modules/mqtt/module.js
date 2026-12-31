@@ -121,7 +121,7 @@ function showNow() {
       const id = `${d.id}.${p.prop || p.pos}`, name = p.end && main > 1 ? `${d.name} ${p.end}` : d.name;
       if (p.kind === 'cover') {
         const v = p.pos && s[p.pos];
-        out.push({ id, name, kind: 'switch', icon: 'gate', detail: 'roleta', link: 'MQTT', state: gone ? 'offline' : v === 0 || s[p.prop] === 'CLOSE' ? 'off' : 'on', status: gone ? 'Brak odpowiedzi' : v === undefined ? 'Stan nieznany' : v === 0 ? 'Zamknięta' : `Otwarta na ${v}%`,
+        out.push({ id, name, kind: 'switch', icon: 'gate', detail: 'roleta', link: 'MQTT', state: gone ? 'offline' : (v === undefined ? s[p.prop] === 'CLOSE' : v === 0) ? 'off' : 'on', status: gone ? 'Brak odpowiedzi' : v === undefined ? 'Stan nieznany' : v === 0 ? 'Zamknięta' : `Otwarta na ${v}%`,
           actions: [{ id: 'toggle', label: 'Otwórz lub zamknij' }, { id: 'open', label: 'Otwórz' }, { id: 'close', label: 'Zamknij' }, { id: 'stop', label: 'Zatrzymaj' }], levels: p.pos ? [{ id: 'position', label: 'Otwarcie', value: v || 0 }] : [] });
       } else if (p.kind === 'value') {
         const [label, icon, unit] = VALUES[p.what], v = s[p.prop];

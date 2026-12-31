@@ -6,6 +6,7 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
+	"math"
 	"strconv"
 	"strings"
 	"sync"
@@ -40,12 +41,14 @@ type Bar struct {
 	Fill float64 `json:"fill"` // zapełnienie tego klawisza, 0–1
 }
 
+// Panel rysuje obrazek 64 × 64 w okienku, które pokazuje około 76 × 77 pikseli, i go nie skaluje.
+// Czarne tło zlewa się z tą ramką; ciemnoszare świeciłoby jako mniejszy kwadrat.
 var palette = map[string][2]string{
 	"on":      {"#FFB020", "#1A1300"},
-	"off":     {"#262C31", "#C3CCD2"},
-	"info":    {"#0F1214", "#EEF1F3"},
+	"off":     {"#000000", "#9CA8B0"},
+	"info":    {"#000000", "#EEF1F3"},
 	"nav":     {"#1F5FD0", "#FFFFFF"},
-	"offline": {"#1A1E21", "#C3CCD2"},
+	"offline": {"#000000", "#9CA8B0"},
 	"empty":   {"#000000", "#7D888F"},
 }
 
@@ -137,6 +140,31 @@ func iconPath(name string) string {
 func Key(l Look, n int) *image.RGBA {
 	mu.Lock()
 	defer mu.Unlock()
+	im := drawKey(l, n)
+	if l.Bar == nil {
+		round(im, float64(n)*0.14)
+	}
+	return im
+}
+
+// round zaokrągla rogi czernią, żeby kolorowy kafel wyglądał w większym okienku na zamierzony.
+func round(im *image.RGBA, r float64) {
+	n := im.Rect.Dx()
+	for y := range int(r) + 1 {
+		for x := range int(r) + 1 {
+			k := min(max(r+0.5-math.Hypot(r-float64(x)-0.5, r-float64(y)-0.5), 0), 1)
+			if float64(x)+0.5 > r || float64(y)+0.5 > r || k == 1 {
+				continue
+			}
+			for _, p := range [4][2]int{{x, y}, {n - 1 - x, y}, {x, n - 1 - y}, {n - 1 - x, n - 1 - y}} {
+				c := im.RGBAAt(p[0], p[1])
+				im.SetRGBA(p[0], p[1], color.RGBA{uint8(float64(c.R) * k), uint8(float64(c.G) * k), uint8(float64(c.B) * k), 255})
+			}
+		}
+	}
+}
+
+func drawKey(l Look, n int) *image.RGBA {
 	im := image.NewRGBA(image.Rect(0, 0, n, n))
 	t := theme(l.Theme)
 	bg, fg := t.state(l.State)

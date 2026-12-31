@@ -1,0 +1,68 @@
+const HEAD = { 'User-Agent': 'panel-ajazz/1.0' }, plain = s => String(s || '').toLowerCase();
+const known = store.get('stops') || {};
+const rows = String(settings.stops || '').split('\n').map(l => l.split('|').map(x => x.trim())).filter(l => l[0]).slice(0, 6).map((l, i) => ({
+  id: 'p' + (i + 1), ask: l[0], lines: plain(l[1]).split(/[,;\s]+/).filter(Boolean), way: plain(l[2]), walk: Math.max(0, parseInt(l[3]) || 0), list: [], error: '', ok: 0
+}));
+let api = '/api/v6/stoptimes';
+
+async function get(path) {
+  const r = await http({ url: 'https://api.transitous.org' + path, headers: HEAD, timeout: 15000 });
+  if (r.status === 429) throw Object.assign(new Error('Transitous prosi o rzadsze pytania'), { slow: true });
+  if (r.status !== 200) throw Object.assign(new Error('Transitous nie odpowiada, kod ' + r.status), { status: r.status });
+  return JSON.parse(r.body);
+}
+async function stop(s) {
+  if (known[s.ask]) return known[s.ask];
+  const list = await get('/api/v1/geocode?type=STOP&language=pl&text=' + encodeURIComponent(s.ask));
+  const m = list.find(x => x.type === 'STOP' && (x.country || 'PL') === 'PL') || list.find(x => x.type === 'STOP');
+  if (!m) throw Object.assign(new Error('Nie znam przystanku: ' + s.ask), { final: true });
+  const town = (m.areas || []).find(a => a.default) || (m.areas || [])[0];
+  known[s.ask] = { id: m.id, name: m.name + (town && !m.name.includes(town.name) ? ', ' + town.name : '') }; store.set('stops', known);
+  return known[s.ask];
+}
+async function load(s) {
+  const p = await stop(s), q = `?n=${s.lines.length || s.way ? 60 : 20}&withAlerts=false&stopId=${encodeURIComponent(p.id)}`;
+  let j;
+  try { j = await get(api + q); } catch (e) {
+    if (e.status !== 404 || api.includes('v1/')) throw e;
+    api = '/api/v1/stoptimes'; j = await get(api + q);
+  }
+  s.name = p.name; s.error = ''; s.ok = Date.now(); s.live = false;
+  s.list = (j.stopTimes || []).filter(t => !t.cancelled && !t.tripCancelled && t.place && (t.place.departure || t.place.scheduledDeparture)).map(t => ({
+    at: Date.parse(t.place.departure || t.place.scheduledDeparture), plan: Date.parse(t.place.scheduledDeparture || t.place.departure), line: t.routeShortName || t.displayName || '?', to: t.headsign || '', live: !!t.realTime
+  })).filter(t => (!s.lines.length || s.lines.includes(plain(t.line))) && (!s.way || plain(t.to).includes(s.way)));
+}
+function publish() {
+  const out = [];
+  for (const s of rows) {
+    const now = Date.now(), old = now - s.ok > 1800000, next = s.list.filter(t => t.at - now > s.walk * 60000 - 30000).slice(0, 3), name = s.name || s.ask;
+    const say = t => { const m = Math.max(0, Math.round((t.at - now) / 60000)), p = time.parts(t.at, ''); return m < 60 ? (m < 1 ? 'teraz' : m + ' min') : `${p.hour}:${String(p.minute).padStart(2, '0')}`; };
+    for (let i = 0; i < 3; i++) {
+      const t = next[i], late = t ? Math.round((t.at - t.plan) / 60000) : 0;
+      out.push({ id: `${s.id}.${i}`, name: `${name}: ${['najbliższy odjazd', 'drugi odjazd', 'trzeci odjazd'][i]}`, label: t ? `${t.line} ${t.to}`.trim() : 'Brak', kind: 'value', icon: 'bus', detail: 'odjazdy', state: old ? 'offline' : t ? (t.at - now < (s.walk + 3) * 60000 ? 'on' : 'info') : 'info', big: t && !old ? say(t) : '',
+        status: s.error && old ? s.error : t ? `${t.line} → ${t.to}: ${say(t)}${t.live ? (late > 0 ? `, spóźniony ${late} min` : ', na czas') : ', według rozkładu'}` : 'Brak odjazdów w najbliższym czasie' });
+    }
+    s.live = next.some(t => t.live);
+    boards.set(s.id, name, { title: name, note: 'Odjazdy, dane: transitous.org', items: s.list.filter(t => t.at > now).slice(0, 6).map(t => ({ icon: 'bus', big: say(t), label: `${t.line} ${t.to}` })) });
+  }
+  entities.set(out);
+  const bad = rows.find(s => s.error);
+  status(!rows.length ? 'Wpisz przystanek' : bad ? bad.error : 'Przystanki: ' + rows.map(s => s.name || s.ask).join('; '), rows.length > 0 && !bad);
+}
+
+module.exports = {
+  async start() {
+    publish();
+    if (!rows.length) return;
+    setInterval(publish, 10000);
+    for (;;) { // serwis utrzymują wolontariusze, więc pytamy tylko tak często, jak to coś zmienia
+      let slow = false;
+      for (const s of rows) {
+        if (s.dead) continue;
+        try { await load(s); } catch (e) { s.error = String(e.message || e); s.dead = e.final; slow = slow || e.slow; }
+        publish();
+      }
+      await sleep(slow ? 900000 : rows.some(s => s.live) ? 60000 : 300000);
+    }
+  }
+};

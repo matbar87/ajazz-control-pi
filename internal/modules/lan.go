@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -17,6 +18,8 @@ import (
 	"time"
 
 	"github.com/dop251/goja"
+
+	"github.com/matbar87/ajazz-control-pi/internal/core"
 )
 
 // lanTLS obsługuje urządzenia domowe: mają własne certyfikaty, a starsze telewizory i mostki także stare szyfry.
@@ -229,10 +232,10 @@ func (m *Manager) Players() []Player {
 // player znajduje moduł, do którego należy głośnik.
 func (m *Manager) player(id string) (*Runtime, string, error) {
 	mod, name, _ := strings.Cut(id, ":")
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	for _, x := range m.Engine.Entities() {
-		if e := m.mod[mod]; x.ID == id && x.Plays && e != nil && e.run != nil {
+	if slices.ContainsFunc(m.Engine.Entities(), func(x core.Entity) bool { return x.ID == id && x.Plays }) {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if e := m.mod[mod]; e != nil && e.run != nil {
 			return e.run, name, nil
 		}
 	}

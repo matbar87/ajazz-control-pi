@@ -1,0 +1,13 @@
+{
+  "id": "lgtv",
+  "name": "Telewizor LG",
+  "version": "1.0.0",
+  "api": 2,
+  "icon": "tv",
+  "description": "Włączanie, głośność, źródło i aplikacje.",
+  "about": "Steruje telewizorami LG z systemem webOS przez domową sieć. Żeby włączanie działało, włącz w telewizorze opcję „Włącz przez Wi-Fi” albo „LG Connect Apps”.",
+  "needs": "Telewizora LG z webOS i jednego potwierdzenia pilotem.",
+  "permissions": { "lan": true },
+  "settings": [],
+  "setup": [{ "id": "pair", "label": "Połącz telewizor", "help": "Włącz telewizor, naciśnij przycisk i potwierdź pilotem pytanie na ekranie.", "fields": [{ "id": "ip", "type": "text", "label": "Adres IP (tylko gdy telewizor nie znajdzie się sam)" }] }]
+}

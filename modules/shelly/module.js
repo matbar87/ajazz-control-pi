@@ -103,7 +103,7 @@ function publishNow() {
     const id = d.id + '.' + p.ch, gone = !d.ok, on = p.kind === 'cover' ? !(p.pos === 0) : p.on;
     if (seen[id]) continue;
     seen[id] = true;
-    const w = p.power !== undefined && p.on ? `, ${Math.round(p.power)} W` : '';
+    const w = p.power > 0 && p.on ? `, ${Math.round(p.power)} W` : '';
     const e = { id, name: p.name, icon: p.icon || { light: 'lamp', cover: 'gate' }[p.kind] || 'plug', link: gone ? 'Brak połączenia' : 'Lokalnie', kind: p.kind === 'cover' ? 'switch' : p.kind, detail: { switch: 'gniazdko lub przekaźnik', light: 'lampa', cover: 'roleta', value: 'czujnik' }[p.kind], levels: [],
       state: gone ? 'offline' : p.kind === 'value' ? 'info' : on ? 'on' : 'off' };
     if (p.kind === 'value') { e.big = p.big; e.status = gone ? d.why : p.big; }

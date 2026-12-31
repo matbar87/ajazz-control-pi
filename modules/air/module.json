@@ -1,0 +1,15 @@
+{
+  "id": "air",
+  "name": "Jakość powietrza",
+  "version": "1.0.0",
+  "api": 2,
+  "icon": "leaf",
+  "description": "Smog na najbliższej stacji pomiarowej.",
+  "about": "Klawisz zmienia kolor razem z indeksem jakości powietrza. Dane pochodzą z państwowych stacji GIOŚ (powietrze.gios.gov.pl) i zmieniają się co godzinę.",
+  "needs": "Nazwy miejscowości w Polsce.",
+  "permissions": { "http": ["api.gios.gov.pl", "geocoding-api.open-meteo.com"] },
+  "settings": [
+    { "id": "city", "type": "text", "label": "Miejscowość" },
+    { "id": "station", "type": "text", "label": "Stacja", "help": "Nieobowiązkowo. Fragment nazwy stacji, na przykład ulica. Bez tego moduł wybierze najbliższą." }
+  ]
+}

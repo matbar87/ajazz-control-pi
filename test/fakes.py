@@ -194,7 +194,7 @@ def sonos():
                 import xml.etree.ElementTree as ET
                 args = {e.tag: e.text or "" for e in ET.fromstring(b)[0][0]}
                 out, md = {}, f'<DIDL-Lite xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/" xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/"><item id="-1" parentID="-1"><dc:title>{esc(s["title"])}</dc:title></item></DIDL-Lite>'
-                if a not in ("GetVolume", "GetMute", "GetTransportInfo", "GetPositionInfo", "GetZoneGroupState", "Browse"): note("sonos", self.uid, a, json.dumps(args, ensure_ascii=False))
+                if a not in ("GetVolume", "GetMute", "GetTransportInfo", "GetPositionInfo", "GetMediaInfo", "GetZoneGroupState", "Browse"): note("sonos", self.uid, a, json.dumps(args, ensure_ascii=False))
                 if a in ("Play", "Pause", "Next", "Previous", "Seek") and COORD[self.uid] != self.uid:
                     return self.reply('<s:Envelope><s:Body><s:Fault><detail><UPnPError><errorCode>800</errorCode></UPnPError></detail></s:Fault></s:Body></s:Envelope>', 500)
                 if a == "GetVolume": out["CurrentVolume"] = s["volume"]
@@ -206,6 +206,8 @@ def sonos():
                 elif a == "Seek": assert args["Unit"] == "REL_TIME"; h, mi, se = map(int, args["Target"].split(":")); s["pos"] = h * 3600 + mi * 60 + se
                 elif a == "Play": s["state"] = "PLAYING"
                 elif a == "Pause": s["state"] = "PAUSED_PLAYBACK"
+                elif a == "Stop": s["state"] = "STOPPED"
+                elif a == "GetMediaInfo": out = {"NrTracks": 1, "CurrentURI": s["uri"], "CurrentURIMetaData": ""}
                 elif a == "SetAVTransportURI": s["uri"] = args["CurrentURI"]
                 elif a == "GetZoneGroupState":
                     g = "".join(f'<ZoneGroup Coordinator="{c}" ID="{c}:1">' + "".join(f'<ZoneGroupMember UUID="{m}" Location="http://{ZONES[m][0]}:1400/xml/device_description.xml" ZoneName="{esc(ZONES[m][1])}" BootSeq="1" SoftwareVersion="79.1"/>' for m in ZONES if COORD[m] == c) + "</ZoneGroup>" for c in dict.fromkeys(COORD.values()))
@@ -281,10 +283,12 @@ class Cast:
 # ---- serwery w internecie ----
 CLOUD = ("cid123", "tajne456")
 SP = STATE["spotify"] = {"playing": True, "volume": 40, "liked": False, "device": True, "track": "Pierwszy", "refresh": "R1", "pos": 60000, "down": False}
+HOSTS = {}  # serwery z dom.py
 class Internet(Web):
     def do_GET(self):
         host, u = self.headers["Host"], urllib.parse.urlparse(self.path); q = dict(urllib.parse.parse_qsl(u.query))
         if "tuya" in host: return self.tuya(u)
+        if host in HOSTS or host.endswith(".api.radio-browser.info"): return HOSTS[host if host in HOSTS else "radio"](self, u, q)
         if host == "geocoding-api.open-meteo.com":
             if q["name"] == "Nigdzie": return self.reply({"generationtime_ms": 0.5})
             return self.reply({"results": [{"id": 1, "name": q["name"], "latitude": 50.06, "longitude": 19.94, "country_code": "PL", "admin1": "Małopolskie"}]})
@@ -484,6 +488,7 @@ if __name__ == "__main__":
     Cast(zc, "127.0.0.41", tls)
     MiIO(MI["devices"][0])
     Gree("127.0.0.51", "f4911e0a3f2a", 1); Gree("127.0.0.52", "f4911e0a77bb", 2)
+    import dom; dom.start(sys.modules[__name__], zc, tls)
     serve("127.0.0.1", 9443, Internet, tls); serve("127.0.0.1", 9900, Control)
     print("gotowe", flush=True)
     threading.Event().wait()

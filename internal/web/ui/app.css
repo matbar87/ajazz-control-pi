@@ -13,6 +13,7 @@ h1,h2,h3{font-family:BarlowSC,'Arial Narrow',sans-serif;font-weight:700;line-hei
 h1{font-size:32px}h2{font-size:23px}h3{font-size:18px}
 p{margin:0;max-width:68ch}a{color:var(--blue)}
 button,input,select,textarea{font:inherit;color:inherit}
+[hidden]{display:none!important}
 :focus-visible{outline:3px solid var(--blue);outline-offset:2px}
 .btn{min-height:46px;padding:0 18px;border:1.5px solid var(--line);border-radius:6px;background:transparent;font-weight:700;cursor:pointer}
 .btn:hover{background:#0000000d}.btn:disabled{opacity:.5;cursor:default}

@@ -121,7 +121,7 @@ function codeGate(s) {
   const first = s.first === true, panel = s.panel;
   const code = h('input.code', { inputmode: 'numeric', maxlength: 8, autocomplete: 'off' });
   const pass = h('input', { type: 'password', autocomplete: 'new-password' });
-  gate(!panel ? 'Panel nie odpowiada' : first ? 'Przepisz kod z panelu' : 'Ustaw nowe hasło',
+  gate(!panel && !s.why ? 'Panel nie odpowiada' : !panel ? 'Ustaw hasło' : first ? 'Przepisz kod z panelu' : 'Ustaw nowe hasło',
     h('p.dim', null, panel ? 'Kod świeci na sześciu klawiszach. Jeśli go nie widzisz, wpisz hasło z pliku HASLO.txt na karcie.'
       : first ? 'Kodu nie ma gdzie pokazać, więc wpisz 12345678 i ustaw własne hasło.' : 'Wpisz osiem cyfr z pliku HASLO.txt na karcie.'),
     trouble(s),

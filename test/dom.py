@@ -1,0 +1,329 @@
+"""Atrapy urządzeń i serwerów dla modułów ze sklepu; uruchamia je fakes.py.
+
+WebSocket obsługuje biblioteka websockets, a MQTT serwer amqtt, więc nasz własny
+klient w module rozmawia z obcym programem.
+"""
+import asyncio, base64, hashlib, json, logging, os, re, socket, threading, time
+import urllib.parse
+
+
+def start(F, zc, tls):
+    global fakes, Web, STATE, note
+    fakes, Web, STATE, note = F, F.Web, F.STATE, F.note
+    logging.getLogger("amqtt").setLevel(logging.ERROR); logging.getLogger("websockets").setLevel(logging.CRITICAL)
+    wol()
+    shelly(zc); wled(zc); hue(tls); adblock(); internet()
+    threading.Thread(target=lambda: asyncio.run(aio(tls)), daemon=True).start()
+    while not STATE.get("aio"): time.sleep(0.05)
+
+
+def service(zc, typ, name, ip, port, props=None):
+    info = fakes.ServiceInfo(typ + ".local.", f"{name}.{typ}.local.", port, properties=props or {}, server=name + ".local.", addresses=[socket.inet_aton(ip)])
+    threading.Thread(target=zc.register_service, args=(info,), daemon=True).start()  # rozgłaszanie trwa, a jest ich kilka
+
+
+def wol():
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(("0.0.0.0", 9))
+    def loop():
+        while True:
+            b, _ = s.recvfrom(1024)
+            if len(b) == 102 and b[:6] == b"\xff" * 6 and b[6:] == b[6:12] * 16:
+                mac = b[6:12].hex(); note("wol", mac)
+                if mac == "aabbccdd0001": STATE["lg"]["power"] = "Active"; STATE["lg"]["up"] = True
+                if mac == "aabbccdd0002": STATE["samsung"].update(power="on", up=True)
+            else: note("wol zły pakiet", b[:20].hex())
+    threading.Thread(target=loop, daemon=True).start()
+
+
+# ---- Shelly i Tasmota ----
+def shelly(zc):
+    one = STATE["shelly1"] = {"on": False, "bri": 40, "light": True}
+    two = STATE["shelly2"] = {"on": True, "pos": 30, "state": "stopped", "light": False, "bri": 70}
+    tas = STATE["tasmota"] = {"on": True, "dim": 55}
+    PASS = "tajne-haslo"
+
+    class One(Web):
+        def do_GET(self):
+            u = urllib.parse.urlparse(self.path); q = dict(urllib.parse.parse_qsl(u.query))
+            if u.path == "/shelly": return self.reply({"type": "SHSW-PM", "mac": "AABBCC000001", "auth": True, "fw": "x", "num_outputs": 1})
+            if self.headers.get("Authorization") != "Basic " + base64.b64encode(f"admin:{PASS}".encode()).decode():
+                self.send_response(401); self.send_header("WWW-Authenticate", 'Basic realm="Shelly"'); self.send_header("Content-Length", "0"); self.end_headers(); return
+            if u.path == "/settings": return self.reply({"name": "Lampka nocna", "mode": "relay", "relays": [{"name": None}], "lights": [{"name": "Kinkiet"}]})
+            if u.path == "/status": return self.reply({"relays": [{"ison": one["on"]}], "meters": [{"power": 12.34 if one["on"] else 0}], "lights": [{"ison": one["light"], "brightness": one["bri"], "mode": "white"}], "ext_temperature": {"0": {"tC": -3.25}}})
+            note("shelly1", self.path)
+            if u.path == "/relay/0": one["on"] = q["turn"] == "on"; return self.reply({"ison": one["on"]})
+            if u.path == "/light/0": one["light"] = q["turn"] == "on"; one["bri"] = int(q.get("brightness", one["bri"])); return self.reply({"ison": one["light"]})
+            self.reply({}, 404)
+
+    class Two(Web):
+        def do_GET(self):
+            u = urllib.parse.urlparse(self.path); q = dict(urllib.parse.parse_qsl(u.query))
+            if u.path == "/shelly": return self.reply({"name": "Salon", "id": "shellyplus-1", "mac": "AABBCC000002", "gen": 2, "auth_en": True})
+            nonce = "5f3a"
+            h = lambda s: hashlib.sha256(s.encode()).hexdigest()
+            a = dict(re.findall(r'(\w+)="?([^",]+)"?', self.headers.get("Authorization", "")))
+            want = h(":".join([h(f"admin:shellyplus-1:{PASS}"), nonce, a.get("nc", ""), a.get("cnonce", ""), "auth", h("GET:" + self.path)]))
+            if a.get("response") != want or a.get("uri") != self.path or a.get("username") != "admin":
+                self.send_response(401); self.send_header("WWW-Authenticate", f'Digest qop="auth", realm="shellyplus-1", nonce="{nonce}", algorithm=SHA-256'); self.send_header("Content-Length", "0"); self.end_headers(); return
+            m = u.path.removeprefix("/rpc/")
+            if m == "Shelly.GetConfig": return self.reply({"sys": {"device": {"name": "Salon"}}, "switch:0": {"id": 0, "name": "Gniazdko"}, "cover:0": {"id": 0, "name": "Roleta"}, "light:0": {"id": 0, "name": None}})
+            if m == "Shelly.GetStatus": return self.reply({"sys": {}, "wifi": {}, "switch:0": {"id": 0, "output": two["on"], "apower": 101.6}, "cover:0": {"id": 0, "state": two["state"], "current_pos": two["pos"], "pos_control": True}, "light:0": {"id": 0, "output": two["light"], "brightness": two["bri"]}, "temperature:100": {"id": 100, "tC": 21.37}, "humidity:100": {"id": 100, "rh": 45.4}})
+            note("shelly2", m, json.dumps(q)); assert q["id"] == "0"
+            if m == "Switch.Set": two["on"] = q["on"] == "true"
+            elif m == "Light.Set": two["light"] = q["on"] == "true"; two["bri"] = int(q.get("brightness", two["bri"]))
+            elif m == "Cover.GoToPosition": two["pos"] = int(q["pos"])
+            elif m == "Cover.Open": two["pos"] = 100
+            elif m == "Cover.Close": two["pos"] = 0
+            elif m == "Cover.Stop": two["state"] = "stopped"
+            else: return self.reply({"code": 404}, 404)
+            self.reply({"was_on": False})
+
+    class Tas(Web):
+        def do_GET(self):
+            u = urllib.parse.urlparse(self.path); q = dict(urllib.parse.parse_qsl(u.query))
+            if u.path != "/cm": return self.reply("<html>Not Found</html>", 404, "text/html")
+            if (q.get("user"), q.get("password")) != ("admin", PASS): return self.reply({"WARNING": "Need user=<username>&password=<password>"})
+            c = q["cmnd"]
+            st = {"DeviceName": "Tasmota kuchnia", "FriendlyName": ["Czajnik", "Blat"], "Power": 1}
+            sts = {"POWER1": "ON" if tas["on"] else "OFF", "POWER2": "ON", "Dimmer": tas["dim"]}
+            sns = {"Time": "x", "SI7021": {"Temperature": 23.45, "Humidity": 51.0}, "TempUnit": "C"}
+            if c == "Status": return self.reply({"Status": st})
+            if c == "Status 0": return self.reply({"Status": st, "StatusNET": {"Mac": "AA:BB:CC:00:00:03"}, "StatusSTS": sts, "StatusSNS": sns})
+            if c == "Status 11": return self.reply({"StatusSTS": sts})
+            if c == "Status 10": return self.reply({"StatusSNS": sns})
+            note("tasmota", c); n, v = c.split(" ")
+            if n == "POWER1": tas["on"] = v == "ON"
+            elif n == "Dimmer": tas["dim"] = int(v)
+            self.reply({n: v})
+
+    fakes.serve("127.0.0.61", 80, One); fakes.serve("127.0.0.62", 80, Two); fakes.serve("127.0.0.63", 80, Tas)
+    service(zc, "_http._tcp", "shelly1pm-AABBCC000001", "127.0.0.61", 80); service(zc, "_shelly._tcp", "shellyplus-1", "127.0.0.62", 80, {"gen": "2"})
+
+
+# ---- WLED ----
+def wled(zc):
+    s = STATE["wled"] = {"on": True, "bri": 128, "ps": -1}
+    class H(Web):
+        def do_GET(self):
+            if self.path == "/json/si": return self.reply({"state": s, "info": {"name": "Półka", "mac": "aabbcc000004", "fs": {"pmt": 1700000000}, "ver": "0.15.0"}})
+            if self.path == "/presets.json": return self.reply({"0": {}, "1": {"n": "Zachód", "on": True}, "2": {"n": "Kino"}, "7": {"n": "Impreza"}})
+            self.reply("", 404)
+        def do_POST(self):
+            j = json.loads(self.body()); note("wled", json.dumps(j)); assert self.path == "/json/state"
+            s.update({k: v for k, v in j.items() if k in s}); self.reply(dict(s) if j.get("v") else {"success": True})
+    fakes.serve("127.0.0.64", 80, H); service(zc, "_wled._tcp", "wled-polka", "127.0.0.64", 80, {"mac": "aabbcc000004"})
+
+
+# ---- Philips Hue ----
+def hue(tls):
+    s = STATE["hue"] = {"button": False, "key": "klucz-hue-1", "on": True, "bri": 127, "ct": 300, "scene": ""}
+    err = lambda t, d: [{"error": {"type": t, "address": "/", "description": d}}]
+    class H(Web):
+        def do_GET(self):
+            p = self.path.split("/")[2:]
+            if p[0] != s["key"]: return self.reply(err(1, "unauthorized user"))
+            light = {"on": s["on"], "bri": s["bri"], "ct": s["ct"], "reachable": True}
+            self.reply({"lights": {"1": {"name": "Sufit", "state": light}, "2": {"name": "Garaż", "state": {"on": False, "reachable": False}}},
+                "groups": {"5": {"name": "Salon", "type": "Room", "lights": ["1"], "state": {"any_on": s["on"], "all_on": s["on"]}, "action": light}, "6": {"name": "Rozrywka", "type": "Entertainment", "lights": ["1"], "state": {"any_on": True}, "action": {}}},
+                "scenes": {"abc": {"name": "Relaks", "type": "GroupScene", "group": "5"}, "def": {"name": "Stara", "type": "LightScene"}},
+                "sensors": {"9": {"name": "Czujnik w holu", "type": "ZLLTemperature", "state": {"temperature": 2145}, "config": {"reachable": True}}, "1": {"type": "Daylight", "name": "D", "state": {}, "config": {}}}}[p[1]])
+        def do_POST(self):
+            j = json.loads(self.body()); p = self.path.split("/")[2:]
+            if self.command == "POST":
+                assert re.fullmatch(r".{1,20}#.{1,19}", j["devicetype"])
+                return self.reply([{"success": {"username": s["key"]}}] if s["button"] else err(101, "link button not pressed"))
+            if p[0] != s["key"]: return self.reply(err(1, "unauthorized user"))
+            note("hue", "/".join(p[1:]), json.dumps(j)); assert not ("on" in j and j["on"] is False and len(j) > 1)
+            s.update({k: v for k, v in j.items() if k in s}); self.reply([{"success": {}}])
+    fakes.serve("127.0.0.65", 443, H, tls)
+
+
+# ---- Pi-hole i AdGuard Home ----
+def adblock():
+    p6 = STATE["pihole"] = {"on": True, "until": 0, "logins": 0}; ag = STATE["adguard"] = {"on": True, "until": 0}
+    def tick(d):
+        if d["until"] and time.time() > d["until"]: d.update(on=True, until=0)
+        return max(0, d["until"] - time.time()) if d["until"] else None
+    class P(Web):
+        def do_GET(self):
+            u = urllib.parse.urlparse(self.path); q = dict(urllib.parse.parse_qsl(u.query, keep_blank_values=True)); left = tick(p6)
+            if u.path == "/admin/api.php":
+                if q.get("auth") != "token5": return self.reply([])
+                if "disable" in q: p6.update(on=False, until=time.time() + int(q["disable"]) if q["disable"] else 0); note("pihole5 disable", q["disable"]); return self.reply({"status": "disabled"})
+                if "enable" in q: p6.update(on=True, until=0); return self.reply({"status": "enabled"})
+                return self.reply({"status": "enabled" if p6["on"] else "disabled", "ads_blocked_today": 1234, "ads_percentage_today": 17.6})
+            if self.headers.get("X-FTL-SID") != "sid=/+1": return self.reply({"error": {"key": "unauthorized"}}, 401)
+            if u.path == "/api/dns/blocking": return self.reply({"blocking": "enabled" if p6["on"] else "disabled", "timer": left})
+            if u.path == "/api/stats/summary": return self.reply({"queries": {"total": 1000, "blocked": 236, "percent_blocked": 23.6}})
+            self.reply({}, 404)
+        def do_POST(self):
+            j = json.loads(self.body())
+            if self.path == "/api/auth":
+                p6["logins"] += 1; ok = j["password"] == "haslo6"
+                return self.reply({"session": {"valid": ok, "sid": "sid=/+1" if ok else None, "csrf": "c", "validity": 300}}, 200 if ok else 401)
+            if self.headers.get("X-FTL-SID") != "sid=/+1": return self.reply({}, 401)
+            note("pihole6", json.dumps(j)); p6.update(on=j["blocking"], until=time.time() + j["timer"] if j["timer"] else 0); self.reply({"blocking": "enabled" if p6["on"] else "disabled", "timer": j["timer"]})
+    class A(Web):
+        def ok(self): return self.headers.get("Authorization") == "Basic " + base64.b64encode("admin:żółć".encode()).decode()
+        def do_GET(self):
+            if not self.ok(): return self.reply("Forbidden", 401, "text/plain")
+            left = tick(ag)
+            if self.path == "/control/status": return self.reply({"protection_enabled": ag["on"], "protection_disabled_duration": int((left or 0) * 1000), "running": True})
+            self.reply({"num_dns_queries": 200, "num_blocked_filtering": 50})
+        def do_POST(self):
+            j = json.loads(self.body()); assert self.path == "/control/protection" and self.ok()
+            note("adguard", json.dumps(j)); ag.update(on=j["enabled"], until=time.time() + j["duration"] / 1000 if j.get("duration") else 0); self.reply("OK\n", 200, "text/plain")
+    fakes.serve("127.0.0.66", 80, P); fakes.serve("127.0.0.67", 80, A)
+
+
+# ---- internet: radio, GIOŚ, odjazdy ----
+def internet():
+    air = STATE["air"] = {"index": "Zły"}; dep = STATE["departures"] = {"v6": False, "status": 200}
+    class Stream(Web):
+        def do_GET(self): self.reply(b"ID3muzyka", ctype="audio/mpeg")
+    fakes.serve("127.0.0.68", 80, Stream)
+    def radio(h, u, q):
+        if h.headers["Host"].startswith("all."): return h.reply("", 503)
+        note("radio", u.path, q.get("countrycode", ""))
+        if u.path.startswith("/json/url/"): return h.reply({"ok": True})
+        st = lambda name, codec, url, **k: {"name": name, "codec": codec, "url": "http://x/" + url, "url_resolved": "http://127.0.0.68/" + url, "bitrate": 128, "hls": 0, "stationuuid": "uuid-" + url, **k}
+        if q["name"].lower() == "trójka" and q.get("countrycode") == "PL": return h.reply([st("Trójka HLS", "AAC", "t.m3u8", hls=1), st("Trójka Extra", "MP3", "te"), st(" Trójka ", "AAC+", "t")])
+        if q["name"] == "FIP" and "countrycode" not in q: return h.reply([st("FIP", "MP3", "fip")])
+        h.reply([])
+    fakes.HOSTS["radio"] = radio
+    def gios(h, u, q):
+        p = u.path.removeprefix("/pjp-api/v1/rest")
+        stn = lambda i, n, la, lo: {"Identyfikator stacji": i, "Kod stacji": "x", "Nazwa stacji": n, "WGS84 φ N": str(la), "WGS84 λ E": str(lo)}
+        if p == "/station/findAll":
+            assert q["size"] == "500"
+            return h.reply({"Lista stacji pomiarowych": [[stn(1, "Gdańsk, ul. Leczkowa", 54.38, 18.62), stn(2, "Kraków, ul. Awaria", 50.061, 19.941)], [stn(3, "Kraków, Aleja Krasińskiego", 50.057, 19.926)]][int(q["page"])], "totalPages": 2})
+        if p == "/aqindex/getIndex/2": return h.reply({"AqIndex": {"Identyfikator stacji pomiarowej": 2, "Status indeksu ogólnego dla stacji pomiarowej": False, "Nazwa kategorii indeksu": None}})
+        if p == "/station/sensors/2": return h.reply({"Lista stanowisk pomiarowych dla podanej stacji": []})
+        if p in ("/aqindex/getIndex/3", "/aqindex/getIndex/1"): return h.reply({"AqIndex": {"Status indeksu ogólnego dla stacji pomiarowej": True, "Nazwa kategorii indeksu": air["index"], "Nazwa kategorii indeksu dla wskażnika PM10": "Umiarkowany"}})
+        if p.startswith("/station/sensors/"): return h.reply({"Lista stanowisk pomiarowych dla podanej stacji": [{"Identyfikator stanowiska": 30, "Wskaźnik": "pył zawieszony PM10", "Wskaźnik - wzór": "PM10"}, {"Identyfikator stanowiska": 31, "Wskaźnik": "pył zawieszony PM10", "Wskaźnik - wzór": "PM10"}, {"Identyfikator stanowiska": 32, "Wskaźnik": "pył zawieszony PM2.5", "Wskaźnik - wzór": "PM2.5"}]})
+        if p == "/data/getData/30": return h.reply({"error_code": "API-ERR-100003"}, 400)
+        if p == "/data/getData/31": return h.reply({"Lista danych pomiarowych": [{"Wartość": None}, {"Wartość": 61.6}]})
+        if p == "/data/getData/32": return h.reply({"Lista danych pomiarowych": [{"Wartość": 0}]})
+        h.reply({}, 404)
+    fakes.HOSTS["api.gios.gov.pl"] = gios
+    def transitous(h, u, q):
+        note("transitous", u.path, h.headers.get("User-Agent"))
+        if dep["status"] != 200: return h.reply({}, dep["status"])
+        if u.path == "/api/v1/geocode":
+            assert q["type"] == "STOP"
+            return h.reply([] if q["text"] == "Nigdzie" else [{"type": "STOP", "id": "de_1", "name": "Rondo", "country": "DE", "areas": []}, {"type": "STOP", "id": "pl_kr:7", "name": "Rondo Matecznego", "country": "PL", "areas": [{"name": "Kraków", "default": True}]}])
+        if u.path == "/api/v6/stoptimes" and not dep["v6"]: return h.reply({}, 404)
+        assert q["stopId"] == "pl_kr:7"
+        iso = lambda s: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + s))
+        t = lambda line, to, s, late=0, **k: {"place": {"name": "x", "departure": iso(s + late), "scheduledDeparture": iso(s)}, "routeShortName": line, "headsign": to, "realTime": late > 0, "cancelled": False, "tripCancelled": False, "mode": "TRAM", **k}
+        h.reply({"stopTimes": [t("8", "Borek Fałęcki", 60), t("10", "Łagiewniki", 200), t("8", "Borek Fałęcki", 300, cancelled=True), t("8", "Borek Fałęcki", 480, 120), t("18", "Borek Fałęcki", 500), t("8", "Borek Fałęcki", 7200)], "place": {}})
+    fakes.HOSTS["api.transitous.org"] = transitous
+
+
+# ---- WebSocket: telewizory, MQTT ----
+async def aio(tls):
+    import websockets, websockets.asyncio.server as wss
+    lg = STATE["lg"] = {"power": "Active", "up": True, "volume": 12, "muted": False, "app": "com.webos.app.hdmi1", "accept": True, "signed": True, "key": "klucz-lg"}
+    async def lgtv(c):
+        subs = {}; ok = False; info = False
+        async def send(i, t, p, **k): await c.send(json.dumps({"type": t, "id": i, "payload": p, **k}))
+        def state(u): return {"com.webos.service.tvpower/power/getPowerState": {"state": lg["power"], "returnValue": True}, "audio/getVolume": {"volumeStatus": {"volume": lg["volume"], "muteStatus": lg["muted"]}, "returnValue": True},
+            "com.webos.applicationManager/getForegroundAppInfo": {"appId": lg["app"], "returnValue": True}, "com.webos.applicationManager/listLaunchPoints": {"launchPoints": [{"id": "netflix", "title": "Netflix"}, {"id": "com.webos.app.hdmi1", "title": "HDMI 1"}]},
+            "tv/getExternalInputList": {"devices": [{"id": "HDMI_1", "label": "Konsola", "appId": "com.webos.app.hdmi1"}]}, "com.webos.media/getForegroundAppInfo": {"foregroundAppInfo": []},
+            "com.webos.service.connectionmanager/getinfo": {"wifiInfo": {"macAddress": "aa:bb:cc:dd:00:01"}, "wiredInfo": {"macAddress": "n/a"}, "returnValue": True}}.get(u)
+        async def push():
+            for u, i in subs.items():
+                if state(u): await send(i, "response", state(u))
+        try:
+            async for raw in c:
+                m = json.loads(raw); p = m.get("payload") or {}; i = m["id"]
+                if not lg["up"]: await c.close(); return
+                if m["type"] == "hello": await send(i, "hello", {"deviceUUID": "lg-uuid-1", "deviceOS": "webOS"}); continue
+                if m["type"] == "register":
+                    man = p["manifest"]
+                    if lg["signed"] is False and "signatures" in man: await send(i, "error", {}, error="403 invalid signature"); continue
+                    if p.get("client-key") != lg["key"]:
+                        await send(i, "response", {"pairingType": "PROMPT", "returnValue": True}); await asyncio.sleep(0.5)
+                        if not lg["accept"]: await send(i, "error", {}, error="403 User rejected pairing"); continue
+                    note("lg zalogowany", "signatures" in man, info); ok = True; await send(i, "registered", {"client-key": lg["key"]}); continue
+                u = m["uri"].removeprefix("ssap://")
+                if u == "system/getSystemInfo" and not ok: info = True; await send(i, "response", {"modelName": "OLED55C1", "returnValue": True}); continue
+                if not ok: await send(i, "error", {}, error="401 insufficient permissions"); continue
+                if m["type"] == "subscribe": subs[u] = i; await send(i, "response", state(u) or {"returnValue": True}); continue
+                if state(u): await send(i, "response", state(u)); continue
+                note("lg", u, json.dumps(p))
+                if u == "audio/setVolume": lg["volume"] = p["volume"]
+                elif u == "audio/setMute": lg["muted"] = p["mute"]
+                elif u == "com.webos.applicationManager/launch": lg["app"] = p["id"]
+                elif u == "tv/switchInput": lg["app"] = "com.webos.app.hdmi1"
+                elif u == "media.controls/play": await send(i, "error", {}, error="500 Application error"); continue
+                await send(i, "response", {"returnValue": True}); await push()
+                if u == "system/turnOff": lg.update(power="Suspend", up=False); await c.close(); return
+        except websockets.ConnectionClosed: pass
+
+    sam = STATE["samsung"] = {"power": "on", "up": True, "token": "12345678", "volume": 21, "muted": False, "accept": True}
+    async def samsung(c):
+        q = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(c.request.path).query)); ev = lambda e, d=None: c.send(json.dumps({"event": e, "data": d or {}}))
+        assert c.request.path.startswith("/api/v2/channels/samsung.remote.control?") and base64.b64decode(q["name"]) == b"Panel Ajazz"
+        if q.get("token") != sam["token"]:
+            note("samsung pyta"); await asyncio.sleep(0.5)
+            if not sam["accept"]: await ev("ms.channel.unauthorized"); return
+            await ev("ms.channel.connect", {"token": sam["token"], "clients": []})
+        else: await ev("ms.channel.connect", {"clients": []})
+        try:
+            async for raw in c:
+                m = json.loads(raw); assert m["method"] == "ms.remote.control" and m["params"]["TypeOfRemote"] == "SendRemoteKey"
+                k = m["params"]["DataOfCmd"]; note("samsung", k)
+                if k == "KEY_MUTE": sam["muted"] = not sam["muted"]
+                if k == "KEY_POWER": sam["power"] = "standby" if sam["power"] == "on" else "on"
+        except websockets.ConnectionClosed: pass
+    class Rest(Web):
+        def do_GET(self):
+            if not sam["up"]: self.close_connection = True; self.connection.close(); return
+            if self.path == "/api/v2/": return self.reply({"device": {"duid": "uuid:sam-1", "name": "[TV] Sypialnia &amp; hol", "wifiMac": "aa:bb:cc:dd:00:02", "PowerState": sam["power"], "TokenAuthSupport": "true"}, "id": "uuid:sam-1"})
+            self.reply({"id": "x", "running": False} if self.path.endswith("/3201907018807") else {"code": 404}, 200 if self.path.endswith("/3201907018807") else 404)
+        def do_POST(self): self.body(); note("samsung aplikacja", self.path); self.reply({"ok": True})
+    class Dmr(Web):
+        def do_GET(self): self.reply('<?xml version="1.0"?><root xmlns="urn:schemas-upnp-org:device-1-0"><device><serviceList><service><serviceType>urn:schemas-upnp-org:service:RenderingControl:1</serviceType><controlURL>/upnp/control/RenderingControl1</controlURL></service></serviceList></device></root>', ctype="text/xml")
+        def do_POST(self):
+            import xml.etree.ElementTree as ET
+            a = self.headers["SOAPACTION"].strip('"').split("#")[1]; el = ET.fromstring(self.body())[0][0]; arg = {e.tag: e.text for e in el}
+            assert self.path == "/upnp/control/RenderingControl1" and el.tag.endswith("}" + a) and arg["InstanceID"] == "0"
+            if a == "SetVolume": sam["volume"] = int(arg["DesiredVolume"])
+            out = {"GetVolume": f'<CurrentVolume>{sam["volume"]}</CurrentVolume>', "GetMute": f'<CurrentMute>{int(sam["muted"])}</CurrentMute>'}.get(a, "")
+            self.reply(f'<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:{a}Response xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1">{out}</u:{a}Response></s:Body></s:Envelope>', ctype="text/xml")
+    fakes.serve("127.0.0.70", 8001, Rest); fakes.serve("127.0.0.70", 9197, Dmr)
+
+    from amqtt.broker import Broker
+    from amqtt.client import MQTTClient
+    broker = Broker({"listeners": {"default": {"type": "tcp", "bind": "127.0.0.69:1883"}}, "plugins": {"amqtt.plugins.authentication.AnonymousAuthPlugin": {"allow_anonymous": True}}})
+    await broker.start()
+    z = STATE["z2m"] = {"lampa": {"state": "OFF", "brightness": 127, "color_temp": 250}, "roleta": {"state": "OPEN", "position": 60}, "czujnik": {"temperature": 21.46, "humidity": 40.4, "battery": 88}, "okno": {"contact": True}}
+    ex = lambda t, feats: {"type": t, "features": feats}
+    st = {"name": "state", "property": "state", "access": 7, "type": "binary", "value_on": "ON", "value_off": "OFF"}
+    dev = lambda i, n, e: {"ieee_address": i, "friendly_name": n, "type": "Router", "disabled": False, "definition": {"exposes": e}}
+    devices = [{"ieee_address": "0x0", "friendly_name": "Coordinator", "type": "Coordinator", "definition": None},
+        dev("0x1", "lampa/salon", [ex("light", [st, {"name": "brightness", "property": "brightness", "value_max": 254}, {"name": "color_temp", "property": "color_temp", "value_min": 150, "value_max": 500}])]),
+        dev("0x2", "Roleta", [ex("cover", [{**st, "value_on": "OPEN", "value_off": "CLOSE", "type": "enum"}, {"name": "position", "property": "position"}])]),
+        dev("0x3", "Czujnik żółty", [{"type": "numeric", "name": "temperature", "property": "temperature"}, {"type": "numeric", "name": "humidity", "property": "humidity"}, {"type": "numeric", "name": "linkquality", "property": "linkquality"}]),
+        dev("0x4", "Okno", [{"type": "binary", "name": "contact", "property": "contact", "value_on": False, "value_off": True}])]
+    names = {"lampa/salon": "lampa", "Roleta": "roleta", "Czujnik żółty": "czujnik", "Okno": "okno"}
+    cl = MQTTClient(config={"auto_reconnect": False}); await cl.connect("mqtt://127.0.0.69:1883/")
+    pub = lambda t, v, r=True: cl.publish("zigbee2mqtt/" + t if t[0] != "/" else t[1:], (v if isinstance(v, str) else json.dumps(v)).encode(), retain=r)
+    await pub("bridge/state", {"state": "online"}); await pub("bridge/devices", devices); await pub("bridge/groups", [{"id": 3, "friendly_name": "Parter", "members": [{"ieee_address": "0x1"}], "scenes": [{"id": 1, "name": "Kolacja"}]}])
+    for n, k in names.items():
+        if k != "lampa": await pub(n, z[k])
+    await pub("/dom/pompa/stan", {"praca": {"stan": "tak"}})
+    await cl.subscribe([("zigbee2mqtt/+/set", 0), ("zigbee2mqtt/+/+/set", 0), ("zigbee2mqtt/+/+/get", 0), ("dom/pompa/ustaw", 0), ("test/odejdz", 0)])
+    async def z2m():
+        while True:
+            m = await cl.deliver_message(); t, d = m.topic, m.data.decode(); note("mqtt", t, d)
+            if t == "dom/pompa/ustaw": await pub("/dom/pompa/stan", {"praca": {"stan": d}}); continue
+            n = t.removeprefix("zigbee2mqtt/").rsplit("/", 1)[0]
+            if n in names:
+                if t.endswith("/set"): z[names[n]].update(json.loads(d))
+                await pub(n, z[names[n]])
+    asyncio.create_task(z2m())
+    await wss.serve(lgtv, "127.0.0.71", 3001, ssl=tls); await wss.serve(samsung, "127.0.0.70", 8002, ssl=tls)
+    STATE["aio"] = True
+    await asyncio.Event().wait()

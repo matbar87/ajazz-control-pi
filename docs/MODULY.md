@@ -50,10 +50,12 @@ module.exports = {
 |---|---|
 | `id` | małe litery, cyfry i myślniki, 2–31 znaków, zaczyna się literą |
 | `version` | `1.2.3`; sklep proponuje aktualizację, gdy numer wzrośnie |
-| `api` | `1` |
+| `api` | `1`; `2`, gdy moduł używa rzeczy oznaczonych niżej jako *api 2*. Starszy system poprosi wtedy o aktualizację |
 | `description`, `about`, `needs` | krótki opis, dłuższy opis, czego potrzebuje użytkownik |
 | `permissions.http` | serwery w internecie, tylko HTTPS: `["api.example.com", "*.example.com"]` |
 | `permissions.lan` | `true`, gdy moduł łączy się z urządzeniami w domu |
+| `permissions.own` | *api 2*: `true`, gdy moduł łączy się z adresami, które użytkownik sam wpisał w ustawieniach (HTTP i HTTPS) |
+| `permissions.players` | *api 2*: `true`, gdy włącza coś na głośnikach i ekranach z innych modułów |
 | `permissions.ble` | `true`, gdy odbiera ogłoszenia czujników Bluetooth |
 | `settings` | pola formularza: `id`, `type`, `label`, `help`, `default`, `options` (`[{value, label}]`) |
 | `setup` | czynności z przyciskiem: `id`, `label`, `help`, `fields` |
@@ -68,6 +70,7 @@ Hasła nie wracają do przeglądarki. Zmiana ustawień uruchamia moduł od nowa.
 | `start()` | po uruchomieniu; może pracować bez końca, byle z `await sleep(…)` |
 | `action(id, action, value)` | użytkownik wydał polecenie; wyjątek pokaże na klawiszu „Błąd” |
 | `level(id, level, value)` | pokrętło lub suwak ustawia poziom; wysyłana jest zawsze ostatnia wartość |
+| `play(id, media)` | *api 2*: inny moduł chce odtworzyć `media.url` (`type`, `title`) na głośniku, który ma `plays: true` |
 | `setup(step, input)` | użytkownik nacisnął przycisk z `setup`; zwróć `{ message: '…' }` albo `{ message, open: 'https://…' }` |
 
 Polecenie musi skończyć się w 10 sekund. Moduł, który zajmie procesor na dłużej niż 10 sekund, zostanie zatrzymany
@@ -84,15 +87,17 @@ i uruchomiony ponownie.
 | `state` | `on`, `off`, `info` (sama informacja), `offline` |
 | `status` | stan słowami, dla konfiguratora |
 | `icon`, `big`, `label` | ikona, duża liczba zamiast ikony, napis inny niż nazwa |
+| `color` | *api 2*: tło klawisza, np. `'#c62828'`, gdy kolor coś znaczy; działa w stanach `on` i `info`, kolor napisu dobierze się sam |
+| `plays`, `media` | *api 2*: `true`, gdy głośnik odtworzy adres z innego modułu; `media` to adres, który teraz gra na takie zlecenie |
 | `detail`, `link` | drobny opis i sposób połączenia, np. `Lokalnie` |
 | `actions` | `[{ id: 'toggle', label: 'Przełącz' }]` |
 | `levels` | `[{ id: 'volume', label: 'Głośność', value: 32 }]`; inny zakres: `min`, `max`, `unit`, np. `16`, `30`, `'°'`. Miejsce w utworze ma `id: 'position'`, `unit: 'time'`, `value` i `max` w sekundach (`max: 0`, gdy nie da się przewijać) oraz `at`: chwilę odczytu w ms, jeśli utwór gra |
 
-Co gra, niech ma polecenia `toggle`, `next`, `prev` i `mute` oraz poziomy `volume` i `position`. Z nich konfigurator układa gotowe zestawy dla pokręteł.
+Pierwsze polecenie z `actions` trafia na klawisz jako domyślne. Co gra, niech ma polecenia `toggle`, `next`, `prev` i `mute` oraz poziomy `volume` i `position`. Z nich konfigurator układa gotowe zestawy dla pokręteł.
 
 Ikony: `timer calendar thermometer ac vacuum camera lamp plug coffee strip play pause volume mute cast film tv image kettle fan
 heater gate power note playlist cloud rain storm fog sun moon snow wind drop next prev home speaker skip back download wifi stop
-heart scene clock key puzzle check alert`.
+heart scene clock key puzzle check alert`, a w *api 2* także `trash bus computer shield radio leaf send`.
 
 ## Funkcje
 
@@ -106,6 +111,11 @@ heart scene clock key puzzle check alert`.
 | `http({ url, method, headers, body, timeout })` | obietnica `{ status, headers, cookies, body }`; odpowiedź do 12 MB |
 | `net.tcp({ host, port, tls, timeout })` | obietnica połączenia: `write(dane)`, `close()`, `localIP`, `onData = b => …`, `onClose = () => …` |
 | `net.udp(port, (dane, ip, port) => …)` | gniazdo z `send(dane, ip, port)` i `close()`; port `0` wybiera system |
+| `net.alive(ip)` | *api 2*: obietnica `{ state, mac }`; `up` odpowiada, `silent` jest w sieci, ale zapora milczy, `down` nie ma go |
+| `net.scan(port)` | *api 2*: obietnica adresów w domowej sieci, które przyjmują połączenia na tym porcie; trwa kilka sekund, więc używaj go w `setup` |
+| `ws({ host, port, path, tls, timeout })` | *api 2*: obietnica połączenia WebSocket: `send(tekst)`, `close()`, `onMessage`, `onClose` |
+| `players.list()` | *api 2*: głośniki i ekrany `{ id, name, state, media }` |
+| `players.play(id, { url, type, title })`, `players.action(id, polecenie)` | *api 2*: odtwarza adres albo wydaje polecenie, np. `stop` |
 | `net.mdns('_usluga._tcp', s => …)` | wykrywanie: `s.name`, `s.ip`, `s.port`, `s.txt`; zwraca funkcję, która kończy szukanie |
 | `ble.listen(0xFE95, (mac, dane, rssi) => …)` | dane usługi z ogłoszeń Bluetooth; zwraca funkcję, która kończy odbiór |
 | `alert({ icon, big, text })` | miga na całym panelu do naciśnięcia czegokolwiek, najwyżej minutę |

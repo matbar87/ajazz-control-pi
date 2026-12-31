@@ -130,3 +130,20 @@ func TestThemes(t *testing.T) {
 		t.Fatal("brakująca ikona")
 	}
 }
+
+// Ciemne tło musi być czysto czarne, bo klawisz jest mniejszy od okienka i szary kwadrat byłby widoczny.
+func TestBlack(t *testing.T) {
+	for _, th := range Themes {
+		if th.ID == "jasny" || th.ID == "piksele" {
+			continue
+		}
+		for _, s := range []string{"off", "info", "empty"} {
+			if c := Key(Look{State: s, Icon: "lamp", Theme: th.ID}, 64).RGBAAt(32, 2); c != (color.RGBA{0, 0, 0, 255}) {
+				t.Errorf("%s, %s: %v", th.Name, s, c)
+			}
+		}
+	}
+	if im := Key(Look{State: "on", Icon: "lamp"}, 64); im.RGBAAt(0, 0) != (color.RGBA{0, 0, 0, 255}) || im.RGBAAt(32, 0).R == 0 {
+		t.Error("rogi kolorowego klawisza")
+	}
+}

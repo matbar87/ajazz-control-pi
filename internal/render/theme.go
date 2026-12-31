@@ -24,11 +24,11 @@ type Theme struct {
 var Themes = []Theme{
 	{ID: "", Name: "Klasyczny", colors: palette, stripe: "#2C3237", width: 1},
 	{ID: "dwatony", Name: "Dwa tony", stripe: "#22364A", width: 1, tone: 0.32, colors: map[string][2]string{
-		"on": {"#2F7BF5", "#FFFFFF"}, "off": {"#16222E", "#8FB2D9"}, "info": {"#0D151D", "#DCE9F8"}, "nav": {"#243B53", "#FFFFFF"}, "offline": {"#101A23", "#8FA3B5"}}},
+		"on": {"#2F7BF5", "#FFFFFF"}, "off": {"#000000", "#8FB2D9"}, "info": {"#000000", "#DCE9F8"}, "nav": {"#243B53", "#FFFFFF"}, "offline": {"#000000", "#8FA3B5"}}},
 	{ID: "kolorowy", Name: "Kolorowy", stripe: "#2B2B31", width: 1.12, hue: "tło", colors: map[string][2]string{
-		"on": {"#D97706", "#FFFFFF"}, "off": {"#1C1C1E", "#8E8E93"}, "info": {"#1C1C1E", "#FFFFFF"}, "nav": {"#3A3A3C", "#FFFFFF"}, "offline": {"#121214", "#8E8E93"}}},
+		"on": {"#D97706", "#FFFFFF"}, "off": {"#000000", "#8E8E93"}, "info": {"#000000", "#FFFFFF"}, "nav": {"#3A3A3C", "#FFFFFF"}, "offline": {"#000000", "#8E8E93"}}},
 	{ID: "neon", Name: "Neon", stripe: "#15101F", width: 0.85, hue: "kreska", glow: true, colors: map[string][2]string{
-		"on": {"#07040D", "#FF3DCB"}, "off": {"#07040D", "#6E6585"}, "info": {"#07040D", "#5CF2FF"}, "nav": {"#07040D", "#B7FF4A"}, "offline": {"#07040D", "#6E6585"}}},
+		"on": {"#000000", "#FF3DCB"}, "off": {"#000000", "#6E6585"}, "info": {"#000000", "#5CF2FF"}, "nav": {"#000000", "#B7FF4A"}, "offline": {"#000000", "#6E6585"}}},
 	{ID: "jasny", Name: "Jasny", stripe: "#D3D8DC", width: 1.1, tone: 0.16, colors: map[string][2]string{
 		"on": {"#FFC933", "#231A00"}, "off": {"#F1F3F5", "#39434B"}, "info": {"#FFFFFF", "#14181B"}, "nav": {"#CFE0FF", "#0F2F66"}, "offline": {"#E4E8EB", "#5D6870"}}},
 	{ID: "piksele", Name: "Piksele", stripe: "#1B3A1B", width: 1, pixel: true, colors: map[string][2]string{

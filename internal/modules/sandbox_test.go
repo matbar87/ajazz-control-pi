@@ -66,6 +66,15 @@ func TestPermissions(t *testing.T) {
 		{lan, `await net.tcp({host:'example.com',port:80})`, "nie jest adresem"},
 		{lan, `net.udp(0,()=>{}).send('x','8.8.8.8',53)`, "nie należy do sieci domowej"},
 		{lan, `await http({url:'https://api.example.com/'})`, "nie ma zgody"},
+		{Permissions{Own: true}, `await http({url:'` + srv.URL + `'})`, "nie ma zgody"}, // tego adresu nie ma w ustawieniach
+		{Permissions{Own: true}, `await net.tcp({host:'127.0.0.1',port:80})`, "nie ma zgody"},
+		{Permissions{}, `await net.alive('127.0.0.1')`, "nie ma zgody"},
+		{lan, `await net.alive('8.8.8.8')`, "nie należy do sieci domowej"},
+		{lan, `if ((await net.alive('127.0.0.1')).state !== 'up') throw new Error('nie działa')`, "ok"},
+		{Permissions{}, `await net.scan(80)`, "nie ma zgody"},
+		{Permissions{}, `await ws({host:'127.0.0.1',port:80})`, "nie ma zgody"},
+		{Permissions{}, `players.list()`, "nie ma zgody"},
+		{lan, `await players.play('x:y',{url:'http://x'})`, "nie ma zgody"},
 		{web, `await http({url:'http://api.example.com/'})`, "nie ma zgody"}, // tylko szyfrowane
 		{web, `await http({url:'https://api.example.com.zly.pl/'})`, "nie ma zgody"},
 		{web, `await http({url:'https://zlyprzyklad.pl/'})`, "nie ma zgody"},
@@ -80,6 +89,16 @@ func TestPermissions(t *testing.T) {
 	}
 	r := &Runtime{pkg: Package{Manifest: Manifest{Permissions: web}}}
 	for u, ok := range map[string]bool{"https://api.example.com/x": true, "https://API.example.com": true, "https://eu.przyklad.pl": true, "https://a.b.przyklad.pl": true, "https://przyklad.pl": false} {
+		if q, _ := http.NewRequest("GET", u, nil); (r.allowURL(q.URL) == nil) != ok {
+			t.Errorf("%s: oczekiwano %v", u, ok)
+		}
+	}
+}
+
+// Moduł łączy się tylko z serwerami, które użytkownik sam wpisał w ustawieniach.
+func TestOwnHosts(t *testing.T) {
+	r := &Runtime{pkg: Package{Manifest: Manifest{Permissions: Permissions{Own: true}}}, own: ownHosts(map[string]any{"a": "Brama | http://127.0.0.1:90/x | http://Dom.example:81/y", "b": true})}
+	for u, ok := range map[string]bool{"http://127.0.0.1:90/inne": true, "https://dom.example/": true, "http://192.0.2.1/": false, "ftp://127.0.0.1/": false} {
 		if q, _ := http.NewRequest("GET", u, nil); (r.allowURL(q.URL) == nil) != ok {
 			t.Errorf("%s: oczekiwano %v", u, ok)
 		}
@@ -115,7 +134,7 @@ func TestManifest(t *testing.T) {
 	}
 	for what, f := range map[string]func(*Manifest){
 		"core": func(m *Manifest) { m.ID = "core" }, "ścieżka": func(m *Manifest) { m.ID = "../x" }, "wersja": func(m *Manifest) { m.Version = "1.0" },
-		"nowsze api": func(m *Manifest) { m.API = 2 }, "wszystko": func(m *Manifest) { m.Permissions.HTTP = []string{"*"} }, "domena główna": func(m *Manifest) { m.Permissions.HTTP = []string{"*.pl"} },
+		"nowsze api": func(m *Manifest) { m.API = APIVersion + 1 }, "wszystko": func(m *Manifest) { m.Permissions.HTTP = []string{"*"} }, "domena główna": func(m *Manifest) { m.Permissions.HTTP = []string{"*.pl"} },
 	} {
 		m := ok
 		if f(&m); m.Validate() == nil {

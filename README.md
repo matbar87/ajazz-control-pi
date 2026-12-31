@@ -64,7 +64,24 @@ hasło awaryjne jest w pliku `HASLO.txt` na karcie.
 | Kalendarz | Google i Outlook przez adres iCal | adresu iCal |
 | Sinclair | klimatyzatory Sinclair i Gree | klimatyzatora w domowym Wi-Fi |
 | Xiaomi | odkurzacz, kamera, czujniki temperatury, gniazdka | konta Xiaomi |
-| Home Assistant (ze sklepu) | to, co masz w Home Assistant | adresu i tokenu |
+
+Ze sklepu:
+
+| Moduł | Co obsługuje | Czego potrzebuje |
+|---|---|---|
+| Home Assistant | to, co masz w Home Assistant | adresu i tokenu |
+| Shelly i Tasmota | przekaźniki, światła, rolety, czujniki | niczego, hasła tylko gdy je ustawiono |
+| WLED | taśmy LED, jasność i presety | niczego |
+| Philips Hue | światła, pokoje, sceny, czujniki | naciśnięcia przycisku na mostku |
+| MQTT i Zigbee2MQTT | urządzenia Zigbee i własne tematy | adresu serwera MQTT |
+| Telewizor LG, Telewizor Samsung | zasilanie, głośność, źródła, aplikacje | zgody na ekranie telewizora |
+| Radio internetowe | stacje na głośnikach Sonos i Chromecast | modułu Sonos albo Chromecast |
+| Komputer | włączanie przez sieć i sprawdzanie, czy działa | adresu MAC |
+| Pi-hole i AdGuard | blokada reklam, przerwa w blokowaniu | adresu i hasła |
+| Jakość powietrza | pomiary GIOŚ | nazwy miejscowości |
+| Wywóz śmieci | terminy z kalendarza iCal albo wpisane ręcznie | harmonogramu |
+| Odjazdy | najbliższe odjazdy z przystanku | nazwy przystanku |
+| Własne adresy | własne adresy HTTP pod klawiszem | adresu |
 
 ### Czego nie potrafi
 
