@@ -64,7 +64,7 @@ var colors = []struct{ bg, fg, name string }{{"", "", "Z motywu"}, {"#000000", "
 
 // startEdit włącza ustawianie; wymaga trzymania mu.
 func (e *Engine) startEdit() {
-	if e.takeover != nil || e.edit != nil {
+	if e.takeover != nil || e.edit != nil || e.calib != nil {
 		return
 	}
 	e.dropBrowse()

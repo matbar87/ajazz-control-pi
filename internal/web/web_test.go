@@ -33,6 +33,7 @@ import (
 	"github.com/matbar87/ajazz-control-pi/internal/core"
 	"github.com/matbar87/ajazz-control-pi/internal/mdns"
 	"github.com/matbar87/ajazz-control-pi/internal/modules"
+	"github.com/matbar87/ajazz-control-pi/internal/panel"
 	"github.com/matbar87/ajazz-control-pi/internal/update"
 	builtin "github.com/matbar87/ajazz-control-pi/modules"
 )
@@ -583,6 +584,46 @@ func TestSystemUpdate(t *testing.T) {
 }
 
 // TestServe udostępnia konfigurator do ręcznego obejrzenia: UI_ADDR=127.0.0.1:18090 go test -run TestServe
+// quietUSB udaje podłączony panel, na którym nikt nic nie naciska.
+type quietUSB struct{ stop chan struct{} }
+
+func (q quietUSB) Read([]byte) (int, error)    { <-q.stop; return 0, io.EOF }
+func (q quietUSB) Write(b []byte) (int, error) { return len(b), nil }
+func (q quietUSB) Close() error                { close(q.stop); return nil }
+
+func TestCalibrateAPI(t *testing.T) {
+	r := newRig(t, "127.0.0.1:0")
+	c := browser()
+	r.call(c, "POST", "/api/code", nil, 200)
+	r.call(c, "POST", "/api/password", map[string]string{"code": r.shown(), "password": "długiehasło"}, 200)
+	do := func(q map[string]any, code int) { t.Helper(); r.call(c, "POST", "/api/calibrate", q, code) }
+	do(map[string]any{"do": "start"}, 400) // nie ma panelu
+	rev, _ := panel.RevisionFor(0x0300, 0x3002)
+	q := quietUSB{make(chan struct{})}
+	go r.s.Engine.Attach(panel.New(q, rev))
+	for range 100 {
+		if r.s.Engine.View().Panel != "" {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	do(map[string]any{"do": "move", "x": 1}, 400) // jeszcze nie otwarta
+	do(map[string]any{"do": "start"}, 200)
+	do(map[string]any{"do": "pick", "key": 6}, 400)
+	do(map[string]any{"do": "pick", "key": 2}, 200)
+	do(map[string]any{"do": "move", "x": 3}, 200)
+	do(map[string]any{"do": "move", "y": -1, "h": 2}, 200)
+	do(map[string]any{"do": "save"}, 200)
+	if got := r.s.Cfg.Get().Panel.KeyFit; got != [6]config.Fit{2: {3, -1, 0, 2}} {
+		t.Errorf("zapisane %v", got)
+	}
+	r.call(c, "PUT", "/api/panel", map[string]any{"keyFit": [][4]int{{0, 0, 13, 0}}}, 400)
+	r.call(c, "PUT", "/api/panel", map[string]any{"iconSize": 62}, 200) // inne ustawienie nie kasuje kalibracji
+	if got := r.s.Cfg.Get().Panel; got.KeyFit[2] != (config.Fit{3, -1, 0, 2}) || got.IconSize != 62 {
+		t.Errorf("po zmianie wielkości %+v", got)
+	}
+}
+
 func TestServe(t *testing.T) {
 	addr := os.Getenv("UI_ADDR")
 	if addr == "" {
@@ -591,6 +632,10 @@ func TestServe(t *testing.T) {
 	r := newRig(t, addr)
 	r.publish("1.0.0")
 	r.release("1.1.0", map[string]string{"kernel.img": "k", "kernel7.img": "k", "initramfs": "i", "cmdline.txt": "c", "version.txt": "1.1.0", "bcm2708-rpi-zero-w.dtb": "d", "bcm2710-rpi-zero-2-w.dtb": "d"}, nil)
+	if os.Getenv("UI_PANEL") != "" {
+		rev, _ := panel.RevisionFor(0x0300, 0x3002)
+		go r.s.Engine.Attach(panel.New(quietUSB{make(chan struct{})}, rev))
+	}
 	http.HandleFunc("/kod", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, r.shown()) })
 	go http.ListenAndServe("127.0.0.1:18091", nil)
 	time.Sleep(9 * time.Minute)

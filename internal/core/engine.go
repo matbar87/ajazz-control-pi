@@ -57,6 +57,7 @@ type Engine struct {
 	follow      *follow // czekanie na okładkę następnego utworu
 	failed      [config.Keys]time.Time
 	takeover    *Looks
+	calib       *Calib
 	alert       *Looks // przypomnienie z modułu; znika po naciśnięciu czegokolwiek
 	alertEnd    time.Time
 	asleep      bool
@@ -125,7 +126,7 @@ func (e *Engine) Reload() {
 		c.Panel.Brightness = e.pcfg.Brightness
 	}
 	was, is := e.pcfg, c.Panel
-	format := was.ImageSize != is.ImageSize || !samePtr(was.Rotate, is.Rotate) || was.Fill != is.Fill || was.IconSize != is.IconSize || was.ShiftX != is.ShiftX || was.ShiftY != is.ShiftY
+	format := was.ImageSize != is.ImageSize || !samePtr(was.Rotate, is.Rotate) || was.Fill != is.Fill || was.IconSize != is.IconSize || was.ShiftX != is.ShiftX || was.ShiftY != is.ShiftY || was.KeyFit != is.KeyFit
 	e.layout, e.pcfg, e.names, e.loc, e.page = c.Layout, c.Panel, c.Names, loc, 0
 	for i, p := range e.layout.Pages {
 		if p.ID == id {
@@ -146,7 +147,7 @@ func (e *Engine) glow() int {
 	switch {
 	case e.asleep:
 		return 0
-	case e.saver && e.takeover == nil && e.alert == nil && e.overlay == nil && e.edit == nil:
+	case e.saver && e.takeover == nil && e.alert == nil && e.overlay == nil && e.edit == nil && e.calib == nil:
 		if e.pcfg.Night(time.Now().In(e.loc).Hour()) {
 			return e.pcfg.SaverNight
 		}
@@ -393,6 +394,9 @@ func (e *Engine) current(now time.Time) Looks {
 		}
 		return l
 	}
+	if e.calib != nil {
+		return e.calibLooks()
+	}
 	if e.edit != nil {
 		return e.editLooks(now)
 	}
@@ -435,6 +439,7 @@ type View struct {
 	Saver    bool   `json:"saver,omitempty"`
 	Editing  bool   `json:"editing,omitempty"` // trwa ustawianie na panelu
 	Layout   int    `json:"layout"`            // zmienia się, gdy układ zapisano na panelu
+	Calib    *Calib `json:"calib,omitempty"`
 }
 
 func (e *Engine) View() View {
@@ -443,6 +448,13 @@ func (e *Engine) View() View {
 	v := View{Version: e.version, Page: e.layout.Pages[e.page].ID, Looks: e.current(time.Now()), Asleep: e.asleep, Takeover: e.takeover != nil, Saver: e.saver, Editing: e.edit != nil, Layout: e.layoutRev}
 	if v.Takeover {
 		v.Looks = Looks{} // kod dostępu nie może trafić do przeglądarki
+	}
+	if e.calib != nil {
+		c := *e.calib
+		for i, w := range e.calibSizes() {
+			c.Size[i] = [2]int{w.X, w.Y}
+		}
+		v.Calib = &c
 	}
 	if e.dev != nil {
 		v.Panel, v.Hold = e.dev.Rev.Name, e.dev.Rev.SendsRelease
@@ -543,6 +555,9 @@ func (e *Engine) Run(ctx context.Context) {
 				}
 				e.touch() // miganie
 			}
+			if e.calib != nil && now.Sub(e.lastInput) > calibIdle {
+				e.endCalib()
+			}
 			if e.edit != nil && now.Sub(e.lastInput) > editIdle {
 				e.stopEdit()
 			}
@@ -566,7 +581,7 @@ func (e *Engine) Run(ctx context.Context) {
 				}
 			}
 			idle := e.pcfg.SleepMin > 0 && now.Sub(e.lastInput) > time.Duration(e.pcfg.SleepMin)*time.Minute
-			if !idle && !e.saver && !e.asleep && e.edit == nil && e.dial == nil && e.control == nil && e.pcfg.SaverMin > 0 && now.Sub(e.lastInput) > time.Duration(e.pcfg.SaverMin)*time.Minute {
+			if !idle && !e.saver && !e.asleep && e.edit == nil && e.calib == nil && e.dial == nil && e.control == nil && e.pcfg.SaverMin > 0 && now.Sub(e.lastInput) > time.Duration(e.pcfg.SaverMin)*time.Minute {
 				e.saver = true
 				e.touch()
 			}
@@ -606,6 +621,9 @@ func (e *Engine) draw() {
 		f.Rotate = *e.pcfg.Rotate
 	}
 	wipe, pcfg := e.wipe, e.pcfg
+	if e.calib != nil {
+		pcfg.ShiftX, pcfg.ShiftY, pcfg.KeyFit = 0, 0, e.calib.Fit
+	}
 	e.shown, e.wipe = &want, false
 	e.mu.Unlock()
 
@@ -659,7 +677,7 @@ func (e *Engine) paint(s *panel.Screen, p config.Panel, want Looks, changed []in
 		draw.Draw(e.canvas, all, image.Black, image.Point{}, draw.Src)
 	}
 	tiles := p.Fill == config.FillTiles
-	p.IconSize, p.ShiftX, p.ShiftY = min(max(p.IconSize, 0), 80), min(max(p.ShiftX, -12), 12), min(max(p.ShiftY, -12), 12) // kopia ustawień może mieć cokolwiek
+	p.IconSize = min(max(p.IconSize, 0), 80) // kopia ustawień może mieć cokolwiek
 	if p.IconSize < 40 {
 		p.IconSize = 0
 	}
@@ -673,7 +691,8 @@ func (e *Engine) paint(s *panel.Screen, p config.Panel, want Looks, changed []in
 		if tiles {
 			size, can = cmp.Or(p.IconSize, 66), s.Tile(i)
 		}
-		render.Paint(e.canvas, s.Windows[i].Add(image.Pt(p.ShiftX, p.ShiftY)), can, want[i], size)
+		fit := p.Fit(i)
+		render.Paint(e.canvas, fit.Apply(s.Windows[i]), can, want[i], size+min(fit[2], fit[3]))
 	}
 	for y := 0; old != nil && y < s.Size.Y && !whole; y++ {
 		for x := range s.Size.X {
@@ -819,6 +838,11 @@ func (e *Engine) Input(ev panel.Event) {
 		e.mu.Unlock()
 		return
 	}
+	if e.calib != nil {
+		e.calibInput(ev)
+		e.mu.Unlock()
+		return
+	}
 	if e.edit != nil {
 		e.editInput(ev)
 		e.mu.Unlock()
@@ -894,7 +918,7 @@ func (e *Engine) Input(ev panel.Event) {
 			}
 			if setup && wait == editHint { // trzeba trzymać dalej
 				wait = editHold - editHint
-				if e.takeover == nil && e.edit == nil {
+				if e.takeover == nil && e.edit == nil && e.calib == nil {
 					h.hint = true
 					e.show(Looks{{State: "nav", Icon: "key", Label: "Ustawianie"}, {State: "info", Text: "trzymaj dalej"}, {State: "info", Text: "aby ustawić klawisze"}})
 					e.touch()
@@ -1079,8 +1103,8 @@ func (e *Engine) doCore(id string, a config.Action, depth int) error {
 		if a.Do == "saver" {
 			e.mu.Lock()
 			defer e.mu.Unlock()
-			if e.edit != nil {
-				return errors.New("na panelu trwa ustawianie klawiszy")
+			if err := e.free(); err != nil {
+				return err
 			}
 			e.wake()
 			e.saver, e.overlay, e.dial, e.control = true, nil, nil, nil
@@ -1090,7 +1114,7 @@ func (e *Engine) doCore(id string, a config.Action, depth int) error {
 		if a.Do == "setup" {
 			e.mu.Lock()
 			defer e.mu.Unlock()
-			if e.takeover != nil {
+			if e.takeover != nil || e.calib != nil {
 				return errors.New("panel pokazuje teraz coś innego")
 			}
 			e.startEdit()

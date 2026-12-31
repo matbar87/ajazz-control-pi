@@ -56,7 +56,7 @@ AKP03E ◄─USB─► internal/panel ◄─► internal/core ◄─► internal
 Producent nie opisuje protokołu. Dane pochodzą z projektów
 [opendeck-akp03](https://github.com/4ndv/opendeck-akp03), [mirajazz](https://github.com/4ndv/mirajazz)
 i [ajazz-akp03e](https://github.com/tomekceszke/ajazz-akp03e). Ten ostatni podaje dla rewizji 2 obrazek 60 × 60 i obrót 270°.
-Jeśli obrazki są obrócone albo przesunięte, zmień sposób rysowania, przesunięcie i obrót w konfiguratorze: *System → Panel*.
+Jeśli obrazki są obrócone albo przesunięte, zmień sposób rysowania i obrót albo skalibruj klawisze w konfiguratorze: *System → Panel*.
 
 ## Bezpieczeństwo
 
@@ -99,3 +99,8 @@ Pod klawiszami rewizji 2 jest jeden ekran 320 × 240. Panel rysuje obrazek klawi
 dolnym rogu, a za duży przesuwa tak, żeby zmieścił się na ekranie. Ten punkt leży do 7 px od lewej i do 11 px od dolnej krawędzi
 okienka, więc obrazek klawisza nigdy nie wypełni go całego. Dlatego `internal/panel` ma wymiary okienek (`Screen`), a program
 trzyma obraz całego ekranu. Wysyła obrazki klawiszy, gdy zmiana się w nich mieści, a w innym razie jeden obrazek 320 × 240.
+Panel przyjmuje najwyżej 8192 bajty na obrazek, a resztę gubi, dlatego jakość JPEG dobiera się do tego limitu. Miejsce liczy całymi
+blokami po 16 pikseli, więc boki obrazków klawiszy są wielokrotnością 16.
+
+Okienka w poszczególnych egzemplarzach mogą się trochę różnić. *System → Panel → Kalibruj klawisze* pokazuje na panelu ramki
+i pozwala przesunąć oraz powiększyć każde okienko osobno (`keyFit` w ustawieniach: przesunięcie w prawo i w dół, zmiana szerokości i wysokości).

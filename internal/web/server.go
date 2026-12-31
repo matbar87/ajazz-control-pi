@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/netip"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -296,7 +297,7 @@ func (s *Server) private(m *http.ServeMux) {
 		}
 		if p.Brightness < 0 || p.Brightness > 100 || p.SleepMin < 0 || p.SaverMin < 0 || p.SaverDay < 1 || p.SaverDay > 100 || p.SaverNight < 1 || p.SaverNight > 100 ||
 			p.NightFrom < 0 || p.NightFrom > 23 || p.NightTo < 0 || p.NightTo > 23 || p.ImageSize != 0 && (p.ImageSize < 32 || p.ImageSize > 128) ||
-			p.IconSize != 0 && (p.IconSize < 40 || p.IconSize > 80) || max(p.ShiftX, -p.ShiftX, p.ShiftY, -p.ShiftY) > 12 || p.Fill != "" && p.Fill != config.FillTiles && p.Fill != config.FillOld {
+			p.IconSize != 0 && (p.IconSize < 40 || p.IconSize > 80) || !(config.Fit{p.ShiftX, p.ShiftY}).OK() || slices.ContainsFunc(p.KeyFit[:], func(f config.Fit) bool { return !f.OK() }) || p.Fill != "" && p.Fill != config.FillTiles && p.Fill != config.FillOld {
 			return nil, errors.New("niedozwolona wartość")
 		}
 		if p.Rotate != nil && *p.Rotate%90 != 0 {
@@ -373,6 +374,16 @@ func (s *Server) private(m *http.ServeMux) {
 			return nil, err
 		}
 		return nil, s.Engine.Do(a)
+	})
+	post("/api/calibrate", func(r *http.Request) (any, error) {
+		var q struct {
+			Do              string
+			Key, X, Y, W, H int
+		}
+		if err := body(r, &q); err != nil {
+			return nil, err
+		}
+		return nil, s.Engine.Calibrate(q.Do, q.Key, config.Fit{q.X, q.Y, q.W, q.H})
 	})
 	post("/api/input", func(r *http.Request) (any, error) {
 		var q struct {

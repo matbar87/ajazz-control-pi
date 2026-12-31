@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
 	"os"
 	"path/filepath"
 	"strings"
@@ -86,22 +87,49 @@ const (
 )
 
 type Panel struct {
-	Brightness int    `json:"brightness"`
-	SleepMin   int    `json:"sleepMin"` // 0 = nigdy
-	SaverMin   int    `json:"saverMin"` // wygaszacz po tylu minutach, 0 = nigdy
-	SaverDay   int    `json:"saverDay"` // jasność wygaszacza w dzień i w nocy, w procentach
-	SaverNight int    `json:"saverNight"`
-	NightFrom  int    `json:"nightFrom"` // godziny; równe oznaczają, że nocy nie ma
-	NightTo    int    `json:"nightTo"`
-	WakeActs   bool   `json:"wakeActs"`
-	Fill       string `json:"fill,omitempty"`     // "" = całe klawisze, FillTiles albo FillOld
-	IconSize   int    `json:"iconSize,omitempty"` // bok rysunku w pikselach; 0 = na cały klawisz
-	ShiftX     int    `json:"shiftX,omitempty"`   // przesunięcie rysunku w prawo i w dół
-	ShiftY     int    `json:"shiftY,omitempty"`
-	ImageSize  int    `json:"imageSize,omitempty"` // wielkość obrazka przy FillOld i na innych rewizjach; 0 = dobierz
-	Rotate     *int   `json:"rotate,omitempty"`
-	Theme      string `json:"theme,omitempty"` // motyw ikon
+	Brightness int       `json:"brightness"`
+	SleepMin   int       `json:"sleepMin"` // 0 = nigdy
+	SaverMin   int       `json:"saverMin"` // wygaszacz po tylu minutach, 0 = nigdy
+	SaverDay   int       `json:"saverDay"` // jasność wygaszacza w dzień i w nocy, w procentach
+	SaverNight int       `json:"saverNight"`
+	NightFrom  int       `json:"nightFrom"` // godziny; równe oznaczają, że nocy nie ma
+	NightTo    int       `json:"nightTo"`
+	WakeActs   bool      `json:"wakeActs"`
+	Fill       string    `json:"fill,omitempty"`     // "" = całe klawisze, FillTiles albo FillOld
+	IconSize   int       `json:"iconSize,omitempty"` // bok rysunku w pikselach; 0 = na cały klawisz
+	ShiftX     int       `json:"shiftX,omitempty"`   // przesunięcie wszystkich rysunków w prawo i w dół
+	ShiftY     int       `json:"shiftY,omitempty"`
+	KeyFit     [Keys]Fit `json:"keyFit,omitzero"`     // z kalibracji, dla każdego klawisza osobno
+	ImageSize  int       `json:"imageSize,omitempty"` // wielkość obrazka przy FillOld i na innych rewizjach; 0 = dobierz
+	Rotate     *int      `json:"rotate,omitempty"`
+	Theme      string    `json:"theme,omitempty"` // motyw ikon
 }
+
+// MaxFit to największa poprawka klawisza w pikselach.
+const MaxFit = 12
+
+// Fit to poprawka okienka klawisza: przesunięcie w prawo i w dół oraz zmiana szerokości i wysokości.
+type Fit [4]int
+
+// Add dodaje poprawkę, pilnując zakresu, bo kopia ustawień może mieć cokolwiek.
+func (f Fit) Add(d Fit) Fit {
+	for i := range f {
+		f[i] = min(max(min(max(f[i], -99), 99)+min(max(d[i], -99), 99), -MaxFit), MaxFit)
+	}
+	return f
+}
+
+// OK mówi, czy poprawka jest w dozwolonym zakresie.
+func (f Fit) OK() bool { return f == f.Add(Fit{}) }
+
+// Apply przesuwa okienko, a rozszerza je po równo na obie strony.
+func (f Fit) Apply(r image.Rectangle) image.Rectangle {
+	w, h := f[2]>>1, f[3]>>1
+	return image.Rect(r.Min.X-w, r.Min.Y-h, r.Max.X+f[2]-w, r.Max.Y+f[3]-h).Add(image.Pt(f[0], f[1]))
+}
+
+// Fit to cała poprawka klawisza i, razem z przesunięciem wszystkich klawiszy ze starszej wersji.
+func (p *Panel) Fit(i int) Fit { return p.KeyFit[i].Add(Fit{p.ShiftX, p.ShiftY}) }
 
 type Module struct {
 	Off      bool           `json:"off,omitempty"`

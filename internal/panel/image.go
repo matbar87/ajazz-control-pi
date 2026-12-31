@@ -58,7 +58,10 @@ func pack(im image.Image) ([]byte, int, error) {
 			return nil, q, fmt.Errorf("obrazek ma %d bajtów, a panel przyjmuje najwyżej %d", b.Len(), MaxImage)
 		}
 		step := 5
-		if b.Len() > MaxImage*3/2 { // kodowanie trwa, więc daleko od celu krok jest większy
+		switch { // kodowanie trwa, więc daleko od celu krok jest większy
+		case b.Len() > MaxImage*2:
+			step = 30
+		case b.Len() > MaxImage*3/2:
 			step = 15
 		}
 		q = max(q-step, 1)

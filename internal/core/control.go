@@ -99,6 +99,8 @@ func (e *Engine) free() error {
 		return errors.New("panel pokazuje teraz coś innego")
 	case e.edit != nil:
 		return errors.New("na panelu trwa ustawianie klawiszy")
+	case e.calib != nil:
+		return errors.New("na panelu trwa kalibracja")
 	}
 	return nil
 }

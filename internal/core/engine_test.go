@@ -1241,3 +1241,81 @@ func TestScreenFrames(t *testing.T) {
 		}
 	}
 }
+
+// Kalibracja: klawisz naciśnięciem, lewe pokrętło w poziomie, prawe w pionie, okrągły przycisk zapisuje.
+func TestCalib(t *testing.T) {
+	e, _, first := setup(t, true)
+	if err := e.Calibrate("start", 0, config.Fit{}); err == nil {
+		t.Error("kalibracja na panelu bez znanego położenia klawiszy")
+	}
+	first.Close()
+	until(t, "odłączenie", func() bool { return e.View().Panel == "" })
+	if err := e.Cfg.Update(func(c *config.Config) error { c.Panel.ShiftX = 2; return nil }); err != nil { // z wersji 1.4.2
+		t.Fatal(err)
+	}
+	e.Reload()
+	rev, _ := panel.RevisionFor(0x0300, 0x3002)
+	u := &usb{stop: make(chan struct{})}
+	defer u.Close()
+	go e.Attach(panel.New(u, rev))
+	until(t, "panel", func() bool { return e.View().Panel != "" })
+	if err := e.Calibrate("start", 0, config.Fit{}); err != nil {
+		t.Fatal(err)
+	}
+	shift := func() [6]config.Fit { return e.View().Calib.Fit }
+	if shift() != [6]config.Fit{{2}, {2}, {2}, {2}, {2}, {2}} {
+		t.Errorf("dotychczasowe przesunięcie przepadło: %v", shift())
+	}
+	turn := func(k, d int) { e.Input(panel.Event{Kind: panel.Turn, Index: k, Delta: d}) }
+	e.press(panel.Key, 5, 0)
+	for range 6 {
+		turn(left, -1)
+	}
+	turn(right, 1)
+	turn(big, -1)
+	turn(big, -1)
+	e.press(panel.Key, 0, 0)
+	e.press(panel.Key, 0, 0) // drugi raz: wszystkie
+	turn(right, 1)
+	want := [6]config.Fit{{2, 1}, {2, 1}, {2, 1}, {2, 1}, {2, 1}, {-4, 2, -2, -2}}
+	if v := e.View(); v.Calib.Fit != want || v.Calib.Key != -1 || v.Looks[5].Text != "x-4 y2 74×74" || v.Calib.Size[5] != [2]int{74, 74} {
+		t.Errorf("%+v", v.Calib)
+	}
+	time.Sleep(400 * time.Millisecond)
+	u.mu.Lock()
+	o := lcd(t, u.out.Bytes(), map[image.Point]int{})
+	u.mu.Unlock()
+	if d := os.Getenv("ZRZUT"); d != "" {
+		f, _ := os.Create(d + "-kalibracja.png")
+		_ = png.Encode(f, o)
+		f.Close()
+	}
+	// Lewy bok ramki ostatniego klawisza: 5 pikseli w okienku i 6 zapasu, przesunięte o 4 w lewo, a okienko o 2 węższe. Starego śladu nie ma.
+	w := rev.Screen.Windows[5]
+	for _, c := range []struct {
+		x    int
+		edge bool
+	}{{w.Min.X - 4, true}, {w.Min.X, true}, {w.Min.X + 4, false}, {w.Max.X - 12, false}, {w.Max.X - 8, true}, {w.Max.X - 1, true}} {
+		if p := o.RGBAAt(c.x, w.Min.Y+20); (p.R > 200 && p.B < 110) != c.edge {
+			t.Errorf("x=%d: %v", c.x, p)
+		}
+	}
+	if e.Cfg.Get().Panel.ShiftX != 2 {
+		t.Error("zapisało się przed końcem")
+	}
+	if e.Do(config.Action{Entity: "core:panel", Do: "saver"}) == nil || e.Do(config.Action{Entity: "core:panel", Do: "setup"}) == nil {
+		t.Error("coś przejęło ekran w czasie kalibracji")
+	}
+	e.press(panel.Round, 1, 0)
+	if p := e.Cfg.Get().Panel; e.View().Calib != nil || p.KeyFit != want || p.ShiftX != 0 {
+		t.Errorf("po zapisie: %+v", p)
+	}
+	_ = e.Calibrate("start", 0, config.Fit{})
+	_ = e.Calibrate("reset", 0, config.Fit{})
+	if err := e.Calibrate("cancel", 0, config.Fit{}); err != nil || e.Cfg.Get().Panel.KeyFit != want {
+		t.Error("anulowanie zmieniło zapisane wartości")
+	}
+	if e.Calibrate("move", 0, config.Fit{1}) == nil {
+		t.Error("ruch po zakończeniu")
+	}
+}

@@ -871,6 +871,34 @@ function moduleForm(fields, m, label, submit, step, id = m && m.id) {
     act(step && step.fields ? step.button || 'Wykonaj' : label, step && step.more ? '' : 'main', go, step && step.fields ? { 'aria-label': step.label } : null), fail);
 }
 
+// ---- kalibracja klawiszy ----
+function calibration() {
+  const send = (what, more) => api('POST', 'calibrate', { do: what, ...more });
+  const quick = (what, more) => () => send(what, more).catch(e => toast(e.message, true));
+  const open = act('Kalibruj klawisze', 'small', () => send('start'));
+  const start = h('div.f', null, open, h('small', null, 'Gdy ikony nie są dokładnie na środku klawiszy. Każdy klawisz przesuniesz i powiększysz osobno.'));
+  const keys = Array.from({ length: 6 }, (_, i) => h('button.btn', { type: 'button', onclick: quick('pick', { key: i }) }, h('b', null, 'Klawisz ' + (i + 1)), h('small'), h('small')));
+  const all = h('button.btn.small', { type: 'button', onclick: quick('pick', { key: -1 }) }, 'Wszystkie naraz');
+  const arrow = (sign, label, d) => h('button.btn', { type: 'button', 'aria-label': label, onclick: quick('move', d) }, sign);
+  const box = h('div.calib', { role: 'group', 'aria-label': 'Kalibracja klawiszy' }, h('b', null, 'Kalibracja klawiszy'),
+    h('p.hint', null, 'Na panelu świecą ramki. Usiądź tak, jak zwykle z niego korzystasz, a potem przesuwaj i powiększaj ramkę, aż będzie równa z każdej strony. x to przesunięcie w prawo, y w dół, a niżej jest wielkość w pikselach.'),
+    h('div.six', null, keys), all,
+    h('b', null, 'Położenie'), h('div.arrows', null, arrow('←', 'Przesuń w lewo', { x: -1 }), arrow('→', 'Przesuń w prawo', { x: 1 }), arrow('↑', 'Przesuń w górę', { y: -1 }), arrow('↓', 'Przesuń w dół', { y: 1 })),
+    h('b', null, 'Wielkość'), h('div.arrows.two', null, arrow('Węższy', 'Węższy', { w: -1 }), arrow('Szerszy', 'Szerszy', { w: 1 }), arrow('Niższy', 'Niższy', { h: -1 }), arrow('Wyższy', 'Wyższy', { h: 1 })),
+    h('p.hint', null, 'Na samym panelu: naciśnij klawisz, lewym pokrętłem przesuń go w poziomie, prawym w pionie, a dużym zmień wielkość. Naciśnięty drugi raz wybiera wszystkie. Okrągły przycisk zapisuje.'),
+    h('div.row', null, act('Zapisz', 'main', async () => { await send('save'); toast('Kalibracja zapisana'); }), act('Anuluj', '', () => send('cancel')), act('Wyzeruj', 'small', () => send('reset')),
+      h('button.btn.small', { type: 'button', onclick: () => copy('Kalibracja: ' + view.calib.fit.map((f, i) => `${i + 1}: x${f[0]} y${f[1]} ${view.calib.size[i].join('×')}`).join(', ')) }, 'Skopiuj wartości')));
+  const show = () => {
+    const c = view.calib;
+    start.hidden = !!c; box.hidden = !c; open.disabled = !view.panel;
+    if (!c) return;
+    keys.forEach((k, i) => { k.children[1].textContent = `x${c.fit[i][0]} y${c.fit[i][1]}`; k.children[2].textContent = c.size[i].join(' × '); k.setAttribute('aria-pressed', c.key < 0 || c.key === i); });
+    all.setAttribute('aria-pressed', c.key < 0);
+  };
+  live.push(show); show();
+  return h('div', null, start, box);
+}
+
 // ---- system ----
 let sys = null, checkedOnce = false;
 function drawSystem() {
@@ -916,12 +944,10 @@ function drawSystem() {
   const p = cfg.panel, savePanel = async v => { await api('PUT', 'panel', v); Object.assign(p, v); };
   const quiet = f => e => f(e).catch(x => toast(x.message, true));
   const saveImage = v => savePanel(v).catch(x => toast(x.message, true));
-  const steps = (less, more) => Array.from({ length: 17 }, (_, i) => i - 8).map(n => [n, n ? `${Math.abs(n)} px ${n < 0 ? less : more}` : 'Bez przesunięcia']);
   const sizes = [[0, 'Dobierz automatycznie']].concat([60, 64, 68, 72, 76, 80, 84, 88, 96, 104, 112, 126].map(n => [n, `${n} × ${n} pikseli`]));
   const fresh = h('div.col', null,
     field('Wielkość ikon', select([[0, 'Na cały klawisz'], [68, 'Trochę mniejsze'], [62, 'Mniejsze'], [56, 'Małe'], [50, 'Bardzo małe']], !p.iconSize ? 0 : p.iconSize > 65 ? 68 : p.iconSize > 59 ? 62 : p.iconSize > 53 ? 56 : 50, v => saveImage({ iconSize: +v }))),
-    field('Przesuń obraz w poziomie', select(steps('w lewo', 'w prawo'), p.shiftX || 0, v => saveImage({ shiftX: +v }))),
-    field('Przesuń obraz w pionie', select(steps('w górę', 'w dół'), p.shiftY || 0, v => saveImage({ shiftY: +v })), 'Gdyby ikony nie były dokładnie na środku klawiszy. Zmiana działa od razu.'));
+    calibration());
   const old = field('Wielkość obrazków na klawiszach', select(sizes, p.imageSize || 0, v => saveImage({ imageSize: +v })), 'Panel rysuje obrazek od lewego dolnego rogu klawisza, dlatego większy będzie ucięty z prawej i od góry.');
   const fillBox = () => { fresh.hidden = p.fill === 'stary'; old.hidden = p.fill !== 'stary'; };
   fillBox();
