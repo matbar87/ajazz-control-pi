@@ -587,7 +587,9 @@ func TestMidea(t *testing.T) {
 	if x := r.ent(b); x.Status != "Wyłączony, w pokoju 21,3°" || r.ent(b+".out").Big != "−3,5°" || x.Name != "Klimatyzator 4455" {
 		t.Errorf("odczyt: %+v %+v", x, r.ent(b+".out"))
 	}
-	r.until("nowsza wersja czeka na klucz", func() bool { return r.ent(a).Status == "Czeka na klucz" && r.status("midea") == "Pobierz klucz z konta NetHome Plus" })
+	r.until("nowsza wersja czeka na klucz", func() bool {
+		return r.ent(a).Status == "Czeka na klucz" && r.status("midea") == "Pobierz klucz z konta NetHome Plus"
+	})
 	r.setup("midea", "pair", obj{"email": "jan@example.com", "password": "x"}, "account does not exist")
 	r.setup("midea", "pair", obj{"email": "jan+dom@example.com", "password": "x"}, "password error")
 	r.setup("midea", "pair", obj{"email": "jan+dom@example.com", "password": "Haslo&1="}, "Połączono: Klimatyzator C0B7")
