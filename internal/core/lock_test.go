@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/matbar87/ajazz-control-pi/internal/config"
-	"github.com/matbar87/ajazz-control-pi/internal/panel"
+	"github.com/matbar87/klikaros/internal/config"
+	"github.com/matbar87/klikaros/internal/panel"
 )
 
 func (e *Engine) tap(k panel.Kind, i int) { e.press(k, i, 0) }

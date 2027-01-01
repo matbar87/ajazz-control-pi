@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/matbar87/ajazz-control-pi/internal/core"
-	builtin "github.com/matbar87/ajazz-control-pi/modules"
+	"github.com/matbar87/klikaros/internal/core"
+	builtin "github.com/matbar87/klikaros/modules"
 )
 
 // Wzorzec tworzy test/kalendarz.py niezależną biblioteką.

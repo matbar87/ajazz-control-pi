@@ -5,45 +5,45 @@ const used = {}, uid = s => { while (used[s]) s += '+'; used[s] = true; return s
 const two = n => String(n).padStart(2, '0');
 const span = s => s >= 3600 ? `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}` : `${Math.floor(s / 60)}:${two(s % 60)}`;
 // Czas ustawia się na panelu: polecenie „step” otwiera ustawianie, a gotowy czas przychodzi w „start”. W trakcie odliczania „step” trafia tutaj i zatrzymuje.
-const own = Object.assign({ id: 'own', name: 'Własny minutnik', min: 5, sec: 0 }, store.get('own'), { end: 0 });
+const own = Object.assign({ id: 'own', name: tr('Własny minutnik'), min: 5, sec: 0 }, store.get('own'), { end: 0 });
 const watch = { run: false, sum: 0, from: 0 };
 const timers = lines(settings.timers).map(([name, min]) => ({ id: uid('t.' + name), name, len: Math.round(parseFloat(min.replace(',', '.')) * 60000), end: 0, left: 0 })).filter(t => t.len > 0 && t.len < 86400000);
 const zones = [], bad = [];
 for (const [name, zone] of lines(settings.zones)) { try { time.parts(0, zone); zones.push([name, zone, uid('z.' + name)]); } catch (e) { bad.push(name); } }
-const MONTHS = ['stycznia', 'lutego', 'marca', 'kwietnia', 'maja', 'czerwca', 'lipca', 'sierpnia', 'września', 'paźdz.', 'listopada', 'grudnia'];
-const DAYS = ['Niedziela', 'Poniedziałek', 'Wtorek', 'Środa', 'Czwartek', 'Piątek', 'Sobota'];
+const MONTHS = [tr('stycznia'), tr('lutego'), tr('marca'), tr('kwietnia'), tr('maja'), tr('czerwca'), tr('lipca'), tr('sierpnia'), tr('września'), tr('paźdz.'), tr('listopada'), tr('grudnia')];
+const DAYS = [tr('Niedziela'), tr('Poniedziałek'), tr('Wtorek'), tr('Środa'), tr('Czwartek'), tr('Piątek'), tr('Sobota')];
 
 function tick() {
   const now = time.mono(), out = [], w = watch.sum + (watch.run ? now - watch.from : 0);
-  out.push({ id: 'stopwatch', name: 'Stoper', kind: 'timer', icon: 'timer', state: watch.run ? 'on' : w ? 'info' : 'off', big: w || watch.run ? span(Math.floor(w / 1000)) : '',
-    status: watch.run ? 'Mierzy ' + span(Math.floor(w / 1000)) : w ? 'Zatrzymany, ' + span(Math.floor(w / 1000)) : 'Gotowy',
-    actions: [{ id: 'cycle', label: 'Start, stop, wyzeruj' }, { id: 'toggle', label: 'Start lub stop' }, { id: 'reset', label: 'Wyzeruj' }] });
+  out.push({ id: 'stopwatch', name: tr('Stoper'), kind: 'timer', icon: 'timer', state: watch.run ? 'on' : w ? 'info' : 'off', big: w || watch.run ? span(Math.floor(w / 1000)) : '',
+    status: watch.run ? tr('Mierzy ') + span(Math.floor(w / 1000)) : w ? tr('Zatrzymany, ') + span(Math.floor(w / 1000)) : tr('Gotowy'),
+    actions: [{ id: 'cycle', label: tr('Start, stop, wyzeruj') }, { id: 'toggle', label: tr('Start lub stop') }, { id: 'reset', label: tr('Wyzeruj') }] });
   for (const t of timers) {
-    if (t.end && t.end <= now) { t.end = 0; alert({ icon: 'timer', big: 'Koniec', text: t.name }); }
+    if (t.end && t.end <= now) { t.end = 0; alert({ icon: 'timer', big: tr('Koniec'), text: t.name }); }
     const ms = t.end ? t.end - now : t.left, s = Math.ceil(ms / 1000);
-    out.push({ id: t.id, name: t.name, kind: 'timer', icon: 'timer', state: t.end ? 'on' : t.left ? 'info' : 'off', big: ms ? span(s) : '', dial: Math.ceil((t.left || t.len) / 1000), detail: 'minutnik ' + span(t.len / 1000),
-      status: t.end ? 'Zostało ' + span(s) : t.left ? 'Wstrzymany, ' + span(s) : 'Gotowy',
-      actions: [{ id: 'toggle', label: 'Start lub wyzeruj' }, { id: 'pause', label: 'Start lub pauza' }, { id: 'step', label: 'Ustaw inny czas' }, { id: 'plus', label: 'Dodaj minutę' }, { id: 'reset', label: 'Wyzeruj' }] });
+    out.push({ id: t.id, name: t.name, kind: 'timer', icon: 'timer', state: t.end ? 'on' : t.left ? 'info' : 'off', big: ms ? span(s) : '', dial: Math.ceil((t.left || t.len) / 1000), detail: tr('minutnik ') + span(t.len / 1000),
+      status: t.end ? tr('Zostało ') + span(s) : t.left ? tr('Wstrzymany, ') + span(s) : tr('Gotowy'),
+      actions: [{ id: 'toggle', label: tr('Start lub wyzeruj') }, { id: 'pause', label: tr('Start lub pauza') }, { id: 'step', label: tr('Ustaw inny czas') }, { id: 'plus', label: tr('Dodaj minutę') }, { id: 'reset', label: tr('Wyzeruj') }] });
   }
-  if (own.end && own.end <= now) { own.end = 0; alert({ icon: 'timer', big: 'Koniec', text: own.name }); }
+  if (own.end && own.end <= now) { own.end = 0; alert({ icon: 'timer', big: tr('Koniec'), text: own.name }); }
   const o = own.end ? Math.ceil((own.end - now) / 1000) : own.min * 60 + own.sec;
-  out.push({ id: own.id, name: own.name, kind: 'timer', icon: 'timer', state: own.end ? 'on' : 'info', big: span(o), label: 'Minutnik', dial: own.min * 60 + own.sec || 60, detail: 'minutnik ustawiany na panelu',
-    status: own.end ? 'Zostało ' + span(o) : `Ustawione ${span(o)}`,
-    levels: [{ id: 'set', label: 'Minuty', value: own.end ? Math.floor(o / 60) : own.min, min: 0, max: 180, unit: ' min', step: 1 }],
-    actions: [{ id: 'step', label: 'Ustaw i uruchom, potem zatrzymaj' }, { id: 'toggle', label: 'Uruchom od razu lub zatrzymaj' }, { id: 'reset', label: 'Zatrzymaj' }] });
+  out.push({ id: own.id, name: own.name, kind: 'timer', icon: 'timer', state: own.end ? 'on' : 'info', big: span(o), label: tr('Minutnik'), dial: own.min * 60 + own.sec || 60, detail: tr('minutnik ustawiany na panelu'),
+    status: own.end ? tr('Zostało ') + span(o) : tr`Ustawione ${span(o)}`,
+    levels: [{ id: 'set', label: tr('Minuty'), value: own.end ? Math.floor(o / 60) : own.min, min: 0, max: 180, unit: ' min', step: 1 }],
+    actions: [{ id: 'step', label: tr('Ustaw i uruchom, potem zatrzymaj') }, { id: 'toggle', label: tr('Uruchom od razu lub zatrzymaj') }, { id: 'reset', label: tr('Zatrzymaj') }] });
   const p = time.parts(Date.now(), '');
-  out.push({ id: 'date', name: 'Data', kind: 'value', state: 'info', icon: 'calendar', big: String(p.day), label: MONTHS[p.month - 1], status: `${DAYS[p.weekday]}, ${p.day} ${MONTHS[p.month - 1]}` });
-  zones.forEach(([name, zone, id]) => { const z = time.parts(Date.now(), zone), h = `${two(z.hour)}:${two(z.minute)}`; out.push({ id, name, kind: 'value', state: 'info', icon: 'clock', big: h, detail: 'zegar', status: `${DAYS[z.weekday]}, ${h}` }); });
+  out.push({ id: 'date', name: tr('Data'), kind: 'value', state: 'info', icon: 'calendar', big: String(p.day), label: MONTHS[p.month - 1], status: `${DAYS[p.weekday]}, ${p.day} ${MONTHS[p.month - 1]}` });
+  zones.forEach(([name, zone, id]) => { const z = time.parts(Date.now(), zone), h = `${two(z.hour)}:${two(z.minute)}`; out.push({ id, name, kind: 'value', state: 'info', icon: 'clock', big: h, detail: tr('zegar'), status: `${DAYS[z.weekday]}, ${h}` }); });
   entities.set(out);
 }
 
-const CITIES = 'Ateny=Europe/Athens Auckland=Pacific/Auckland Bali=Asia/Makassar Bangkok=Asia/Bangkok Berlin=Europe/Berlin Bogota=America/Bogota Buenos_Aires=America/Argentina/Buenos_Aires Chicago=America/Chicago Dallas=America/Chicago Delhi=Asia/Kolkata Denver=America/Denver Dubaj=Asia/Dubai Dublin=Europe/Dublin Dżakarta=Asia/Jakarta Hanoi=Asia/Ho_Chi_Minh Hawana=America/Havana Helsinki=Europe/Helsinki Hongkong=Asia/Hong_Kong Honolulu=Pacific/Honolulu Johannesburg=Africa/Johannesburg Kair=Africa/Cairo Katmandu=Asia/Kathmandu Kijów=Europe/Kyiv Kolombo=Asia/Colombo Lagos=Africa/Lagos Lima=America/Lima Lizbona=Europe/Lisbon Londyn=Europe/London Los_Angeles=America/Los_Angeles Madryt=Europe/Madrid Manila=Asia/Manila Meksyk=America/Mexico_City Melbourne=Australia/Melbourne Miami=America/New_York Mumbaj=Asia/Kolkata Nairobi=Africa/Nairobi Nowy_Jork=America/New_York Oslo=Europe/Oslo Paryż=Europe/Paris Pekin=Asia/Shanghai Perth=Australia/Perth Reykjavik=Atlantic/Reykjavik Rio_de_Janeiro=America/Sao_Paulo Rzym=Europe/Rome San_Francisco=America/Los_Angeles Santiago=America/Santiago Seattle=America/Los_Angeles Seul=Asia/Seoul Singapur=Asia/Singapore Stambuł=Europe/Istanbul Sydney=Australia/Sydney Szanghaj=Asia/Shanghai Sztokholm=Europe/Stockholm São_Paulo=America/Sao_Paulo Tajpej=Asia/Taipei Tbilisi=Asia/Tbilisi Tel_Awiw=Asia/Jerusalem Tokio=Asia/Tokyo Toronto=America/Toronto UTC=UTC Vancouver=America/Vancouver Waszyngton=America/New_York Wilno=Europe/Vilnius'.split(' ').map(x => { const [c, z] = x.split('='); return [c.replace(/_/g, ' '), z]; });
+const CITIES = tr('Ateny=Europe/Athens Auckland=Pacific/Auckland Bali=Asia/Makassar Bangkok=Asia/Bangkok Berlin=Europe/Berlin Bogota=America/Bogota Buenos_Aires=America/Argentina/Buenos_Aires Chicago=America/Chicago Dallas=America/Chicago Delhi=Asia/Kolkata Denver=America/Denver Dubaj=Asia/Dubai Dublin=Europe/Dublin Dżakarta=Asia/Jakarta Hanoi=Asia/Ho_Chi_Minh Hawana=America/Havana Helsinki=Europe/Helsinki Hongkong=Asia/Hong_Kong Honolulu=Pacific/Honolulu Johannesburg=Africa/Johannesburg Kair=Africa/Cairo Katmandu=Asia/Kathmandu Kijów=Europe/Kyiv Kolombo=Asia/Colombo Lagos=Africa/Lagos Lima=America/Lima Lizbona=Europe/Lisbon Londyn=Europe/London Los_Angeles=America/Los_Angeles Madryt=Europe/Madrid Manila=Asia/Manila Meksyk=America/Mexico_City Melbourne=Australia/Melbourne Miami=America/New_York Mumbaj=Asia/Kolkata Nairobi=Africa/Nairobi Nowy_Jork=America/New_York Oslo=Europe/Oslo Paryż=Europe/Paris Pekin=Asia/Shanghai Perth=Australia/Perth Reykjavik=Atlantic/Reykjavik Rio_de_Janeiro=America/Sao_Paulo Rzym=Europe/Rome San_Francisco=America/Los_Angeles Santiago=America/Santiago Seattle=America/Los_Angeles Seul=Asia/Seoul Singapur=Asia/Singapore Stambuł=Europe/Istanbul Sydney=Australia/Sydney Szanghaj=Asia/Shanghai Sztokholm=Europe/Stockholm São_Paulo=America/Sao_Paulo Tajpej=Asia/Taipei Tbilisi=Asia/Tbilisi Tel_Awiw=Asia/Jerusalem Tokio=Asia/Tokyo Toronto=America/Toronto UTC=UTC Vancouver=America/Vancouver Waszyngton=America/New_York Wilno=Europe/Vilnius').split(' ').map(x => { const [c, z] = x.split('='); return [c.replace(/_/g, ' '), z]; });
 module.exports = {
   suggest(field, text) {
     const t = text.toLowerCase();
     return CITIES.filter(([c, z]) => (c + ' ' + z).toLowerCase().includes(t)).map(([c, z]) => ({ value: field === 'zones.0' ? c : z, label: c, note: z, row: [c, z] }));
   },
-  start() { status(bad.length ? 'Nie znam strefy: ' + bad.join(', ') : 'Działa', !bad.length); tick(); setInterval(tick, 250); },
+  start() { status(bad.length ? tr('Nie znam strefy: ') + bad.join(', ') : tr('Działa'), !bad.length); tick(); setInterval(tick, 250); },
   action(id, what, value) {
     const now = time.mono();
     if (id === 'stopwatch') {

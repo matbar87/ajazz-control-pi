@@ -1,4 +1,13 @@
 // Konfigurator bez bibliotek i bez kroku budowania.
+import english from './en.js';
+
+// Teksty w kodzie są polskie. tr('tekst') i tr`tekst ${x}` podają je w języku systemu, który serwer wpisuje w <html lang>.
+const lang = document.documentElement.lang;
+function tr(s, ...v) {
+  const key = typeof s === 'string' ? s : s.reduce((a, x, i) => a + '{' + i + '}' + x);
+  const text = lang === 'en' && Object.hasOwn(english, key) ? english[key] : key;
+  return v.length ? text.replace(/\{(\d)\}/g, (m, i) => v[i - 1]) : text;
+}
 const $ = s => document.querySelector(s);
 const app = $('#app');
 const clone = x => JSON.parse(JSON.stringify(x));
@@ -25,9 +34,9 @@ async function api(method, path, data) {
   let r;
   try {
     r = await fetch('/api/' + path, { method, headers: { 'X-Ajazz': '1', 'Content-Type': 'application/json' }, body: data === undefined ? undefined : typeof data === 'string' ? data : JSON.stringify(data) });
-  } catch (e) { throw Object.assign(new Error('Brak połączenia z panelem'), { lost: true }); }
-  const j = await r.json().catch(() => ({ error: 'Błąd ' + r.status }));
-  if (r.status === 401) { boot(); throw new Error('Zaloguj się ponownie'); }
+  } catch (e) { throw Object.assign(new Error(tr('Brak połączenia z panelem')), { lost: true }); }
+  const j = await r.json().catch(() => ({ error: tr('Błąd ') + r.status }));
+  if (r.status === 401) { boot(); throw new Error(tr('Zaloguj się ponownie')); }
   if (!r.ok) throw new Error(cap(j.error));
   return j;
 }
@@ -49,7 +58,7 @@ function act(label, cls, fn, props) {
 }
 const field = (label, input, help) => h('label.f', null, h('span', null, label), input, help && h('small', null, help));
 const options = (list, value) => list.map(o => h('option', { value: o[0], selected: String(o[0]) === String(value) }, o[1]));
-const reveal = (...inputs) => h('label.check', null, h('input', { type: 'checkbox', onchange: e => inputs.forEach(i => { i.type = e.target.checked ? 'text' : 'password'; }) }), 'Pokaż hasło');
+const reveal = (...inputs) => h('label.check', null, h('input', { type: 'checkbox', onchange: e => inputs.forEach(i => { i.type = e.target.checked ? 'text' : 'password'; }) }), tr('Pokaż hasło'));
 const select = (list, value, onchange) => h('select', { onchange: e => onchange && onchange(e.target.value) }, options(list, value));
 
 // ---- stan ----
@@ -71,7 +80,7 @@ async function loadState() {
 // Klawisze zmieniono na samym panelu.
 async function panelEdited() {
   cfg.layout = (await api('GET', 'config')).layout;
-  if (dirty) return toast('Klawisze zmieniono na panelu. Zapis w przeglądarce zastąpi te zmiany.', true);
+  if (dirty) return toast(tr('Klawisze zmieniono na panelu. Zapis w przeglądarce zastąpi te zmiany.'), true);
   layout = clone(cfg.layout);
   setTimeout(() => { if (tab === 'uklad' && !dirty) draw(); });
 }
@@ -87,8 +96,12 @@ async function boot(forgot) {
   if (events) { events.close(); events = null; }
   let s;
   try { s = await (await fetch('/api/session')).json(); } catch (e) {
-    put(app, h('div.gate', null, h('h1', null, 'Czekam na panel'), h('p.dim', null, 'Strona połączy się sama, gdy panel będzie gotowy.')));
+    put(app, h('div.gate', null, h('h1', null, tr('Czekam na panel')), h('p.dim', null, tr('Strona połączy się sama, gdy panel będzie gotowy.'))));
     return setTimeout(boot, 2000);
+  }
+  if (s.lang && s.lang !== lang && sessionStorage.getItem('lang') !== s.lang) { // ktoś zmienił język na innym urządzeniu
+    sessionStorage.setItem('lang', s.lang);
+    return location.reload();
   }
   if (s.wifiSetup) return wifiGate(s);
   if (s.first || forgot === true) return codeGate(s);
@@ -109,60 +122,68 @@ function listen() {
 // Telefon usypia stronę w tle, a po powrocie ma być widać, co się w tym czasie zmieniło.
 document.addEventListener('visibilitychange', () => { if (!document.hidden && events) { if (events.readyState === 2) listen(); else onEvent(); } });
 
-function gate(title, ...kids) { put(app, h('form.gate', { onsubmit: e => e.preventDefault() }, h('h1', null, title), ...kids)); }
+function gate(title, ...kids) { put(app, h('form.gate', { onsubmit: e => e.preventDefault() }, h('img.logo', { src: 'icon.svg', alt: '', width: 64, height: 64 }), h('h1', null, title), ...kids)); }
+
+const LANGS = [['en', 'English'], ['pl', 'Polski']];
+async function setLang(code) { await api('PUT', 'lang', { lang: code }); location.reload(); }
+// Przed ustawieniem hasła język wybiera się na pierwszej stronie, potem w zakładce System.
+const langPick = s => s.first && h('div.seg', { role: 'group', 'aria-label': 'Language / Język' }, LANGS.map(([id, name]) =>
+  h('button', { type: 'button', lang: id, 'aria-pressed': String(id === lang), onclick: () => id !== lang && setLang(id).catch(e => toast(e.message, true)) }, name)));
 
 function wifiGate(s) {
   const nets = s.networks || [];
   const ssid = h('input', { value: nets.length ? nets[0].ssid : '', autocapitalize: 'none' }), pass = h('input', { type: 'password', autocomplete: 'off' });
-  gate('Podłącz panel do Wi‑Fi',
+  gate(tr('Podłącz panel do Wi‑Fi'),
+    langPick(s),
     s.error && h('p.err', null, s.error),
     trouble(s),
-    h('p.dim', null, 'Telefon jest teraz połączony z siecią panelu. Wybierz swoją sieć domową w paśmie 2,4 GHz.'),
-    nets.length ? field('Sieć', select(nets.map(n => [n.ssid, n.ssid]).concat([['', 'Inna sieć…']]), nets[0].ssid, v => { ssid.value = v; ssid.parentNode.hidden = !!v; })) : null,
-    (() => { const f = field('Nazwa sieci', ssid); f.hidden = nets.length > 0; return f; })(),
-    field('Hasło do Wi‑Fi', pass), reveal(pass),
-    act('Połącz', 'main', async () => {
+    h('p.dim', null, tr('Telefon jest teraz połączony z siecią panelu. Wybierz swoją sieć domową w paśmie 2,4 GHz.')),
+    nets.length ? field(tr('Sieć'), select(nets.map(n => [n.ssid, n.ssid]).concat([['', tr('Inna sieć…')]]), nets[0].ssid, v => { ssid.value = v; ssid.parentNode.hidden = !!v; })) : null,
+    (() => { const f = field(tr('Nazwa sieci'), ssid); f.hidden = nets.length > 0; return f; })(),
+    field(tr('Hasło do Wi‑Fi'), pass), reveal(pass),
+    act(tr('Połącz'), 'main', async () => {
       await api('POST', 'wifi', { ssid: ssid.value, password: pass.value });
-      gate('Panel łączy się z siecią', h('p', null, `Połącz telefon z siecią ${ssid.value} i otwórz `, h('a', { href: 'http://ajazz.local' }, 'http://ajazz.local'), '.'),
-        h('p.dim', null, 'Jeśli hasło było złe, po chwili na panelu znowu pojawi się sieć Ajazz-Setup.'));
+      gate(tr('Panel łączy się z siecią'), h('p', null, tr`Połącz telefon z siecią ${ssid.value} i otwórz `, h('a', { href: 'http://klikaros.local' }, 'http://klikaros.local'), '.'),
+        h('p.dim', null, tr('Jeśli hasło było złe, po chwili na panelu znowu pojawi się sieć KlikarOS-Setup.')));
     }));
 }
 
 // Gdy panel milczy, tylko ta strona może powiedzieć dlaczego.
 function trouble(s) {
   if (!s.why) return null;
-  const text = h('textarea', { rows: 8, readonly: true, 'aria-label': 'Diagnoza' }); text.value = s.report;
-  return h('div.sec', null, h('b', null, 'Panel nie odpowiada'), h('p', { style: 'white-space:pre-line' }, s.why),
-    h('details', null, h('summary', null, 'Pełna diagnoza'), h('div.f', null, text),
-      act('Zaznacz i skopiuj', 'small', () => { text.focus(); text.select(); if (document.execCommand('copy')) toast('Skopiowano'); })));
+  const text = h('textarea', { rows: 8, readonly: true, 'aria-label': tr('Diagnoza') }); text.value = s.report;
+  return h('div.sec', null, h('b', null, tr('Panel nie odpowiada')), h('p', { style: 'white-space:pre-line' }, s.why),
+    h('details', null, h('summary', null, tr('Pełna diagnoza')), h('div.f', null, text),
+      act(tr('Zaznacz i skopiuj'), 'small', () => { text.focus(); text.select(); if (document.execCommand('copy')) toast(tr('Skopiowano')); })));
 }
 
 function codeGate(s) {
   const first = s.first === true, panel = s.panel;
   const code = h('input.code', { inputmode: 'numeric', maxlength: 8, autocomplete: 'off' });
   const pass = h('input', { type: 'password', autocomplete: 'new-password' });
-  gate(!panel && !s.why ? 'Panel nie odpowiada' : !panel ? 'Ustaw hasło' : first ? 'Przepisz kod z panelu' : 'Ustaw nowe hasło',
-    h('p.dim', null, panel ? 'Kod świeci na sześciu klawiszach. Jeśli go nie widzisz, wpisz hasło z pliku HASLO.txt na karcie.'
-      : first ? 'Kodu nie ma gdzie pokazać, więc wpisz 12345678 i ustaw własne hasło.' : 'Wpisz osiem cyfr z pliku HASLO.txt na karcie.'),
+  gate(!panel && !s.why ? tr('Panel nie odpowiada') : !panel ? tr('Ustaw hasło') : first ? tr('Przepisz kod z panelu') : tr('Ustaw nowe hasło'),
+    langPick(s),
+    h('p.dim', null, panel ? tr('Kod świeci na sześciu klawiszach. Jeśli go nie widzisz, wpisz hasło z pliku HASLO.txt na karcie.')
+      : first ? tr('Kodu nie ma gdzie pokazać, więc wpisz 12345678 i ustaw własne hasło.') : tr('Wpisz osiem cyfr z pliku HASLO.txt na karcie.')),
     trouble(s),
-    field('Kod', code), field('Nowe hasło do konfiguratora', pass, 'Co najmniej 8 znaków.'), reveal(pass),
-    act('Dalej', 'main', async () => {
+    field(tr('Kod'), code), field(tr('Nowe hasło do konfiguratora'), pass, tr('Co najmniej 8 znaków.')), reveal(pass),
+    act(tr('Dalej'), 'main', async () => {
       await api('POST', 'password', { code: code.value.trim(), password: pass.value, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
       location.hash = first ? '#sklep' : '#uklad'; boot();
-    }), act('Pokaż kod jeszcze raz', '', () => api('POST', 'code')));
+    }), act(tr('Pokaż kod jeszcze raz'), '', () => api('POST', 'code')));
   api('POST', 'code').catch(e => toast(e.message, true));
   code.focus();
 }
 
 function loginGate() {
   const pass = h('input', { type: 'password', autocomplete: 'current-password' });
-  const go = act('Zaloguj', 'main', async () => { await api('POST', 'login', { password: pass.value }); boot(); }, { type: 'submit' });
-  gate('Ajazz Control Pi', field('Hasło', pass), go, h('button.btn', { type: 'button', onclick: () => boot(true) }, 'Nie pamiętam hasła'));
+  const go = act(tr('Zaloguj'), 'main', async () => { await api('POST', 'login', { password: pass.value }); boot(); }, { type: 'submit' });
+  gate('KlikarOS', field(tr('Hasło'), pass), go, h('button.btn', { type: 'button', onclick: () => boot(true) }, tr('Nie pamiętam hasła')));
   pass.focus();
 }
 
 // ---- rama ----
-const TABS = [['uklad', 'Układ'], ['urzadzenia', 'Urządzenia'], ['sklep', 'Sklep'], ['system', 'System']];
+const TABS = [['uklad', tr('Układ')], ['urzadzenia', tr('Urządzenia')], ['sklep', tr('Sklep')], ['system', 'System']];
 // Na telefonie i tablecie ustawienia otwierają się jako arkusz nad stroną; przycisk Wstecz go zamyka.
 const small = matchMedia('(max-width:1180px)'), touchy = matchMedia('(pointer:coarse)');
 let sheet = false, wantSheet = location.hash === '#sklep' && !!sessionStorage.getItem('modul'); // telefon mógł wyładować stronę w tle
@@ -187,10 +208,10 @@ function draw() {
   live = [];
   const old = document.querySelector('.pane'), top = old ? old.scrollTop : 0;
   const dot = h('span.dot', { 'aria-hidden': 'true' }), st = h('span');
-  live.push(() => { dot.className = 'dot' + (view.panel && !lost ? ' on' : ''); st.textContent = lost ? 'Brak połączenia z panelem' : view.panel ? 'Panel podłączony' : 'Panel odłączony'; });
+  live.push(() => { dot.className = 'dot' + (view.panel && !lost ? ' on' : ''); st.textContent = lost ? tr('Brak połączenia z panelem') : view.panel ? tr('Panel podłączony') : tr('Panel odłączony'); });
   const main = { uklad: drawLayout, urzadzenia: drawDevices, sklep: drawShop, system: drawSystem }[tab]();
-  put(app, h('header', null, h('b', null, 'Ajazz Control Pi'),
-    h('nav', { 'aria-label': 'Główna' }, TABS.map(t => h('a', { href: '#' + t[0], 'aria-current': t[0] === tab ? 'page' : undefined }, t[1]))),
+  put(app, h('header', null, h('b', null, h('img', { src: 'icon.svg', alt: '', width: 32, height: 32 }), 'KlikarOS'),
+    h('nav', { 'aria-label': tr('Główna') }, TABS.map(t => h('a', { href: '#' + t[0], 'aria-current': t[0] === tab ? 'page' : undefined }, t[1]))),
     h('span.st', null, dot, st)), main);
   for (const f of live) f();
   const pane = document.querySelector('.pane'); if (pane) pane.scrollTop = top;
@@ -216,8 +237,8 @@ function soft() {
   }
   for (const f of live) f();
 }
-const DEVICE = ['on', 'off', 'offline'], STATES = { on: 'Włączone', off: 'Wyłączone', offline: 'Brak sieci' };
-const ROUNDS = ['Lewy przycisk', 'Środkowy przycisk', 'Prawy przycisk'], KNOBS = ['Lewe pokrętło', 'Duże pokrętło', 'Prawe pokrętło'];
+const DEVICE = ['on', 'off', 'offline'], STATES = { on: tr('Włączone'), off: tr('Wyłączone'), offline: tr('Brak sieci') };
+const ROUNDS = [tr('Lewy przycisk'), tr('Środkowy przycisk'), tr('Prawy przycisk')], KNOBS = [tr('Lewe pokrętło'), tr('Duże pokrętło'), tr('Prawe pokrętło')];
 
 function keyURL(k, state, size) {
   const e = byId[k.entity] || {};
@@ -227,25 +248,25 @@ const SAVER = -1; // numer wygaszacza wśród stron
 const pageAt = i => i === SAVER ? layout.saver : layout.pages[i];
 function control(kind, i) { const list = layout[kind], own = pageAt(page)[kind][i]; return own || list[i]; }
 // Własna nazwa przycisku albo to, co robi.
-const roundName = c => (c && c.name) || actionName(c && c.press) || 'Wolny';
+const roundName = c => (c && c.name) || actionName(c && c.press) || tr('Wolny');
 function actionName(a) {
   if (!a) return '';
   const e = byId[a.entity];
-  if (a.entity === 'core:nav') return { next: 'Następna', prev: 'Poprzednia', home: layout.pages[0].name }[a.do] || '';
-  return e ? e.name : 'Niedostępne';
+  if (a.entity === 'core:nav') return { next: tr('Następna'), prev: tr('Poprzednia'), home: layout.pages[0].name }[a.do] || '';
+  return e ? e.name : tr('Niedostępne');
 }
 // Dwa polecenia na obrót: w lewo i w prawo. track to najczęstszy przypadek, czyli zmiana utworu.
 const track = t => t && t.level === '@do' && t.left && t.right && t.left.do === 'prev' && t.right.do === 'next' && t.left.entity === t.right.entity;
 const actionLabel = a => { const e = a && byId[a.entity], x = e && (e.actions || []).find(y => y.id === a.do); return x ? x.label : actionName(a); };
 function knobName(c) {
-  if (!c) return 'Wolne';
+  if (!c) return tr('Wolne');
   if (c.name) return c.name;
-  if (c.turn && c.turn.level === '@do') return track(c.turn) ? 'Utwory: ' + actionName(c.turn.right) : actionLabel(c.turn.right || c.turn.left) || 'Wolne';
+  if (c.turn && c.turn.level === '@do') return track(c.turn) ? tr('Utwory: ') + actionName(c.turn.right) : actionLabel(c.turn.right || c.turn.left) || tr('Wolne');
   if (c.turn) {
     const { entity, level } = c.turn, e = byId[entity], l = e && ((e.levels || []).find(x => x.id === level) || (e.lists || []).find(x => 'list:' + x.id === level));
-    return level === '@page' ? 'Strony' : entity === 'core:panel' ? 'Jasność' : l ? `${l.label}: ${e.name}` : 'Niedostępne';
+    return level === '@page' ? tr('Strony') : entity === 'core:panel' ? tr('Jasność') : l ? `${l.label}: ${e.name}` : tr('Niedostępne');
   }
-  return actionName(c.press) || 'Wolne';
+  return actionName(c.press) || tr('Wolne');
 }
 
 // Miejsce klawisza to para [strona, numer]. Kopia zastępuje to, co było w nowym miejscu, a przeniesienie zamienia klawisze.
@@ -307,7 +328,7 @@ function startDrag(e, from) {
     if (to[0] === 'k') return moveKey(from, [page, n], copy);
     if (n === from[0]) return;
     const free = pageAt(n).keys.findIndex(k => !k);
-    if (free < 0) toast(`Na stronie ${pageAt(n).name} nie ma wolnego klawisza`, true); else moveKey(from, [n, free], copy);
+    if (free < 0) toast(tr`Na stronie ${pageAt(n).name} nie ma wolnego klawisza`, true); else moveKey(from, [n, free], copy);
   };
   const cancel = ev => { if (ev.pointerId === e.pointerId) stop(); }, esc = ev => { if (ev.key === 'Escape') stop(); };
   const on = [['pointermove', move], ['pointerup', up], ['pointercancel', cancel], ['keydown', esc]];
@@ -320,19 +341,19 @@ function startDrag(e, from) {
   };
   for (const [n, f] of on) window.addEventListener(n, f);
 }
-const keyName = k => k.label || (byId[k.entity] || k).name || 'bez nazwy';
-const spots = f => layout.pages.map((p, n) => [p, n]).concat([[layout.saver, SAVER]]).flatMap(([p, n]) => p.keys.map((k, i) => f(k, n, i) ? [n + '.' + i, `${p.name}, klawisz ${i + 1}: ${k ? keyName(k) : 'wolny'}`] : null)).filter(Boolean);
+const keyName = k => k.label || (byId[k.entity] || k).name || tr('bez nazwy');
+const spots = f => layout.pages.map((p, n) => [p, n]).concat([[layout.saver, SAVER]]).flatMap(([p, n]) => p.keys.map((k, i) => f(k, n, i) ? [n + '.' + i, tr`${p.name}, klawisz ${i + 1}: ${k ? keyName(k) : tr('wolny')}`] : null)).filter(Boolean);
 const spot = v => v.split('.').map(Number);
 // Wybór listą działa też na telefonie, gdzie nie da się przeciągać.
 function copyFrom() {
   const list = spots((k, n, i) => k && !(n === page && i === sel.i));
-  return list.length > 0 && field('Skopiuj gotowy klawisz', select([['', 'Wybierz klawisz']].concat(list), '', v => v && moveKey(spot(v), [page, sel.i], true)));
+  return list.length > 0 && field(tr('Skopiuj gotowy klawisz'), select([['', tr('Wybierz klawisz')]].concat(list), '', v => v && moveKey(spot(v), [page, sel.i], true)));
 }
 function moveForm() {
   const list = spots((k, n, i) => !(n === page && i === sel.i)), free = (n, i) => !pageAt(n).keys[i];
   let to = (list.find(o => free(...spot(o[0])) && spot(o[0])[0] === page) || list.find(o => free(...spot(o[0]))) || list[0])[0];
-  return h('details', null, h('summary', null, 'Przenieś lub skopiuj'), h('div.col', null, field('Dokąd', select(list, to, v => { to = v; }), 'Zajęty klawisz przy przenoszeniu zamieni się miejscem, a przy kopiowaniu zostanie zastąpiony.'),
-    h('div.row', null, h('button.btn.small', { type: 'button', onclick: () => moveKey([page, sel.i], spot(to), false) }, 'Przenieś'), h('button.btn.small', { type: 'button', onclick: () => moveKey([page, sel.i], spot(to), true) }, 'Skopiuj')), copyFrom()));
+  return h('details', null, h('summary', null, tr('Przenieś lub skopiuj')), h('div.col', null, field(tr('Dokąd'), select(list, to, v => { to = v; }), tr('Zajęty klawisz przy przenoszeniu zamieni się miejscem, a przy kopiowaniu zostanie zastąpiony.')),
+    h('div.row', null, h('button.btn.small', { type: 'button', onclick: () => moveKey([page, sel.i], spot(to), false) }, tr('Przenieś')), h('button.btn.small', { type: 'button', onclick: () => moveKey([page, sel.i], spot(to), true) }, tr('Skopiuj'))), copyFrom()));
 }
 
 function drawPanel() {
@@ -340,16 +361,16 @@ function drawPanel() {
   const pick = (t, i) => () => { sel = { t, i }; look = null; draw(); openSheet(); };
   const keys = pg.keys.map((k, i) => {
     const spot = { 'data-drop': 'k' + i };
-    if (!k) return h('button.key.free', { type: 'button', class: is('k', i), 'aria-label': `Klawisz ${i + 1}, wolny`, onclick: pick('k', i), ...spot }, '+');
+    if (!k) return h('button.key.free', { type: 'button', class: is('k', i), 'aria-label': tr`Klawisz ${i + 1}, wolny`, onclick: pick('k', i), ...spot }, '+');
     const img = h('img', { alt: '', width: 92, height: 92, draggable: 'false' });
     const show = () => { const u = keyURL(k); if (img.getAttribute('src') !== u) img.src = u; };
     show.stage = true; live.push(show);
-    return h('button.key', { type: 'button', class: is('k', i), 'aria-label': `Klawisz ${i + 1}: ${(byId[k.entity] || k).name || ''}`, onclick: pick('k', i), ...spot, ...dragKey(i) }, img);
+    return h('button.key', { type: 'button', class: is('k', i), 'aria-label': tr`Klawisz ${i + 1}: ${(byId[k.entity] || k).name || ''}`, onclick: pick('k', i), ...spot, ...dragKey(i) }, img);
   });
   const knob = (i, big) => {
     const c = control('knobs', i), click = c && c.press && (c.turn || c.name) ? actionLabel(c.press) : '', name = knobName(c);
-    return h('button.ctl', { type: 'button', class: big ? '' : 'wide', onclick: pick('n', i), title: `Obrót: ${name}${click ? '\nNaciśnięcie: ' + click : ''}`, 'aria-label': `${KNOBS[i]}: ${name}${click ? ', naciśnięcie: ' + click : ''}` },
-      h('span.knob', { class: (big ? 'big ' : '') + is('n', i) }), h('span', null, c && c.name ? name : name.split(': ')[0]), click && h('span.click', null, click.split(' lub ')[0]));
+    return h('button.ctl', { type: 'button', class: big ? '' : 'wide', onclick: pick('n', i), title: tr`Obrót: ${name}${click ? tr('\nNaciśnięcie: ') + click : ''}`, 'aria-label': `${KNOBS[i]}: ${name}${click ? tr(', naciśnięcie: ') + click : ''}` },
+      h('span.knob', { class: (big ? 'big ' : '') + is('n', i) }), h('span', null, c && c.name ? name : name.split(': ')[0]), click && h('span.click', null, click.split(tr(' lub '))[0]));
   };
   if (page === SAVER) return h('div.panel', null, h('div.lcd', null, h('div.keys', null, keys)));
   return h('div.panel', null,
@@ -360,33 +381,33 @@ function drawPanel() {
     h('div.knobs', null, knob(1, true), h('div', null, knob(0), knob(2))));
 }
 
-const blankPage = () => ({ id: rid(), name: 'Nowa strona', keys: Array(6).fill(null), rounds: [null, null, null], knobs: [null, null, null] });
+const blankPage = () => ({ id: rid(), name: tr('Nowa strona'), keys: Array(6).fill(null), rounds: [null, null, null], knobs: [null, null, null] });
 function drawSide() {
   const open = s => { sel = s; draw(); openSheet(); };
-  return h('section.side', { 'aria-label': 'Strony i sceny' },
-    h('div.pages', null, h('h2', null, 'Strony'),
+  return h('section.side', { 'aria-label': tr('Strony i sceny') },
+    h('div.pages', null, h('h2', null, tr('Strony')),
       layout.pages.map((p, i) => h('button.item', { type: 'button', 'data-drop': 'p' + i, 'aria-pressed': String(i === page && !'st'.includes(sel.t)), onclick: () => { page = i; sel = { t: 'k', i: 0 }; look = null; draw(); } }, p.name)),
-      h('button.item', { type: 'button', 'data-drop': 'p' + SAVER, 'aria-pressed': String(page === SAVER && !'st'.includes(sel.t)), onclick: () => { page = SAVER; sel = { t: 'k', i: 0 }; look = null; draw(); } }, 'Wygaszacz'),
-      h('button.add', { type: 'button', onclick: () => { change(() => { layout.pages.push(blankPage()); page = layout.pages.length - 1; sel = { t: 'p' }; }); openSheet(); } }, 'Dodaj stronę')),
-    h('div.more', null, h('h2', null, 'Sceny'),
+      h('button.item', { type: 'button', 'data-drop': 'p' + SAVER, 'aria-pressed': String(page === SAVER && !'st'.includes(sel.t)), onclick: () => { page = SAVER; sel = { t: 'k', i: 0 }; look = null; draw(); } }, tr('Wygaszacz')),
+      h('button.add', { type: 'button', onclick: () => { change(() => { layout.pages.push(blankPage()); page = layout.pages.length - 1; sel = { t: 'p' }; }); openSheet(); } }, tr('Dodaj stronę'))),
+    h('div.more', null, h('h2', null, tr('Sceny')),
       (layout.scenes || []).map((s, i) => h('button.item', { type: 'button', 'aria-pressed': String(sel.t === 's' && sel.i === i), onclick: () => open({ t: 's', i }) }, s.name)),
-      h('button.add', { type: 'button', onclick: () => { change(() => { layout.scenes = layout.scenes || []; layout.scenes.push({ id: rid(), name: 'Nowa scena', steps: [] }); sel = { t: 's', i: layout.scenes.length - 1 }; }); openSheet(); } }, 'Dodaj scenę'),
-      h('h2', null, 'Wygląd'), h('button.item', { type: 'button', 'aria-pressed': String(sel.t === 't'), onclick: () => open({ t: 't' }) }, 'Motyw ikon')));
+      h('button.add', { type: 'button', onclick: () => { change(() => { layout.scenes = layout.scenes || []; layout.scenes.push({ id: rid(), name: tr('Nowa scena'), steps: [] }); sel = { t: 's', i: layout.scenes.length - 1 }; }); openSheet(); } }, tr('Dodaj scenę')),
+      h('h2', null, tr('Wygląd')), h('button.item', { type: 'button', 'aria-pressed': String(sel.t === 't'), onclick: () => open({ t: 't' }) }, tr('Motyw ikon'))));
 }
 function drawStage() {
   const pg = pageAt(page);
-  return h('section.stage', { 'aria-label': 'Podgląd panelu' },
-    h('div.row.between', null, h('h1', null, page === SAVER ? 'Wygaszacz ekranu' : 'Strona ' + pg.name), page === SAVER ? act('Pokaż na panelu', 'small', () => api('POST', 'do', { entity: 'core:panel', do: 'saver' }), { disabled: dirty, title: dirty ? 'Najpierw zapisz zmiany' : undefined }) : h('div.row', null,
-      h('button.btn.small', { type: 'button', onclick: () => { sel = { t: 'p' }; draw(); openSheet(); } }, 'Nazwa i kolejność'),
-      act('Pokaż na panelu', 'small', () => api('POST', 'do', { entity: 'core:page.' + pg.id, do: 'open' }), { disabled: dirty, title: dirty ? 'Najpierw zapisz zmiany' : undefined }))),
+  return h('section.stage', { 'aria-label': tr('Podgląd panelu') },
+    h('div.row.between', null, h('h1', null, page === SAVER ? tr('Wygaszacz ekranu') : tr('Strona ') + pg.name), page === SAVER ? act(tr('Pokaż na panelu'), 'small', () => api('POST', 'do', { entity: 'core:panel', do: 'saver' }), { disabled: dirty, title: dirty ? tr('Najpierw zapisz zmiany') : undefined }) : h('div.row', null,
+      h('button.btn.small', { type: 'button', onclick: () => { sel = { t: 'p' }; draw(); openSheet(); } }, tr('Nazwa i kolejność')),
+      act(tr('Pokaż na panelu'), 'small', () => api('POST', 'do', { entity: 'core:page.' + pg.id, do: 'open' }), { disabled: dirty, title: dirty ? tr('Najpierw zapisz zmiany') : undefined }))),
     lockBand(), h('div.scroll', null, drawPanel()),
     page === SAVER && saverSettings(),
-    page !== SAVER && h('p.dim', { style: 'text-align:center' }, touchy.matches ? 'Dotknij klawisza, przycisku albo pokrętła, aby je ustawić. Przytrzymaj klawisz, żeby przeciągnąć go w inne miejsce lub na inną stronę.'
-      : 'Kliknij klawisz, przycisk albo pokrętło, aby je ustawić. Klawisz możesz przeciągnąć w inne miejsce lub na nazwę strony, a z wciśniętym Ctrl skopiować.'));
+    page !== SAVER && h('p.dim', { style: 'text-align:center' }, touchy.matches ? tr('Dotknij klawisza, przycisku albo pokrętła, aby je ustawić. Przytrzymaj klawisz, żeby przeciągnąć go w inne miejsce lub na inną stronę.')
+      : tr('Kliknij klawisz, przycisk albo pokrętło, aby je ustawić. Klawisz możesz przeciągnąć w inne miejsce lub na nazwę strony, a z wciśniętym Ctrl skopiować.')));
 }
 // Kto zapomniał kodu, widzi na górze układu, że panel jest zablokowany, i odblokuje go stąd.
 function lockBand() {
-  const band = h('div.locked', { role: 'status' }, h('span', null, 'Panel jest zablokowany.'), act('Odblokuj panel', 'small', () => api('POST', 'do', { entity: 'core:lock', do: 'unlock' })));
+  const band = h('div.locked', { role: 'status' }, h('span', null, tr('Panel jest zablokowany.')), act(tr('Odblokuj panel'), 'small', () => api('POST', 'do', { entity: 'core:lock', do: 'unlock' })));
   const show = () => { band.hidden = !view.locked; };
   show.stage = true; live.push(show); show();
   return band;
@@ -395,23 +416,23 @@ function lockSettings(stage) {
   const p = cfg.panel, save = savePanel, own = !!p.lockCode;
   const code = h('input', { type: 'text', inputmode: 'numeric', autocomplete: 'off', maxlength: 4, value: p.lockCode || '', placeholder: 'np. 1346', oninput: async e => { // zapisuje się po czwartej cyfrze
     const v = e.target.value.trim();
-    if (/^[1-6]{4}$/.test(v)) { if (await save({ lockCode: v })) toast('Kod zapisany'); } else if (v.length > 3 || /[^1-6]/.test(v)) toast('Kod to cztery cyfry od 1 do 6.', true);
+    if (/^[1-6]{4}$/.test(v)) { if (await save({ lockCode: v })) toast(tr('Kod zapisany')); } else if (v.length > 3 || /[^1-6]/.test(v)) toast(tr('Kod to cztery cyfry od 1 do 6.'), true);
   } });
-  const box = field('Kod', code, 'Cztery cyfry od 1 do 6, czyli numery klawiszy: 1, 2, 3 u góry i 4, 5, 6 na dole. Jeśli zapomnisz kodu, odblokujesz panel na tej stronie.');
+  const box = field(tr('Kod'), code, tr('Cztery cyfry od 1 do 6, czyli numery klawiszy: 1, 2, 3 u góry i 4, 5, 6 na dole. Jeśli zapomnisz kodu, odblokujesz panel na tej stronie.'));
   box.hidden = !own;
   const placed = JSON.stringify(layout.pages.concat({ rounds: layout.rounds, knobs: layout.knobs })).includes('"entity":"core:lock"');
-  const now = act('Zablokuj teraz', 'small', () => api('POST', 'do', { entity: 'core:lock', do: 'lock' }));
+  const now = act(tr('Zablokuj teraz'), 'small', () => api('POST', 'do', { entity: 'core:lock', do: 'lock' }));
   const show = () => { now.hidden = view.locked; };
   show.stage = stage; live.push(show); show();
-  return [h('h2', null, 'Blokada panelu'),
-    h('p.dim', null, 'Zablokowany panel pokazuje wygaszacz z małą kłódką, a klawisze i pokrętła nic nie robią. Po naciśnięciu czegokolwiek pojawia się klawisz Odblokuj. Przypomnienia, np. koniec odliczania, nadal widać.'),
-    field('Odblokowanie', select([['', 'Numery widoczne na panelu'], ['1', 'Własny kod (PIN)']], own ? '1' : '', async v => {
+  return [h('h2', null, tr('Blokada panelu')),
+    h('p.dim', null, tr('Zablokowany panel pokazuje wygaszacz z małą kłódką, a klawisze i pokrętła nic nie robią. Po naciśnięciu czegokolwiek pojawia się klawisz Odblokuj. Przypomnienia, np. koniec odliczania, nadal widać.')),
+    field(tr('Odblokowanie'), select([['', tr('Numery widoczne na panelu')], ['1', tr('Własny kod (PIN)')]], own ? '1' : '', async v => {
       box.hidden = !v;
       if (v) code.focus(); else if (p.lockCode) { code.value = ''; await save({ lockCode: '' }); }
-    }), 'Zawsze naciskasz cztery klawisze po kolei. Numery na panelu chronią przed przypadkowym naciśnięciem i małymi dziećmi, a własny kod zna tylko ten, komu go podasz.'),
+    }), tr('Zawsze naciskasz cztery klawisze po kolei. Numery na panelu chronią przed przypadkowym naciśnięciem i małymi dziećmi, a własny kod zna tylko ten, komu go podasz.')),
     box,
-    h('label.check', null, h('input', { type: 'checkbox', checked: !!p.lockAuto, onchange: e => save({ lockAuto: e.target.checked }) }), 'Blokuj sam, gdy włącza się wygaszacz lub gasną ekrany'),
-    h('div.col', null, now, !placed && h('button.btn.small', { type: 'button', onclick: () => { const here = tab === 'uklad'; place(byId['core:lock']); if (here) { wantSheet = false; draw(); openSheet(); } } }, 'Dodaj klawisz z kłódką'))];
+    h('label.check', null, h('input', { type: 'checkbox', checked: !!p.lockAuto, onchange: e => save({ lockAuto: e.target.checked }) }), tr('Blokuj sam, gdy włącza się wygaszacz lub gasną ekrany')),
+    h('div.col', null, now, !placed && h('button.btn.small', { type: 'button', onclick: () => { const here = tab === 'uklad'; place(byId['core:lock']); if (here) { wantSheet = false; draw(); openSheet(); } } }, tr('Dodaj klawisz z kłódką')))];
 }
 // Działa od razu, bez „Zapisz na panelu”.
 const savePanel = v => api('PUT', 'panel', v).then(() => Object.assign(cfg.panel, v)).catch(x => toast(x.message, true));
@@ -423,20 +444,20 @@ function saverSettings() {
   };
   const hour = (label, id) => field(label, select(Array.from({ length: 24 }, (_, i) => [i, i + ':00']), p[id], v => save({ [id]: +v })));
   return h('div.saver.col', null,
-    h('p.dim', null, 'Naciśnięcie czegokolwiek tylko wyłącza wygaszacz i pokazuje ostatnio używaną stronę. Pokrętło działa od razu.'),
-    field('Włącz wygaszacz po', select([[1, 'minucie'], [2, '2 minutach'], [5, '5 minutach'], [10, '10 minutach'], [20, '20 minutach'], [0, 'nigdy']], p.saverMin, v => save({ saverMin: +v }))),
-    bar('Jasność w dzień', 'saverDay'), bar('Jasność w nocy', 'saverNight'),
-    h('div.row', null, hour('Noc od', 'nightFrom'), hour('Noc do', 'nightTo')), lockSettings(true));
+    h('p.dim', null, tr('Naciśnięcie czegokolwiek tylko wyłącza wygaszacz i pokazuje ostatnio używaną stronę. Pokrętło działa od razu.')),
+    field(tr('Włącz wygaszacz po'), select([[1, tr('minucie')], [2, tr('2 minutach')], [5, tr('5 minutach')], [10, tr('10 minutach')], [20, tr('20 minutach')], [0, tr('nigdy')]], p.saverMin, v => save({ saverMin: +v }))),
+    bar(tr('Jasność w dzień'), 'saverDay'), bar(tr('Jasność w nocy'), 'saverNight'),
+    h('div.row', null, hour(tr('Noc od'), 'nightFrom'), hour(tr('Noc do'), 'nightTo')), lockSettings(true));
 }
 function drawLayout() {
   page = Math.min(page, layout.pages.length - 1);
   if (page === SAVER && 'rnp'.includes(sel.t)) sel = { t: 'k', i: 0 };
   const insp = { k: keyForm, r: roundForm, n: knobForm, p: pageForm, s: sceneForm, t: themeForm }[sel.t]();
-  const save = act('Zapisz na panelu', 'main', saveLayout), undo = h('button.btn', { type: 'button', onclick: () => { if (confirm('Cofnąć wszystkie niezapisane zmiany?')) { layout = clone(cfg.layout); dirty = false; draw(); } } }, 'Cofnij zmiany');
+  const save = act(tr('Zapisz na panelu'), 'main', saveLayout), undo = h('button.btn', { type: 'button', onclick: () => { if (confirm(tr('Cofnąć wszystkie niezapisane zmiany?'))) { layout = clone(cfg.layout); dirty = false; draw(); } } }, tr('Cofnij zmiany'));
   const foot = h('div.save', null, undo, save);
-  live.push(() => { foot.classList.toggle('dirty', dirty); undo.hidden = !dirty; save.disabled = !dirty; save.textContent = dirty ? 'Zapisz na panelu' : 'Zapisano'; });
+  live.push(() => { foot.classList.toggle('dirty', dirty); undo.hidden = !dirty; save.disabled = !dirty; save.textContent = dirty ? tr('Zapisz na panelu') : tr('Zapisano'); });
   // Zapis staje się możliwy już podczas pisania, a nie dopiero po wyjściu z pola.
-  const pane = h('section.insp.pane', { 'aria-label': 'Ustawienia', oninput: e => { if (e.target.matches('input:not([type]),input[type=number]') && !dirty) { dirty = true; for (const f of live) f(); } } }, sheetBar('Wróć do układu'), insp);
+  const pane = h('section.insp.pane', { 'aria-label': tr('Ustawienia'), oninput: e => { if (e.target.matches('input:not([type]),input[type=number]') && !dirty) { dirty = true; for (const f of live) f(); } } }, sheetBar(tr('Wróć do układu')), insp);
   return h('main.edit', null, drawSide(), drawStage(), h('div.right', null, pane, foot));
 }
 const rid = () => Math.random().toString(36).slice(2, 10);
@@ -444,7 +465,7 @@ async function saveLayout() {
   const r = await api('PUT', 'layout', layout);
   cfg.layout = r.layout; layout = clone(r.layout); dirty = false;
   if (sheet) history.back(); // po zapisaniu widać efekt na układzie
-  await loadState(); draw(); toast('Zapisano na panelu');
+  await loadState(); draw(); toast(tr('Zapisano na panelu'));
 }
 
 const usable = () => ents.filter(e => e.id !== 'core:nav');
@@ -455,9 +476,9 @@ function entitySelect(value, onchange, filter, empty) {
   const known = !value || ents.some(e => e.id === value && filter(e));
   return h('select', { onchange: e => onchange(e.target.value) },
     h('option', { value: '', selected: !value }, empty),
-    !known && h('option', { value, selected: true }, (byId[value] || { name: 'Niedostępne: ' + value }).name),
-    Object.keys(groups).sort((a, b) => (a === 'Panel') - (b === 'Panel') || a.localeCompare(b, 'pl')).map(g => h('optgroup', { label: g }, groups[g].map(e =>
-      h('option', { value: e.id, selected: e.id === value }, e.kind === 'page' ? 'Strona ' + e.name : e.name + (e.detail === 'playlista' ? ' (playlista)' : ''))))));
+    !known && h('option', { value, selected: true }, (byId[value] || { name: tr('Niedostępne: ') + value }).name),
+    Object.keys(groups).sort((a, b) => (a === 'Panel') - (b === 'Panel') || a.localeCompare(b, lang)).map(g => h('optgroup', { label: g }, groups[g].map(e =>
+      h('option', { value: e.id, selected: e.id === value }, e.kind === 'page' ? tr('Strona ') + e.name : e.name + (e.detail === tr('playlista') ? tr(' (playlista)') : ''))))));
 }
 // Zakres poziomu: zwykle 0–100%, a na przykład temperatura klimatyzatora 16–30°.
 function range(entity, id) {
@@ -468,7 +489,7 @@ function range(entity, id) {
 const fixed = l => l.id !== '@page' && l.unit !== 'time' && !l.step; // poziom, który ma sens ustawić jednym naciśnięciem
 // Wybór polecenia: urządzenie, a potem co ma zrobić.
 // Przytrzymanie bez własnego polecenia otwiera ekran sterowania albo ustawianie minutnika.
-const heldName = o => { const e = byId[o.entity], can = id => ((e || {}).actions || []).some(a => a.id === id); return can('@panel') ? 'Domyślnie: ekran sterowania' : e && e.dial && can('step') && (o.press || {}).do !== 'step' ? 'Domyślnie: ustaw inny czas' : 'Nic'; };
+const heldName = o => { const e = byId[o.entity], can = id => ((e || {}).actions || []).some(a => a.id === id); return can('@panel') ? tr('Domyślnie: ekran sterowania') : e && e.dial && can('step') && (o.press || {}).do !== 'step' ? tr('Domyślnie: ustaw inny czas') : tr('Nic'); };
 function actionEditor(label, value, set, prefer, none) {
   const can = e => (e.actions || []).length || (e.levels || []).some(fixed);
   const e = value && byId[value.entity];
@@ -477,30 +498,35 @@ function actionEditor(label, value, set, prefer, none) {
     const x = byId[id];
     set({ entity: id, do: x.actions && x.actions.length ? x.actions[0].id : 'level:' + x.levels[0].id, value: x.actions && x.actions.length ? undefined : range(id, x.levels[0].id).mid });
   };
-  const kids = [entitySelect(value ? value.entity : '', pickEntity, can, none || 'Nic')];
+  const kids = [entitySelect(value ? value.entity : '', pickEntity, can, none || tr('Nic'))];
   if (value && e) {
-    const list = (e.actions || []).map(a => [a.id, a.label]).concat((e.levels || []).filter(fixed).map(l => ['level:' + l.id, 'Ustaw: ' + l.label.toLowerCase()]));
+    const list = (e.actions || []).map(a => [a.id, a.label]).concat((e.levels || []).filter(fixed).map(l => ['level:' + l.id, tr('Ustaw: ') + l.label.toLowerCase()]));
     if (!list.some(o => o[0] === value.do)) list.unshift([value.do, value.do]);
     kids.push(select(list, value.do, v => set({ ...value, do: v, value: v.startsWith('level:') ? range(value.entity, v.slice(6)).mid : undefined })));
     const rg = range(value.entity, value.do.slice(6));
-    if (value.do.startsWith('level:')) kids.push(h('input', { type: 'number', min: rg.min, max: rg.max, value: value.value || rg.mid, 'aria-label': `Poziom od ${rg.min} do ${rg.max}${rg.unit}`, onchange: x => set({ ...value, value: x.target.value }) }));
+    const m = /^@(up|down):(.+)$/.exec(value.do), lv = m && ((e.levels || []).find(l => l.id === m[2]) || { id: m[2], unit: m[2] === 'position' ? 'time' : '' });
+    if (m && !lv.step && (!(lv.max > 0) || lv.unit === '%' || lv.unit === 'time')) {
+      const s = lv.unit === 'time', own = s ? 15 : lv.id === 'volume' ? 5 : 10;
+      kids.push(h('label.by', null, s ? tr('O ile sekund') : tr('O ile procent'), h('input', { type: 'number', min: 1, max: s ? 600 : 100, value: value.value || own, onchange: x => set({ ...value, value: +x.target.value === own ? undefined : x.target.value }) })));
+    }
+    if (value.do.startsWith('level:')) kids.push(h('input', { type: 'number', min: rg.min, max: rg.max, value: value.value || rg.mid, 'aria-label': tr`Poziom od ${rg.min} do ${rg.max}${rg.unit}`, onchange: x => set({ ...value, value: x.target.value }) }));
   }
   return h('div.f', { role: 'group', 'aria-label': label }, h('span', null, label), kids,
-    !value && prefer && h('button.btn.small', { type: 'button', onclick: () => pickEntity(prefer) }, 'Steruj tym urządzeniem'));
+    !value && prefer && h('button.btn.small', { type: 'button', onclick: () => pickEntity(prefer) }, tr('Steruj tym urządzeniem')));
 }
-const holdEditor = (o) => view.panel && !view.hold ? h('p.hint', null, 'Ta wersja panelu nie wykrywa przytrzymania.')
-  : actionEditor('Po przytrzymaniu', o.hold, v => change(() => { o.hold = v; }), null, heldName(o));
+const holdEditor = (o) => view.panel && !view.hold ? h('p.hint', null, tr('Ta wersja panelu nie wykrywa przytrzymania.'))
+  : actionEditor(tr('Po przytrzymaniu'), o.hold, v => change(() => { o.hold = v; }), null, heldName(o));
 
-const SW = [['#000000', '#EEF1F3', 'Czarne'], ['#FFB020', '#1A1300', 'Bursztynowe'], ['#262C31', '#C3CCD2', 'Grafitowe'], ['#1F5FD0', '#FFFFFF', 'Niebieskie'], ['#0E6B5C', '#FFFFFF', 'Morskie'], ['#A3211B', '#FFFFFF', 'Czerwone'], ['#EEF1F3', '#14181B', 'Białe']];
+const SW = [['#000000', '#EEF1F3', tr('Czarne')], ['#FFB020', '#1A1300', tr('Bursztynowe')], ['#262C31', '#C3CCD2', tr('Grafitowe')], ['#1F5FD0', '#FFFFFF', tr('Niebieskie')], ['#0E6B5C', '#FFFFFF', tr('Morskie')], ['#A3211B', '#FFFFFF', tr('Czerwone')], ['#EEF1F3', '#14181B', tr('Białe')]];
 
-const INK = [['#FFFFFF', 'Biały'], ['#FFB020', 'Bursztynowy'], ['#FF5A4F', 'Czerwony'], ['#FF5FB0', 'Różowy'], ['#B58CFF', 'Fioletowy'], ['#4DA3FF', 'Niebieski'], ['#3CD6C4', 'Morski'], ['#5BD75B', 'Zielony'], ['#14181B', 'Czarny']];
+const INK = [['#FFFFFF', tr('Biały')], ['#FFB020', tr('Bursztynowy')], ['#FF5A4F', tr('Czerwony')], ['#FF5FB0', tr('Różowy')], ['#B58CFF', tr('Fioletowy')], ['#4DA3FF', tr('Niebieski')], ['#3CD6C4', tr('Morski')], ['#5BD75B', tr('Zielony')], ['#14181B', tr('Czarny')]];
 // Próbki kolorów, dowolny kolor i powrót do koloru z motywu.
 function colorRow(label, list, value, set) {
   const own = value && !list.some(c => c[0] === value);
   return h('div.f', { role: 'group', 'aria-label': label }, h('span', null, label), h('div.sw', null,
     list.map(c => h('button', { type: 'button', style: 'background:' + c[0], title: c[1], 'aria-label': c[1], 'aria-pressed': String(value === c[0]), onclick: () => set(value === c[0] ? undefined : c[0]) })),
-    h('label.own', { title: 'Dowolny kolor', class: own ? 'on' : '', style: own ? 'background:' + value : '' }, h('input', { type: 'color', value: value || '#4DA3FF', 'aria-label': label + ': dowolny kolor', onchange: x => set(x.target.value.toUpperCase()) })),
-    value && h('button.btn.small.auto', { type: 'button', 'aria-label': label + ': z motywu', onclick: () => set(undefined) }, 'Z motywu')));
+    h('label.own', { title: tr('Dowolny kolor'), class: own ? 'on' : '', style: own ? 'background:' + value : '' }, h('input', { type: 'color', value: value || '#4DA3FF', 'aria-label': label + tr(': dowolny kolor'), onchange: x => set(x.target.value.toUpperCase()) })),
+    value && h('button.btn.small.auto', { type: 'button', 'aria-label': label + tr(': z motywu'), onclick: () => set(undefined) }, tr('Z motywu'))));
 }
 // Czytelny napis na wybranym tle, tak samo jak w render.Ink.
 const inkOn = c => { const n = parseInt(c.slice(1), 16); return 299 * (n >> 16) + 587 * (n >> 8 & 255) + 114 * (n & 255) > 140000 ? '#14181B' : '#FFFFFF'; };
@@ -513,8 +539,8 @@ function keyForm() {
     pg.keys[sel.i] = { entity: id, name: e.name, icon: e.icon, press: e.actions && e.actions.length ? { entity: id, do: e.actions[0].id } : undefined, looks: {} };
     look = null;
   });
-  const what = field('Pokazuje', entitySelect(k ? k.entity : '', choose, e => e.id !== 'core:nav' && e.id !== 'core:panel' && (page !== SAVER || e.kind !== 'page'), 'Wolny klawisz'));
-  if (!k) return [h('h2', null, 'Klawisz ' + (sel.i + 1)), what, copyFrom(), ents.some(e => MODULE(e.id) !== 'core') ? null : h('p.hint', null, 'Nie ma jeszcze żadnych urządzeń. Ustaw moduły w ', h('a', { href: '#sklep' }, 'Sklepie'), '.')];
+  const what = field(tr('Pokazuje'), entitySelect(k ? k.entity : '', choose, e => e.id !== 'core:nav' && e.id !== 'core:panel' && (page !== SAVER || e.kind !== 'page'), tr('Wolny klawisz')));
+  if (!k) return [h('h2', null, tr('Klawisz ') + (sel.i + 1)), what, copyFrom(), ents.some(e => MODULE(e.id) !== 'core') ? null : h('p.hint', null, tr('Nie ma jeszcze żadnych urządzeń. Ustaw moduły w '), h('a', { href: '#sklep' }, tr('Sklepie')), '.')];
   const e = byId[k.entity] || { state: 'offline', name: k.name };
   const states = DEVICE.includes(e.state) ? DEVICE : [e.state, 'offline'];
   if (!states.includes(look)) look = e.state;
@@ -522,38 +548,38 @@ function keyForm() {
   const o = k.looks[look] || {};
   const setLook = (v, how = change) => how(() => { const n = { ...k.looks[look], ...v }; for (const x in n) if (n[x] === undefined || x !== 'label' && n[x] === '') delete n[x]; if (Object.keys(n).length) k.looks[look] = n; else delete k.looks[look]; });
   const setIcon = v => sameIcon ? change(() => { for (const s of states) k.looks[s] = clean({ ...k.looks[s], ...v }); }) : setLook(v);
-  const img = h('img', { alt: 'Podgląd klawisza', width: 92, height: 92, style: 'border-radius:9px' });
+  const img = h('img', { alt: tr('Podgląd klawisza'), width: 92, height: 92, style: 'border-radius:9px' });
   live.push(() => { img.src = keyURL(k, look); });
   const name = h('input', { value: k.label ?? '', placeholder: e.label || e.name || '', maxlength: 24, onchange: x => typed(() => { k.label = x.target.value.trim() || undefined; }) });
   const label = h('input', { value: o.label ?? '', placeholder: k.label || e.label || e.name || '', maxlength: 24, onchange: x => setLook({ label: x.target.value || undefined }, typed) });
   const big = h('input', { value: o.big || '', maxlength: 6, onchange: x => setLook({ big: x.target.value, icon: undefined, full: undefined }) });
   return [
-    h('div.row', { style: 'flex-wrap:nowrap;gap:16px' }, img, h('div', null, h('h2', null, e.name || 'Klawisz'), h('span.dim', null, modName(k.entity)))),
-    what, k.entity === 'core:lock' && page !== SAVER && h('div.step', null, lockSettings(), h('p.hint', null, 'Blokada działa od razu, bez „Zapisz na panelu”. Sam klawisz trzeba zapisać.'), h('hr')),
-    field('Nazwa na klawiszu', name),
-    h('div.f', null, h('span', null, 'Wygląd w stanie'), h('div.seg', null, states.map(s => h('button', { type: 'button', 'aria-pressed': String(s === look), onclick: () => { look = s; draw(); } }, STATES[s] || 'Zwykły')))),
-    colorRow('Kolor ikony', INK, o.tint, v => setLook({ tint: v })),
-    colorRow('Kolor napisu', INK, o.fg, v => setLook({ fg: v })),
-    colorRow('Tło', SW.map(c => [c[0], c[2]]), o.bg, v => setLook({ bg: v, fg: v && ((SW.find(c => c[0] === v) || [])[1] || inkOn(v)) })),
-    field(states.length > 2 ? `Inny napis w stanie „${(STATES[look] || '').toLowerCase()}”` : 'Inny napis w tym stanie', label),
-    h('details', { open: iconsOpen, ontoggle: x => { iconsOpen = x.target.open; } }, h('summary', null, 'Ikona lub własny tekst'), h('div.col', null,
-      h('label.check', null, h('input', { type: 'checkbox', checked: sameIcon, onchange: x => { sameIcon = x.target.checked; } }), 'Ta sama ikona w każdym stanie'),
+    h('div.row', { style: 'flex-wrap:nowrap;gap:16px' }, img, h('div', null, h('h2', null, e.name || tr('Klawisz')), h('span.dim', null, modName(k.entity)))),
+    what, k.entity === 'core:lock' && page !== SAVER && h('div.step', null, lockSettings(), h('p.hint', null, tr('Blokada działa od razu, bez „Zapisz na panelu”. Sam klawisz trzeba zapisać.')), h('hr')),
+    field(tr('Nazwa na klawiszu'), name),
+    h('div.f', null, h('span', null, tr('Wygląd w stanie')), h('div.seg', null, states.map(s => h('button', { type: 'button', 'aria-pressed': String(s === look), onclick: () => { look = s; draw(); } }, STATES[s] || tr('Zwykły'))))),
+    colorRow(tr('Kolor ikony'), INK, o.tint, v => setLook({ tint: v })),
+    colorRow(tr('Kolor napisu'), INK, o.fg, v => setLook({ fg: v })),
+    colorRow(tr('Tło'), SW.map(c => [c[0], c[2]]), o.bg, v => setLook({ bg: v, fg: v && ((SW.find(c => c[0] === v) || [])[1] || inkOn(v)) })),
+    field(states.length > 2 ? tr`Inny napis w stanie „${(STATES[look] || '').toLowerCase()}”` : tr('Inny napis w tym stanie'), label),
+    h('details', { open: iconsOpen, ontoggle: x => { iconsOpen = x.target.open; } }, h('summary', null, tr('Ikona lub własny tekst')), h('div.col', null,
+      h('label.check', null, h('input', { type: 'checkbox', checked: sameIcon, onchange: x => { sameIcon = x.target.checked; } }), tr('Ta sama ikona w każdym stanie')),
       h('div.sw', null, cfg.icons.slice().sort().map(n => iconButton(n, o, setIcon))),
-      h('div.f', null, h('span', null, 'Własne ikony'), h('div.sw', null, cfg.custom.map((n, i) => iconButton(n, o, setIcon, `Własna ikona ${i + 1}`))),
-        h('small', null, 'PNG, JPG, SVG lub WebP. Najlepiej kwadrat. Jednokolorowe ikony na przezroczystym tle przyjmą kolor motywu.'), uploadButton(n => setIcon({ icon: n, big: undefined }))),
-      (o.icon || '').startsWith('u:') && [h('label.check', null, h('input', { type: 'checkbox', checked: !!o.full, onchange: x => setIcon({ full: x.target.checked || undefined }) }), 'Na cały klawisz'),
-        h('button.btn.small.danger', { type: 'button', onclick: () => removeIcon(o.icon).catch(x => toast(x.message, true)) }, 'Usuń tę ikonę z panelu')],
-      field('Tekst zamiast ikony', big))),
+      h('div.f', null, h('span', null, tr('Własne ikony')), h('div.sw', null, cfg.custom.map((n, i) => iconButton(n, o, setIcon, tr`Własna ikona ${i + 1}`))),
+        h('small', null, tr('PNG, JPG, SVG lub WebP. Najlepiej kwadrat. Jednokolorowe ikony na przezroczystym tle przyjmą kolor motywu.')), uploadButton(n => setIcon({ icon: n, big: undefined }))),
+      (o.icon || '').startsWith('u:') && [h('label.check', null, h('input', { type: 'checkbox', checked: !!o.full, onchange: x => setIcon({ full: x.target.checked || undefined }) }), tr('Na cały klawisz')),
+        h('button.btn.small.danger', { type: 'button', onclick: () => removeIcon(o.icon).catch(x => toast(x.message, true)) }, tr('Usuń tę ikonę z panelu'))],
+      field(tr('Tekst zamiast ikony'), big))),
     moveForm(),
-    page === SAVER ? h('p.hint', null, 'Pogody i okładki nie widać, dopóki moduł Pogoda nie ma miejscowości albo gdy nic nie gra.') : h('hr'),
-    page !== SAVER && actionEditor('Po naciśnięciu', k.press, v => change(() => { k.press = v; }), (e.actions || []).length ? k.entity : null),
+    page === SAVER ? h('p.hint', null, tr('Pogody i okładki nie widać, dopóki moduł Pogoda nie ma miejscowości albo gdy nic nie gra.')) : h('hr'),
+    page !== SAVER && actionEditor(tr('Po naciśnięciu'), k.press, v => change(() => { k.press = v; }), (e.actions || []).length ? k.entity : null),
     page !== SAVER && holdEditor(k),
-    h('div.row', null, page !== SAVER && k.press && act('Wypróbuj', 'small', () => api('POST', 'do', k.press)), h('button.btn.small.danger', { type: 'button', onclick: () => choose('') }, 'Usuń z klawisza'))
+    h('div.row', null, page !== SAVER && k.press && act(tr('Wypróbuj'), 'small', () => api('POST', 'do', k.press)), h('button.btn.small.danger', { type: 'button', onclick: () => choose('') }, tr('Usuń z klawisza')))
   ];
 }
 let iconsOpen = false, sameIcon = true;
 const clean = l => Object.fromEntries(Object.entries(l).filter(([, v]) => v !== undefined));
-const iconButton = (n, o, setLook, name) => h('button', { type: 'button', title: name || n, 'aria-label': name || 'Ikona ' + n, 'aria-pressed': String(o.icon === n), onclick: () => setLook({ icon: o.icon === n ? undefined : n, big: undefined, full: undefined }) },
+const iconButton = (n, o, setLook, name) => h('button', { type: 'button', title: name || n, 'aria-label': name || tr('Ikona ') + n, 'aria-pressed': String(o.icon === n), onclick: () => setLook({ icon: o.icon === n ? undefined : n, big: undefined, full: undefined }) },
   h('img', { alt: '', loading: 'lazy', src: lookURL({ icon: n, state: 'off', theme: cfg.panel.theme }) }));
 const lookURL = (l, size) => '/api/key.png?' + new URLSearchParams({ look: JSON.stringify(l), size: size || 64 });
 
@@ -562,7 +588,7 @@ async function toPNG(file) {
   const url = URL.createObjectURL(file), img = new Image();
   try {
     img.src = url;
-    await img.decode().catch(() => { throw new Error('Przeglądarka nie umie odczytać pliku ' + file.name); });
+    await img.decode().catch(() => { throw new Error(tr('Przeglądarka nie umie odczytać pliku ') + file.name); });
     const n = 128, w = img.naturalWidth || n, k = img.naturalHeight || n, c = document.createElement('canvas');
     c.width = c.height = n;
     const g = c.getContext('2d', { willReadFrequently: true }), draw = f => { const z = f(n / w, n / k); g.clearRect(0, 0, n, n); g.drawImage(img, (n - w * z) / 2, (n - k * z) / 2, w * z, k * z); };
@@ -572,7 +598,7 @@ async function toPNG(file) {
   } finally { URL.revokeObjectURL(url); }
 }
 function uploadButton(done) {
-  const input = h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, 'aria-label': 'Pliki ikon', onchange: async () => {
+  const input = h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, 'aria-label': tr('Pliki ikon'), onchange: async () => {
     let last;
     try {
       for (const f of input.files) {
@@ -583,19 +609,19 @@ function uploadButton(done) {
     } catch (e) { toast(e.message, true); }
     if (last) done(last);
   } });
-  return h('div', null, h('button.btn.small', { type: 'button', onclick: () => input.click() }, 'Wgraj ikony'), input);
+  return h('div', null, h('button.btn.small', { type: 'button', onclick: () => input.click() }, tr('Wgraj ikony')), input);
 }
 async function removeIcon(n) {
   const all = layout.pages.concat(layout.saver), used = all.flatMap(p => p.keys).filter(k => k && Object.values(k.looks || {}).some(l => l.icon === n)).length;
-  if (used > 1 && !confirm(`Tej ikony używa kilka klawiszy (${used}). Usunąć ją ze wszystkich?`)) return;
+  if (used > 1 && !confirm(tr`Tej ikony używa kilka klawiszy (${used}). Usunąć ją ze wszystkich?`)) return;
   cfg.custom = (await api('DELETE', 'icons/' + encodeURIComponent(n))).custom;
   change(() => all.forEach(p => p.keys.forEach(k => k && Object.values(k.looks || {}).forEach(l => { if (l.icon === n) { delete l.icon; delete l.full; } }))));
 }
 
 // Motyw działa od razu na wszystkich klawiszach.
 function themeForm() {
-  const show = [{ state: 'on', icon: 'lamp', label: 'Lampa' }, { state: 'off', icon: 'plug', label: 'Biurko' }, { state: 'info', icon: 'rain', label: 'Jutro' }, { state: 'nav', icon: 'home', label: 'Dom' }];
-  return [h('h2', null, 'Motyw ikon'), h('p.hint', null, 'Zmienia się od razu na wszystkich klawiszach. Kolory i ikony ustawione na pojedynczych klawiszach zostają.'),
+  const show = [{ state: 'on', icon: 'lamp', label: tr('Lampa') }, { state: 'off', icon: 'plug', label: tr('Biurko') }, { state: 'info', icon: 'rain', label: tr('Jutro') }, { state: 'nav', icon: 'home', label: tr('Dom') }];
+  return [h('h2', null, tr('Motyw ikon')), h('p.hint', null, tr('Zmienia się od razu na wszystkich klawiszach. Kolory i ikony ustawione na pojedynczych klawiszach zostają.')),
     cfg.themes.map(t => h('button.theme', { type: 'button', 'aria-pressed': String((cfg.panel.theme || '') === t.id), onclick: async () => {
       const old = cfg.panel.theme;
       try { cfg.panel.theme = t.id || undefined; await api('PUT', 'panel', { theme: t.id || '' }); } catch (e) { cfg.panel.theme = old; toast(e.message, true); }
@@ -609,29 +635,29 @@ function scoped(kind) {
   const c = pg[kind][sel.i] || layout[kind][sel.i] || {};
   const put = () => { if (own) pg[kind][sel.i] = c; else layout[kind][sel.i] = c; };
   const radio = (on, text, f) => h('label.check', null, h('input', { type: 'radio', name: 'zakres', checked: on, onchange: () => change(f) }), text);
-  const scope = h('fieldset', { style: 'border:0;margin:0;padding:0' }, h('legend', { style: 'padding:0;font-weight:600;font-size:15px' }, 'Gdzie działa'),
-    radio(!own, 'Na wszystkich stronach', () => { pg[kind][sel.i] = null; }),
-    radio(own, 'Tylko na stronie ' + pg.name, () => { pg[kind][sel.i] = clone(c); }));
+  const scope = h('fieldset', { style: 'border:0;margin:0;padding:0' }, h('legend', { style: 'padding:0;font-weight:600;font-size:15px' }, tr('Gdzie działa')),
+    radio(!own, tr('Na wszystkich stronach'), () => { pg[kind][sel.i] = null; }),
+    radio(own, tr('Tylko na stronie ') + pg.name, () => { pg[kind][sel.i] = clone(c); }));
   return { c, put, scope };
 }
-const nameField = (c, put, auto) => field('Nazwa', h('input', { value: c.name || '', placeholder: auto || 'Wolny', maxlength: 24, onchange: e => typed(() => { c.name = e.target.value.trim() || undefined; put(); }) }), 'Widać ją w konfiguratorze. Ten element nie ma ekranu.');
+const nameField = (c, put, auto) => field(tr('Nazwa'), h('input', { value: c.name || '', placeholder: auto || tr('Wolny'), maxlength: 24, onchange: e => typed(() => { c.name = e.target.value.trim() || undefined; put(); }) }), tr('Widać ją w konfiguratorze. Ten element nie ma ekranu.'));
 function roundForm() {
   const { c, put, scope } = scoped('rounds');
-  return [h('h2', null, ROUNDS[sel.i]), nameField(c, put, actionName(c.press)), actionEditor('Po naciśnięciu', c.press, v => change(() => { c.press = v; put(); })),
-    sel.i === 1 && !(c.hold) && view.hold && h('p.hint', null, 'Przytrzymany przez 2 sekundy otwiera ustawianie klawiszy na samym panelu.'),
-    view.panel && !view.hold ? holdEditor(c) : actionEditor('Po przytrzymaniu', c.hold, v => change(() => { c.hold = v; put(); })), scope];
+  return [h('h2', null, ROUNDS[sel.i]), nameField(c, put, actionName(c.press)), actionEditor(tr('Po naciśnięciu'), c.press, v => change(() => { c.press = v; put(); })),
+    sel.i === 1 && !(c.hold) && view.hold && h('p.hint', null, tr('Przytrzymany przez 2 sekundy otwiera ustawianie klawiszy na samym panelu.')),
+    view.panel && !view.hold ? holdEditor(c) : actionEditor(tr('Po przytrzymaniu'), c.hold, v => change(() => { c.hold = v; put(); })), scope];
 }
 // Gotowe pary „obrót i naciśnięcie” dla wszystkiego, co gra.
 function knobPresets() {
   const out = [], act = (e, d) => (e.actions || []).some(a => a.id === d) ? { entity: e.id, do: d } : undefined;
   for (const e of ents.filter(x => MODULE(x.id) !== 'core')) {
     const level = id => (e.levels || []).some(l => l.id === id), play = act(e, 'toggle');
-    if (e.kind === 'timer' && level('set')) out.push([`${e.name}: obrót lub naciśnięcie otwiera ustawianie czasu`, { entity: e.id, level: 'set', step: 1 }, act(e, 'step')]);
-    if (level('volume')) out.push([`${e.name}: głośność` + (act(e, 'mute') ? ', naciśnięcie wycisza' : ''), { entity: e.id, level: 'volume', step: 2 }, act(e, 'mute') || play]);
-    for (const l of e.lists || []) out.push([`${e.name}: ${l.label.toLowerCase()} z okładką, naciśnięcie włącza lub wstrzymuje`, { entity: e.id, level: 'list:' + l.id, step: 0 }, play]);
+    if (e.kind === 'timer' && level('set')) out.push([tr`${e.name}: obrót lub naciśnięcie otwiera ustawianie czasu`, { entity: e.id, level: 'set', step: 1 }, act(e, 'step')]);
+    if (level('volume')) out.push([tr`${e.name}: głośność` + (act(e, 'mute') ? tr(', naciśnięcie wycisza') : ''), { entity: e.id, level: 'volume', step: 2 }, act(e, 'mute') || play]);
+    for (const l of e.lists || []) out.push([tr`${e.name}: ${l.label.toLowerCase()} z okładką, naciśnięcie włącza lub wstrzymuje`, { entity: e.id, level: 'list:' + l.id, step: 0 }, play]);
     if (e.kind === 'cover') continue;
-    if (act(e, 'next') && act(e, 'prev')) out.push([`${e.name}: poprzedni i następny utwór, naciśnięcie wstrzymuje`, { entity: '', level: '@do', step: 0, left: act(e, 'prev'), right: act(e, 'next') }, play]);
-    if (level('position')) out.push([`${e.name}: przewijanie, naciśnięcie wstrzymuje`, { entity: e.id, level: 'position', step: 10 }, play]);
+    if (act(e, 'next') && act(e, 'prev')) out.push([tr`${e.name}: poprzedni i następny utwór, naciśnięcie wstrzymuje`, { entity: '', level: '@do', step: 0, left: act(e, 'prev'), right: act(e, 'next') }, play]);
+    if (level('position')) out.push([tr`${e.name}: przewijanie, naciśnięcie wstrzymuje`, { entity: e.id, level: 'position', step: 10 }, play]);
   }
   return out;
 }
@@ -639,14 +665,14 @@ let ownTurn = ''; // pokrętło, w którym widać oba polecenia, choć to zwykł
 function knobForm() {
   const { c, put, scope } = scoped('knobs'), t = c.turn, here = page + '/' + sel.i, simple = track(t) && ownTurn !== here;
   const set = v => change(() => { c.turn = v; put(); });
-  const list = [['', 'Nic']].concat(
-    ents.flatMap(e => (e.levels || []).map(l => [e.id + '\n' + l.id, l.id === '@page' ? 'Zmiana strony' : MODULE(e.id) === 'core' ? l.label : `${l.label}: ${e.name}`])),
-    ents.flatMap(e => (e.lists || []).map(l => [e.id + '\nlist:' + l.id, `${l.label} z okładką: ${e.name}`])),
-    ents.filter(e => ['next', 'prev'].every(d => (e.actions || []).some(a => a.id === d)) && MODULE(e.id) !== 'core' && e.kind !== 'cover').map(e => ['@track\n' + e.id, `Poprzedni i następny utwór: ${e.name}`]),
-    [['@do\n', 'Własne polecenia w lewo i w prawo']]);
+  const list = [['', tr('Nic')]].concat(
+    ents.flatMap(e => (e.levels || []).map(l => [e.id + '\n' + l.id, l.id === '@page' ? tr('Zmiana strony') : MODULE(e.id) === 'core' ? l.label : `${l.label}: ${e.name}`])),
+    ents.flatMap(e => (e.lists || []).map(l => [e.id + '\nlist:' + l.id, tr`${l.label} z okładką: ${e.name}`])),
+    ents.filter(e => ['next', 'prev'].every(d => (e.actions || []).some(a => a.id === d)) && MODULE(e.id) !== 'core' && e.kind !== 'cover').map(e => ['@track\n' + e.id, tr`Poprzedni i następny utwór: ${e.name}`]),
+    [['@do\n', tr('Własne polecenia w lewo i w prawo')]]);
   const cur = !t ? '' : simple ? '@track\n' + t.left.entity : t.level === '@do' ? '@do\n' : t.entity + '\n' + t.level;
-  if (!list.some(o => o[0] === cur)) list.push([cur, 'Niedostępne: ' + (t.entity || t.left.entity)]);
-  const time = t && range(t.entity, t.level).unit === 's', say = v => `Zmiana na jeden ząbek: ${v}${time ? ' s' : '%'}`, step = t && t.step || (time ? 10 : 2);
+  if (!list.some(o => o[0] === cur)) list.push([cur, tr('Niedostępne: ') + (t.entity || t.left.entity)]);
+  const time = t && range(t.entity, t.level).unit === 's', say = v => tr`Zmiana na jeden ząbek: ${v}${time ? ' s' : '%'}`, step = t && t.step || (time ? 10 : 2);
   const out = h('span', null, say(step)), sets = knobPresets();
   const choose = v => {
     const [entity, level] = v.split('\n');
@@ -658,39 +684,39 @@ function knobForm() {
   };
   const lists = !!t && t.level.startsWith('list:'), near = t && (t.entity || (t.right || t.left || {}).entity);
   return [h('h2', null, KNOBS[sel.i]),
-    sets.length > 0 && field('Gotowe zestawy', select([['', 'Wybierz, aby ustawić obrót i naciśnięcie']].concat(sets.map((s, i) => [String(i), s[0]])), '', v => v && change(() => { ownTurn = ''; c.turn = clone(sets[v][1]); c.press = sets[v][2] && clone(sets[v][2]); put(); }))),
+    sets.length > 0 && field(tr('Gotowe zestawy'), select([['', tr('Wybierz, aby ustawić obrót i naciśnięcie')]].concat(sets.map((s, i) => [String(i), s[0]])), '', v => v && change(() => { ownTurn = ''; c.turn = clone(sets[v][1]); c.press = sets[v][2] && clone(sets[v][2]); put(); }))),
     nameField(c, put, knobName({ ...c, name: '' })),
-    field('Obrót', select(list, cur, choose)),
-    t && t.level === '@do' && !simple && [actionEditor('Obrót w lewo', t.left, v => set({ ...t, left: v })), actionEditor('Obrót w prawo', t.right, v => set({ ...t, right: v }))],
+    field(tr('Obrót'), select(list, cur, choose)),
+    t && t.level === '@do' && !simple && [actionEditor(tr('Obrót w lewo'), t.left, v => set({ ...t, left: v })), actionEditor(tr('Obrót w prawo'), t.right, v => set({ ...t, right: v }))],
     t && !lists && t.level !== '@page' && t.level !== '@do' && (time || range(t.entity, t.level).unit === '%') && h('label.f', null, out, h('input', { type: 'range', min: 1, max: time ? 60 : 10, value: step, oninput: e => { out.textContent = say(e.target.value); }, onchange: e => set({ ...t, step: +e.target.value }) })),
-    lists && h('p.hint', null, 'Kręcenie pokazuje okładki i nazwy na klawiszach. Wybrana pozycja włącza się po chwili bez ruchu albo od razu po naciśnięciu pokrętła.'),
-    t && !lists && t.level !== '@page' && h('label.check', null, h('input', { type: 'checkbox', checked: !t.quiet, onchange: e => set({ ...t, quiet: !e.target.checked }) }), t.level === '@do' ? 'Pokaż zmianę na klawiszach' : 'Pokaż poziom na klawiszach podczas kręcenia'),
-    actionEditor('Naciśnięcie', c.press, v => change(() => { c.press = v; put(); }), near && byId[near] && (byId[near].actions || []).length ? near : null),
-    view.panel && !view.hold ? null : actionEditor('Po przytrzymaniu', c.hold, v => change(() => { c.hold = v; put(); })),
+    lists && h('p.hint', null, tr('Kręcenie pokazuje okładki i nazwy na klawiszach. Wybrana pozycja włącza się po chwili bez ruchu albo od razu po naciśnięciu pokrętła.')),
+    t && !lists && t.level !== '@page' && h('label.check', null, h('input', { type: 'checkbox', checked: !t.quiet, onchange: e => set({ ...t, quiet: !e.target.checked }) }), t.level === '@do' ? tr('Pokaż zmianę na klawiszach') : tr('Pokaż poziom na klawiszach podczas kręcenia')),
+    actionEditor(tr('Naciśnięcie'), c.press, v => change(() => { c.press = v; put(); }), near && byId[near] && (byId[near].actions || []).length ? near : null),
+    view.panel && !view.hold ? null : actionEditor(tr('Po przytrzymaniu'), c.hold, v => change(() => { c.hold = v; put(); })),
     scope];
 }
 function pageForm() {
   const pg = layout.pages[page];
   const move = d => change(() => { layout.pages.splice(page, 1); page += d; layout.pages.splice(page, 0, pg); });
-  return [h('h2', null, 'Strona'), field('Nazwa', h('input', { value: pg.name, maxlength: 20, onchange: e => typed(() => { pg.name = e.target.value.trim() || pg.name; }) })),
-    h('p.hint', null, 'Pierwsza strona pokazuje się po włączeniu panelu.'),
-    h('div.row', null, h('button.btn.small', { type: 'button', disabled: page === 0, onclick: () => move(-1) }, 'Wcześniej'), h('button.btn.small', { type: 'button', disabled: page === layout.pages.length - 1, onclick: () => move(1) }, 'Później'),
-      h('button.btn.small.danger', { type: 'button', disabled: layout.pages.length === 1, onclick: () => change(() => { layout.pages.splice(page, 1); page = Math.max(0, page - 1); sel = { t: 'k', i: 0 }; }) }, 'Usuń stronę'))];
+  return [h('h2', null, tr('Strona')), field(tr('Nazwa'), h('input', { value: pg.name, maxlength: 20, onchange: e => typed(() => { pg.name = e.target.value.trim() || pg.name; }) })),
+    h('p.hint', null, tr('Pierwsza strona pokazuje się po włączeniu panelu.')),
+    h('div.row', null, h('button.btn.small', { type: 'button', disabled: page === 0, onclick: () => move(-1) }, tr('Wcześniej')), h('button.btn.small', { type: 'button', disabled: page === layout.pages.length - 1, onclick: () => move(1) }, tr('Później')),
+      h('button.btn.small.danger', { type: 'button', disabled: layout.pages.length === 1, onclick: () => change(() => { layout.pages.splice(page, 1); page = Math.max(0, page - 1); sel = { t: 'k', i: 0 }; }) }, tr('Usuń stronę')))];
 }
 function sceneForm() {
   const s = (layout.scenes || [])[sel.i];
   if (!s) { sel = { t: 'k', i: 0 }; return keyForm(); }
-  return [h('h2', null, 'Scena'), field('Nazwa', h('input', { value: s.name, maxlength: 20, onchange: e => typed(() => { s.name = e.target.value.trim() || s.name; }) })),
-    h('p.hint', null, 'Scena wykonuje wszystkie polecenia naraz. Po zapisaniu przypiszesz ją do klawisza lub przycisku.'),
-    s.steps.map((a, i) => h('div.step', null, actionEditor(`Polecenie ${i + 1}`, a, v => change(() => { if (v) s.steps[i] = v; else s.steps.splice(i, 1); })))),
-    actionEditor('Dodaj polecenie', null, v => v && change(() => { s.steps.push(v); })),
-    h('div.row', null, act('Wypróbuj', 'small', async () => { for (const a of s.steps) await api('POST', 'do', a); }, { disabled: !s.steps.length }),
-      h('button.btn.small.danger', { type: 'button', onclick: () => change(() => { layout.scenes.splice(sel.i, 1); sel = { t: 'k', i: 0 }; }) }, 'Usuń scenę'))];
+  return [h('h2', null, tr('Scena')), field(tr('Nazwa'), h('input', { value: s.name, maxlength: 20, onchange: e => typed(() => { s.name = e.target.value.trim() || s.name; }) })),
+    h('p.hint', null, tr('Scena wykonuje wszystkie polecenia naraz. Po zapisaniu przypiszesz ją do klawisza lub przycisku.')),
+    s.steps.map((a, i) => h('div.step', null, actionEditor(tr`Polecenie ${i + 1}`, a, v => change(() => { if (v) s.steps[i] = v; else s.steps.splice(i, 1); })))),
+    actionEditor(tr('Dodaj polecenie'), null, v => v && change(() => { s.steps.push(v); })),
+    h('div.row', null, act(tr('Wypróbuj'), 'small', async () => { for (const a of s.steps) await api('POST', 'do', a); }, { disabled: !s.steps.length }),
+      h('button.btn.small.danger', { type: 'button', onclick: () => change(() => { layout.scenes.splice(sel.i, 1); sel = { t: 'k', i: 0 }; }) }, tr('Usuń scenę')))];
 }
 
 // ---- urządzenia ----
-const song = e => e.detail === 'playlista' || e.detail === 'ulubione Sonos';
-const toggler = e => (e.actions || []).some(a => a.id === 'toggle') && e.state !== 'offline' ? act('Przełącz', 'small', () => api('POST', 'do', { entity: e.id, do: 'toggle' }), { 'aria-label': 'Przełącz: ' + e.name }) : null;
+const song = e => e.detail === tr('playlista') || e.detail === tr('ulubione Sonos');
+const toggler = e => (e.actions || []).some(a => a.id === 'toggle') && e.state !== 'offline' ? act(tr('Przełącz'), 'small', () => api('POST', 'do', { entity: e.id, do: 'toggle' }), { 'aria-label': tr('Przełącz: ') + e.name }) : null;
 // Urządzenia jednego modułu, na żywo: od razu widać, co już się połączyło, a co nie i dlaczego.
 function devicesOf(id, changed) {
   const rows = h('div.col.kept'), sum = h('summary'), box = h('details.step', null, sum, rows);
@@ -699,7 +725,7 @@ function devicesOf(id, changed) {
     const list = ents.filter(e => MODULE(e.id) === id && !song(e)), key = JSON.stringify(list.map(e => [e.id, e.name, e.state, e.status, e.link, !!(e.actions || []).length]));
     if (key === last) return;
     if (!ids && list.length) box.open = list.length <= 8 && list.some(e => e.kind !== 'value'); // długa lista odsunęłaby ustawienia
-    last = key; box.hidden = !list.length; sum.textContent = `Urządzenia i odczyty: ${list.length}`;
+    last = key; box.hidden = !list.length; sum.textContent = tr`Urządzenia i odczyty: ${list.length}`;
     put(rows, list.map(e => h('div.row.between', null, h('span.grow', null, e.name, h('small', null, [e.link, e.state === 'offline' ? '' : e.detail].filter(Boolean).join(', '))), h('span.tag', { class: e.state }, e.status || STATES[e.state] || ''), toggler(e))));
     const now = list.map(e => e.id).join('|');
     if (changed && ids && ids !== now) changed();
@@ -709,7 +735,7 @@ function devicesOf(id, changed) {
   return box;
 }
 function drawDevices() {
-  const body = h('tbody'), bands = h('div.col'), empty = h('p.dim', null, 'Nie znalazłem jeszcze żadnych urządzeń. Włącz i ustaw moduły w ', h('a', { href: '#sklep' }, 'Sklepie'), '.');
+  const body = h('tbody'), bands = h('div.col'), empty = h('p.dim', null, tr('Nie znalazłem jeszcze żadnych urządzeń. Włącz i ustaw moduły w '), h('a', { href: '#sklep' }, tr('Sklepie')), '.');
   let last = '';
   const fill = () => {
     const list = ents.filter(e => MODULE(e.id) !== 'core' && !song(e))
@@ -721,8 +747,8 @@ function drawDevices() {
     put(body, ...list.map(e => {
       const on = layout.pages.filter(p => p.keys.some(k => k && k.entity === e.id)).map(p => p.name).join(', ');
       return h('tr', { class: on ? '' : 'loose' }, h('th', { scope: 'row' }, e.name, ' ', h('span.dim', { style: 'font-weight:500' }, e.orig || e.detail || '')), h('td', null, modName(e.id)), h('td', null, e.link || ''),
-        h('td', null, h('span.tag', { class: e.state }, e.status || '')), h('td.on', null, on || h('button.btn.small', { type: 'button', onclick: () => place(e) }, 'Dodaj do układu')),
-        h('td', null, h('div.row', { style: 'flex-wrap:nowrap' }, act('Zmień nazwę', 'small', () => rename(e)), toggler(e))));
+        h('td', null, h('span.tag', { class: e.state }, e.status || '')), h('td.on', null, on || h('button.btn.small', { type: 'button', onclick: () => place(e) }, tr('Dodaj do układu'))),
+        h('td', null, h('div.row', { style: 'flex-wrap:nowrap' }, act(tr('Zmień nazwę'), 'small', () => rename(e)), toggler(e))));
     }));
   };
   live.push(fill);
@@ -732,19 +758,19 @@ function drawDevices() {
     if (key === drawn) return;
     drawn = key;
     put(bands, wait.length > 0 && h('section.card', { role: 'status' }, wait.map(m => h('div.run', null, h('span.spin', { 'aria-hidden': 'true' }), h('span', null, h('b', null, m.name), ': ' + m.status)))), todo.length > 0 && h('details.card.todo', { open: opened ?? (todo.length < 4 || !ents.some(e => MODULE(e.id) !== 'core' && MODULE(e.id) !== 'timer')), ontoggle: e => { opened = e.target.open; } },
-      h('summary', null, `Moduły do ustawienia: ${todo.length}`),
+      h('summary', null, tr`Moduły do ustawienia: ${todo.length}`),
       h('ul', null, todo.map(m => h('li', null, h('div.grow', null, h('b', null, m.name), h('span.dim', null, m.status)),
-        act('Nie używam', 'small', async () => { await api('POST', `modules/${m.id}/enable`, { on: false }); await reload(); toast(`Moduł ${m.name} jest wyłączony. Włączysz go w Sklepie.`); }),
-        h('button.btn.small.amber', { type: 'button', onclick: () => { shopSel = m.id; wantSheet = true; location.hash = '#sklep'; } }, 'Ustaw'))))));
+        act(tr('Nie używam'), 'small', async () => { await api('POST', `modules/${m.id}/enable`, { on: false }); await reload(); toast(tr`Moduł ${m.name} jest wyłączony. Włączysz go w Sklepie.`); }),
+        h('button.btn.small.amber', { type: 'button', onclick: () => { shopSel = m.id; wantSheet = true; location.hash = '#sklep'; } }, tr('Ustaw')))))));
   };
   live.push(drawBands);
   const reload = async () => { mods = await api('GET', 'modules'); drawBands(); };
   reload().catch(() => {});
-  return h('main.wrap', null, h('div.row.between', null, h('h1', null, 'Urządzenia'), act('Odśwież', 'small', reload)), bands,
-    h('div.tw', null, h('table', null, h('thead', null, h('tr', null, ['Nazwa', 'Moduł', 'Połączenie', 'Stan', 'Strona', ''].map(t => h('th', { scope: 'col' }, t)))), body)), empty);
+  return h('main.wrap', null, h('div.row.between', null, h('h1', null, tr('Urządzenia')), act(tr('Odśwież'), 'small', reload)), bands,
+    h('div.tw', null, h('table', null, h('thead', null, h('tr', null, [tr('Nazwa'), tr('Moduł'), tr('Połączenie'), tr('Stan'), tr('Strona'), ''].map(t => h('th', { scope: 'col' }, t)))), body)), empty);
 }
 async function rename(e) {
-  const n = prompt(`Nowa nazwa. Puste pole przywraca nazwę „${e.orig || e.name}”.`, e.name);
+  const n = prompt(tr`Nowa nazwa. Puste pole przywraca nazwę „${e.orig || e.name}”.`, e.name);
   if (n !== null) { await api('PUT', 'name', { entity: e.id, name: n.trim() }); await loadState(); }
 }
 function place(e) {
@@ -759,19 +785,19 @@ function place(e) {
 let shopSel = sessionStorage.getItem('modul') || '', store = null, storeErr = '';
 const HTTP = p => ((p || {}).http || []);
 function drawShop() {
-  const grid = h('div.mods'), body = h('div.col'), aside = h('aside.card.pane', null, sheetBar('Wróć do listy'), body), note = h('p.dim');
+  const grid = h('div.mods'), body = h('div.col'), aside = h('aside.card.pane', null, sheetBar(tr('Wróć do listy')), body), note = h('p.dim');
   const refresh = async () => { mods = await api('GET', 'modules'); fill(); onEvent(); };
   let marks = {}, shown = '';
   // Stan modułów zmienia się też bez udziału tej strony, na przykład po zgodzie w aplikacji na telefonie.
-  const mark = () => { for (const m of mods) if (marks[m.id]) { marks[m.id].textContent = !m.enabled ? 'Wyłączony' : m.status || 'Działa'; marks[m.id].className = 'stt' + (!m.enabled ? '' : m.busy ? ' wait' : m.ok ? '' : ' err'); } };
+  const mark = () => { for (const m of mods) if (marks[m.id]) { marks[m.id].textContent = !m.enabled ? tr('Wyłączony') : m.status || tr('Działa'); marks[m.id].className = 'stt' + (!m.enabled ? '' : m.busy ? ' wait' : m.ok ? '' : ' err'); } };
   live.push(() => { const key = mods.map(m => m.id + m.enabled + m.version).join(); if (shown && key !== shown) fill(); mark(); });
   const list = () => mods.concat((store || []).filter(s => !mods.some(m => m.id === s.id)).map(s => ({ ...s, away: true })));
   const fill = () => {
-    note.textContent = store ? 'Moduły pochodzą z publicznego repozytorium na GitHubie.' : storeErr ? 'Sklep jest niedostępny: ' + storeErr + '. Moduły dostarczone z systemem działają normalnie.' : 'Sprawdzam sklep…';
+    note.textContent = store ? tr('Moduły pochodzą z publicznego repozytorium na GitHubie.') : storeErr ? tr('Sklep jest niedostępny: ') + storeErr + tr('. Moduły dostarczone z systemem działają normalnie.') : tr('Sprawdzam sklep…');
     marks = {}; shown = mods.map(m => m.id + m.enabled + m.version).join();
     put(grid, ...list().map(m => h('button.mod', { type: 'button', class: m.away || !m.enabled ? 'away' : '', 'aria-pressed': String(m.id === shopSel), onclick: () => { shopSel = m.id; sessionStorage.setItem('modul', m.id); fill(); detail(); aside.scrollTop = 0; openSheet(); } },
       h('div.row', null, h('img', { alt: '', width: 40, height: 40, style: 'border-radius:7px', src: '/api/key.png?' + new URLSearchParams({ look: JSON.stringify({ icon: m.icon || 'puzzle', state: m.away || !m.enabled ? 'off' : 'on' }), size: 80 }) }), h('h3', null, m.name)),
-      h('span', null, m.description), marks[m.id] = h('span.stt', null, 'Do pobrania'))));
+      h('span', null, m.description), marks[m.id] = h('span.stt', null, tr('Do pobrania')))));
     mark();
   };
   let mine = [], drawn = '';
@@ -782,7 +808,7 @@ function drawShop() {
     if (!m) return;
     shopSel = m.id;
     const up = store && store.find(s => s.id === m.id && !m.away && newer(s.version, m.version));
-    const spin = h('span.spin', { 'aria-hidden': 'true' }), said = h('span'), state = h('div.run', { role: 'status' }, spin, said), needs = m.needs && h('div', null, h('h3', null, 'Czego potrzebuje'), h('p', null, m.needs));
+    const spin = h('span.spin', { 'aria-hidden': 'true' }), said = h('span'), state = h('div.run', { role: 'status' }, spin, said), needs = m.needs && h('div', null, h('h3', null, tr('Czego potrzebuje')), h('p', null, m.needs));
     const status = () => {
       const x = mods.find(y => y.id === m.id) || {};
       state.hidden = !x.enabled || !x.status; spin.hidden = !x.busy; said.className = x.ok && !x.busy ? 'good' : x.busy ? '' : 'err';
@@ -790,16 +816,16 @@ function drawShop() {
       if (needs) needs.hidden = !!x.enabled && (x.ok || (m.setup || []).length > 0);
     };
     live.push(status); status();
-    const ready = !m.away && m.enabled, rights = h('ul', { style: 'margin:6px 0 0;padding-left:20px' }, m.permissions.lan && h('li', null, 'łączyć się z urządzeniami w sieci domowej'), m.permissions.ble && h('li', null, 'odbierać dane czujników Bluetooth'), m.permissions.own && h('li', null, 'łączyć się z adresami, które wpiszesz w jego ustawieniach'), m.permissions.players && h('li', null, 'odtwarzać na głośnikach i ekranach z innych modułów'), HTTP(m.permissions).map(x => h('li', null, x.startsWith('*.') ? 'łączyć się z serwerami ' + x.slice(2) : 'łączyć się z ' + x)), !m.permissions.lan && !m.permissions.own && !HTTP(m.permissions).length && h('li', null, 'działać bez dostępu do sieci'));
+    const ready = !m.away && m.enabled, rights = h('ul', { style: 'margin:6px 0 0;padding-left:20px' }, m.permissions.lan && h('li', null, tr('łączyć się z urządzeniami w sieci domowej')), m.permissions.ble && h('li', null, tr('odbierać dane czujników Bluetooth')), m.permissions.own && h('li', null, tr('łączyć się z adresami, które wpiszesz w jego ustawieniach')), m.permissions.players && h('li', null, tr('odtwarzać na głośnikach i ekranach z innych modułów')), HTTP(m.permissions).map(x => h('li', null, x.startsWith('*.') ? tr('łączyć się z serwerami ') + x.slice(2) : tr('łączyć się z ') + x)), !m.permissions.lan && !m.permissions.own && !HTTP(m.permissions).length && h('li', null, tr('działać bez dostępu do sieci')));
     const fields = m.settings || [], main = fields.some(f => !f.more);
-    const form = () => moduleForm(fields, m, 'Zapisz ustawienia', async v => { await api('POST', 'modules/' + m.id, v); await refresh(); detail(); aside.scrollTop = 0; toast('Zapisano. Moduł łączy się od nowa.'); }); // na górze widać, jak idzie
+    const form = () => moduleForm(fields, m, tr('Zapisz ustawienia'), async v => { await api('POST', 'modules/' + m.id, v); await refresh(); detail(); aside.scrollTop = 0; toast(tr('Zapisano. Moduł łączy się od nowa.')); }); // na górze widać, jak idzie
     // Najpierw to, co trzeba zrobić, żeby moduł działał, a opis uprawnień i rzadkie ustawienia na końcu.
-    put(body, h('div', null, h('h2', null, m.name), h('span.dim', null, 'Wersja ' + m.version)), state, !ready && h('p', null, m.about || m.description),
+    put(body, h('div', null, h('h2', null, m.name), h('span.dim', null, tr('Wersja ') + m.version)), state, !ready && h('p', null, m.about || m.description),
       needs,
-      !ready && h('div', null, h('h3', null, 'Ten moduł może'), rights),
-      m.away ? act('Zainstaluj', 'main', async () => { await api('POST', 'store/' + m.id, {}); await refresh(); detail(); toast('Zainstalowano ' + m.name); })
+      !ready && h('div', null, h('h3', null, tr('Ten moduł może')), rights),
+      m.away ? act(tr('Zainstaluj'), 'main', async () => { await api('POST', 'store/' + m.id, {}); await refresh(); detail(); toast(tr('Zainstalowano ') + m.name); })
         : m.enabled ? [
-          up && act('Aktualizuj do ' + up.version, 'main', async () => { await api('POST', 'store/' + m.id, {}); await refresh(); detail(); }),
+          up && act(tr('Aktualizuj do ') + up.version, 'main', async () => { await api('POST', 'store/' + m.id, {}); await refresh(); detail(); }),
           devicesOf(m.id, () => { for (const x of body.querySelectorAll('.step')) if (x.reload) x.reload(); }),
           main && form(),
           steps(m.setup || [], s => { if (s.list && s.fields) return kept(m.id, s); const box = moduleForm(s.fields || [], null, s.label, async v => {
@@ -808,53 +834,53 @@ function drawShop() {
             if (r && r.qr) r = await scan(m.id, r);
             if (!r) return;
             if (r && r.open) { if (win) { win.opener = null; win.location = r.open; } else location.href = r.open; }
-            toast((r && r.message) || 'Gotowe'); onEvent(); if (!r.open) aside.scrollTop = 0;
+            toast((r && r.message) || tr('Gotowe')); onEvent(); if (!r.open) aside.scrollTop = 0;
             for (const x of body.querySelectorAll('.step')) if (x.reload) x.reload();
             const next = r && r.open && box.nextElementSibling && box.nextElementSibling.querySelector('input'); // dalszy ciąg po powrocie ze strony logowania
             if (next) { next.focus({ preventScroll: true }); box.nextElementSibling.scrollIntoView({ block: 'start' }); }
           }, s, m.id); return box; }),
-          fields.length > 0 && !main && more('Dodatkowe ustawienia', form()),
-          more('O module', h('p', null, m.about || m.description), h('div', null, h('h3', null, 'Ten moduł może'), rights)),
-          h('div.step', null, h('div.row', null, m.builtin ? act('Wyłącz moduł', '', async () => { await api('POST', `modules/${m.id}/enable`, { on: false }); await refresh(); detail(); })
-            : act('Usuń moduł', 'danger', async () => { if (confirm(`Usunąć moduł ${m.name} i jego dane?`)) { await api('DELETE', 'modules/' + m.id); await refresh(); detail(); } })))]
-          : act('Włącz moduł', 'main', async () => { await api('POST', `modules/${m.id}/enable`, { on: true }); await refresh(); detail(); }));
+          fields.length > 0 && !main && more(tr('Dodatkowe ustawienia'), form()),
+          more(tr('O module'), h('p', null, m.about || m.description), h('div', null, h('h3', null, tr('Ten moduł może')), rights)),
+          h('div.step', null, h('div.row', null, m.builtin ? act(tr('Wyłącz moduł'), '', async () => { await api('POST', `modules/${m.id}/enable`, { on: false }); await refresh(); detail(); })
+            : act(tr('Usuń moduł'), 'danger', async () => { if (confirm(tr`Usunąć moduł ${m.name} i jego dane?`)) { await api('DELETE', 'modules/' + m.id); await refresh(); detail(); } })))]
+          : act(tr('Włącz moduł'), 'main', async () => { await api('POST', `modules/${m.id}/enable`, { on: true }); await refresh(); detail(); }));
     mine = live.slice(before); drawn = m.id;
     if (opened) { const now = body.querySelectorAll('details'); if (now.length === opened.length) now.forEach((d, i) => { d.open = opened[i]; }); aside.scrollTop = top; }
   };
   fill(); detail();
   if (!store) api('GET', 'store').then(s => { store = s; storeErr = ''; }, e => { storeErr = e.message[0].toLowerCase() + e.message.slice(1); }).then(() => { if (tab === 'sklep') { fill(); if (store && store.some(s => !mods.some(m => m.id === s.id))) return; } });
   refresh().catch(() => {});
-  return h('main.wrap', null, h('div', null, h('h1', null, 'Sklep z modułami'), note), h('div.shop', null, grid, aside));
+  return h('main.wrap', null, h('div', null, h('h1', null, tr('Sklep z modułami')), note), h('div.shop', null, grid, aside));
 }
 const newer = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i]; return false; };
 
 // Kroki potrzebne prawie każdemu są od razu widoczne, reszta czeka zwinięta.
 const more = (label, ...kids) => h('details', null, h('summary', null, label), h('div.col', null, kids));
-const steps = (list, draw) => [list.filter(s => !s.more).map(draw), list.some(s => s.more) && more('Inne czynności', list.filter(s => s.more).map(draw))];
+const steps = (list, draw) => [list.filter(s => !s.more).map(draw), list.some(s => s.more) && more(tr('Inne czynności'), list.filter(s => s.more).map(draw))];
 // Kopiowanie działa też na stronie bez HTTPS, gdzie przeglądarka nie daje dostępu do schowka.
 function copy(text) {
   const t = h('textarea', { value: text, readonly: true, style: 'position:fixed;opacity:0' });
   document.body.append(t); t.select(); t.setSelectionRange(0, text.length);
   const ok = document.execCommand('copy'); t.remove();
-  toast(ok ? 'Skopiowano' : 'Nie udało się skopiować. Przepisz: ' + text, !ok);
+  toast(ok ? tr('Skopiowano') : tr('Nie udało się skopiować. Przepisz: ') + text, !ok);
 }
 // Pole z podpowiedziami. ask(tekst) zwraca listę {value, label, note, row}, a null znaczy: za mało wpisane.
 let hintNo = 0;
 function hinted(label, input, help, ask, fill) {
-  const box = h('div.hints', { role: 'listbox', id: 'podpowiedzi' + ++hintNo, 'aria-label': 'Podpowiedzi: ' + label, hidden: true });
+  const box = h('div.hints', { role: 'listbox', id: 'podpowiedzi' + ++hintNo, 'aria-label': tr('Podpowiedzi: ') + label, hidden: true });
   let turn = 0, timer, at = -1, list = [];
   const open = on => { box.hidden = !on; input.setAttribute('aria-expanded', String(on)); if (!on) { at = -1; input.removeAttribute('aria-activedescendant'); } };
   const close = () => { turn++; clearTimeout(timer); open(false); };
   const pick = x => { input.value = x.value; if (x.row && fill) fill(x.row); close(); };
   const show = async () => {
     const my = ++turn, text = input.value.trim();
-    if (text && box.hidden) { put(box, h('span.hint', null, 'Szukam…')); open(true); }
+    if (text && box.hidden) { put(box, h('span.hint', null, tr('Szukam…'))); open(true); }
     let got; try { got = await ask(text); } catch (e) { got = null; }
     if (my !== turn || document.activeElement !== input) return;
     list = got || [];
     if (!got || !list.length && !text) return open(false);
     at = -1;
-    put(box, list.length ? list.map((x, i) => h('button', { type: 'button', role: 'option', id: box.id + '-' + i, tabindex: '-1', onmousedown: e => e.preventDefault(), onclick: () => pick(x) }, x.label || x.value, x.note && h('small', null, x.note))) : h('span.hint', null, 'Nic nie znalazłem'));
+    put(box, list.length ? list.map((x, i) => h('button', { type: 'button', role: 'option', id: box.id + '-' + i, tabindex: '-1', onmousedown: e => e.preventDefault(), onclick: () => pick(x) }, x.label || x.value, x.note && h('small', null, x.note))) : h('span.hint', null, tr('Nic nie znalazłem')));
     open(true); box.scrollTop = 0;
   };
   const move = d => {
@@ -881,13 +907,13 @@ function table(f, value, ask) {
   const add = parts => {
     const cells = f.columns.map((c, i) => h('input', { type: 'text', value: parts[i] || '', placeholder: c.hint || '', autocapitalize: 'none', spellcheck: 'false' }));
     const row = h('div.entry', null, f.columns.map((c, i) => c.suggest ? hinted(c.label, cells[i], null, t => ask(`${f.id}.${i}`, t, cells.map(x => x.value.trim())), r => r.forEach((x, j) => { if (cells[j]) cells[j].value = x; })) : field(c.label, cells[i])),
-      h('button.btn.small', { type: 'button', onclick: () => { row.remove(); if (!rows.children.length) add([]); } }, 'Usuń'));
+      h('button.btn.small', { type: 'button', onclick: () => { row.remove(); if (!rows.children.length) add([]); } }, tr('Usuń')));
     rows.append(row); return row;
   };
   const lines = String(value || '').split('\n').filter(l => l.trim()).map(l => { const p = l.split(sep); return [...p.slice(0, n - 1), p.slice(n - 1).join(sep)].map(x => x.trim()); });
   (lines.length ? lines : [[]]).forEach(add);
   const read = () => [...rows.children].map(r => { const p = [...r.querySelectorAll('input')].map((x, i) => i < n - 1 ? x.value.replaceAll(sep, ' ').trim() : x.value.trim()); while (p.length && !p[p.length - 1]) p.pop(); return p.join(` ${sep} `); }).filter(Boolean).join('\n');
-  return [h('fieldset', null, h('legend', null, f.label), f.help && h('p.hint', null, f.help), rows, h('button.btn.small', { type: 'button', onclick: () => add([]).querySelector('input').focus() }, 'Dodaj kolejny')), read];
+  return [h('fieldset', null, h('legend', null, f.label), f.help && h('p.hint', null, f.help), rows, h('button.btn.small', { type: 'button', onclick: () => add([]).querySelector('input').focus() }, tr('Dodaj kolejny'))), read];
 }
 const suggest = (id, field, text, form) => api('POST', `modules/${id}/suggest`, { field, text, form });
 // Rzeczy zapisane w module, każda z przyciskiem, zamiast wpisywania nazwy z pamięci.
@@ -896,10 +922,10 @@ function kept(id, s) {
   const load = async () => {
     let list; try { list = await suggest(id, s.id, '', {}) || []; } catch (e) { return put(rows, h('p.err', null, e.message)); }
     put(rows, list.length ? list.map(x => h('div.row.between', null, h('span.grow', null, x.label || x.value, x.note && h('small', null, x.note)),
-      !x.fixed && act(s.button || 'Usuń', 'small', async () => {
-        if (!confirm(`${s.button || 'Usuń'}: ${x.label || x.value}?`)) return;
-        const r = await api('POST', `modules/${id}/setup/${s.id}`, { [s.fields[0].id]: x.value }); toast((r && r.message) || 'Gotowe'); await load();
-      }, { 'aria-label': `${s.button || 'Usuń'}: ${x.label || x.value}` }))) : h('p.hint', null, 'Na razie nic tu nie ma.'));
+      !x.fixed && act(s.button || tr('Usuń'), 'small', async () => {
+        if (!confirm(`${s.button || tr('Usuń')}: ${x.label || x.value}?`)) return;
+        const r = await api('POST', `modules/${id}/setup/${s.id}`, { [s.fields[0].id]: x.value }); toast((r && r.message) || tr('Gotowe')); await load();
+      }, { 'aria-label': `${s.button || tr('Usuń')}: ${x.label || x.value}` }))) : h('p.hint', null, tr('Na razie nic tu nie ma.')));
   };
   load();
   const box = h('div.step', null, h('h3', null, s.label), s.help && h('p.hint', null, s.help), rows); box.reload = load;
@@ -910,11 +936,11 @@ function scan(id, r) {
   return new Promise((ok, no) => {
     const end = Date.now() + 310000, src = '/api/qr.png?' + new URLSearchParams({ text: r.qr }); let lost = 0;
     const code = h('input', { type: 'text', readonly: true, value: r.qr, onfocus: () => code.select() });
-    const box = h('dialog.qr', { onclose: () => { box.remove(); ok(null); } }, h('h2', null, r.message), h('img', { alt: 'Kod QR', src }), r.help && h('p.hint', null, r.help),
-      h('h3', null, 'Masz tylko ten telefon?'), h('ol.hint', null, h('li', null, 'Zapisz kod jako obraz albo zrób zrzut ekranu.'), h('li', null, 'W skanerze aplikacji dotknij ikony galerii i wybierz ten obraz.'), h('li', null, 'Potwierdź i wróć tutaj. Kod jest ważny około 3 minut.')),
-      h('a.btn.main', { href: src, download: 'kod-qr.png' }, 'Zapisz kod jako obraz'),
-      h('details', null, h('summary', null, 'Treść kodu'), h('div.col', null, code, h('button.btn.small', { type: 'button', onclick: e => { code.focus(); code.select(); e.target.textContent = document.execCommand('copy') ? 'Skopiowano' : 'Zaznacz i skopiuj ręcznie'; } }, 'Kopiuj'))),
-      h('button.btn', { type: 'button', onclick: () => box.close() }, 'Anuluj'));
+    const box = h('dialog.qr', { onclose: () => { box.remove(); ok(null); } }, h('h2', null, r.message), h('img', { alt: tr('Kod QR'), src }), r.help && h('p.hint', null, r.help),
+      h('h3', null, tr('Masz tylko ten telefon?')), h('ol.hint', null, h('li', null, tr('Zapisz kod jako obraz albo zrób zrzut ekranu.')), h('li', null, tr('W skanerze aplikacji dotknij ikony galerii i wybierz ten obraz.')), h('li', null, tr('Potwierdź i wróć tutaj. Kod jest ważny około 3 minut.'))),
+      h('a.btn.main', { href: src, download: 'kod-qr.png' }, tr('Zapisz kod jako obraz')),
+      h('details', null, h('summary', null, tr('Treść kodu')), h('div.col', null, code, h('button.btn.small', { type: 'button', onclick: e => { code.focus(); code.select(); e.target.textContent = document.execCommand('copy') ? tr('Skopiowano') : tr('Zaznacz i skopiuj ręcznie'); } }, tr('Kopiuj')))),
+      h('button.btn', { type: 'button', onclick: () => box.close() }, tr('Anuluj')));
     document.body.append(box); box.showModal();
     const ask = async () => {
       if (!box.open) return;
@@ -923,7 +949,7 @@ function scan(id, r) {
         no(e); return box.close();
       }
       if (!x || !x.wait) { ok(x || {}); return box.close(); }
-      if (Date.now() > end) { no(new Error('Kod stracił ważność. Spróbuj jeszcze raz')); return box.close(); }
+      if (Date.now() > end) { no(new Error(tr('Kod stracił ważność. Spróbuj jeszcze raz'))); return box.close(); }
       setTimeout(ask, 2500);
     };
     setTimeout(ask, 2500);
@@ -941,8 +967,8 @@ function moduleForm(fields, m, label, submit, step, id = m && m.id) {
     else if (f.type === 'list' && f.columns) { const [box, read] = table(f, v, (what, text, row) => suggest(id, what, text, { row })); get[f.id] = read; return box; }
     else if (f.type === 'list') { el = h('textarea', { value: v || '' }); get[f.id] = () => el.value; }
     else { let gone = false;
-      el = h('input', { oninput: () => { gone = false; }, type: f.type === 'password' ? 'password' : 'text', value: v || '', autocomplete: f.type === 'password' ? 'new-password' : 'off', autocapitalize: 'none', spellcheck: 'false', placeholder: saved ? 'Zapisane. Wpisz, aby zmienić.' : '' }); get[f.id] = () => gone ? null : el.value;
-      if (saved) return h('div.f', null, field(f.label, el, f.help), h('button.btn.small', { type: 'button', 'aria-label': 'Usuń zapisane: ' + f.label, onclick: () => { gone = true; el.value = ''; el.placeholder = 'Zniknie po zapisaniu ustawień.'; } }, 'Usuń zapisane'));
+      el = h('input', { oninput: () => { gone = false; }, type: f.type === 'password' ? 'password' : 'text', value: v || '', autocomplete: f.type === 'password' ? 'new-password' : 'off', autocapitalize: 'none', spellcheck: 'false', placeholder: saved ? tr('Zapisane. Wpisz, aby zmienić.') : '' }); get[f.id] = () => gone ? null : el.value;
+      if (saved) return h('div.f', null, field(f.label, el, f.help), h('button.btn.small', { type: 'button', 'aria-label': tr('Usuń zapisane: ') + f.label, onclick: () => { gone = true; el.value = ''; el.placeholder = tr('Zniknie po zapisaniu ustawień.'); } }, tr('Usuń zapisane')));
     }
     return f.suggest ? hinted(f.label, el, f.help, text => suggest(id, f.id, text, values())) : field(f.label, el, f.help);
   };
@@ -954,27 +980,27 @@ function moduleForm(fields, m, label, submit, step, id = m && m.id) {
   };
   return h('div.step', null, step && step.fields && h('h3', null, step.label), step && step.help && h('p.hint', null, step.help),
     step && (step.link || step.copy) && h('div.row', null, step.link && h('a.btn', { href: step.link.url, target: '_blank', rel: 'noopener noreferrer' }, step.link.label), step.copy && h('button.btn', { type: 'button', onclick: () => copy(step.copy.text) }, step.copy.label)),
-    (all ? fields : fields.filter(f => !f.more)).map(draw), !all && rare.length > 0 && more(step ? 'Nie znajduje się sam?' : 'Dodatkowe ustawienia', rare.map(draw)),
-    act(step && step.fields ? step.button || 'Wykonaj' : label, step && step.more ? '' : 'main', go, step && step.fields ? { 'aria-label': step.label } : null), fail);
+    (all ? fields : fields.filter(f => !f.more)).map(draw), !all && rare.length > 0 && more(step ? tr('Nie znajduje się sam?') : tr('Dodatkowe ustawienia'), rare.map(draw)),
+    act(step && step.fields ? step.button || tr('Wykonaj') : label, step && step.more ? '' : 'main', go, step && step.fields ? { 'aria-label': step.label } : null), fail);
 }
 
 // ---- kalibracja klawiszy ----
 function calibration() {
   const send = (what, more) => api('POST', 'calibrate', { do: what, ...more });
   const quick = (what, more) => () => send(what, more).catch(e => toast(e.message, true));
-  const open = act('Kalibruj klawisze', 'small', () => send('start'));
-  const start = h('div.f', null, open, h('small', null, 'Gdy ikony nie są dokładnie na środku klawiszy. Każdy klawisz przesuniesz i powiększysz osobno.'));
-  const keys = Array.from({ length: 6 }, (_, i) => h('button.btn', { type: 'button', onclick: quick('pick', { key: i }) }, h('b', null, 'Klawisz ' + (i + 1)), h('small'), h('small')));
-  const all = h('button.btn.small', { type: 'button', onclick: quick('pick', { key: -1 }) }, 'Wszystkie naraz');
+  const open = act(tr('Kalibruj klawisze'), 'small', () => send('start'));
+  const start = h('div.f', null, open, h('small', null, tr('Gdy ikony nie są dokładnie na środku klawiszy. Każdy klawisz przesuniesz i powiększysz osobno.')));
+  const keys = Array.from({ length: 6 }, (_, i) => h('button.btn', { type: 'button', onclick: quick('pick', { key: i }) }, h('b', null, tr('Klawisz ') + (i + 1)), h('small'), h('small')));
+  const all = h('button.btn.small', { type: 'button', onclick: quick('pick', { key: -1 }) }, tr('Wszystkie naraz'));
   const arrow = (sign, label, d) => h('button.btn', { type: 'button', 'aria-label': label, onclick: quick('move', d) }, sign);
-  const box = h('div.calib', { role: 'group', 'aria-label': 'Kalibracja klawiszy' }, h('b', null, 'Kalibracja klawiszy'),
-    h('p.hint', null, 'Na panelu świecą ramki. Usiądź tak, jak zwykle z niego korzystasz, a potem przesuwaj i powiększaj ramkę, aż będzie równa z każdej strony. x to przesunięcie w prawo, y w dół, a niżej jest wielkość w pikselach.'),
+  const box = h('div.calib', { role: 'group', 'aria-label': tr('Kalibracja klawiszy') }, h('b', null, tr('Kalibracja klawiszy')),
+    h('p.hint', null, tr('Na panelu świecą ramki. Usiądź tak, jak zwykle z niego korzystasz, a potem przesuwaj i powiększaj ramkę, aż będzie równa z każdej strony. x to przesunięcie w prawo, y w dół, a niżej jest wielkość w pikselach.')),
     h('div.six', null, keys), all,
-    h('b', null, 'Położenie'), h('div.arrows', null, arrow('←', 'Przesuń w lewo', { x: -1 }), arrow('→', 'Przesuń w prawo', { x: 1 }), arrow('↑', 'Przesuń w górę', { y: -1 }), arrow('↓', 'Przesuń w dół', { y: 1 })),
-    h('b', null, 'Wielkość'), h('div.arrows.two', null, arrow('Węższy', 'Węższy', { w: -1 }), arrow('Szerszy', 'Szerszy', { w: 1 }), arrow('Niższy', 'Niższy', { h: -1 }), arrow('Wyższy', 'Wyższy', { h: 1 })),
-    h('p.hint', null, 'Na samym panelu: naciśnij klawisz, lewym pokrętłem przesuń go w poziomie, prawym w pionie, a dużym zmień wielkość. Naciśnięty drugi raz wybiera wszystkie. Okrągły przycisk zapisuje.'),
-    h('div.row', null, act('Zapisz', 'main', async () => { await send('save'); toast('Kalibracja zapisana'); }), act('Anuluj', '', () => send('cancel')), act('Wyzeruj', 'small', () => send('reset')),
-      h('button.btn.small', { type: 'button', onclick: () => copy('Kalibracja: ' + view.calib.fit.map((f, i) => `${i + 1}: x${f[0]} y${f[1]} ${view.calib.size[i].join('×')}`).join(', ')) }, 'Skopiuj wartości')));
+    h('b', null, tr('Położenie')), h('div.arrows', null, arrow('←', tr('Przesuń w lewo'), { x: -1 }), arrow('→', tr('Przesuń w prawo'), { x: 1 }), arrow('↑', tr('Przesuń w górę'), { y: -1 }), arrow('↓', tr('Przesuń w dół'), { y: 1 })),
+    h('b', null, tr('Wielkość')), h('div.arrows.two', null, arrow(tr('Węższy'), tr('Węższy'), { w: -1 }), arrow(tr('Szerszy'), tr('Szerszy'), { w: 1 }), arrow(tr('Niższy'), tr('Niższy'), { h: -1 }), arrow(tr('Wyższy'), tr('Wyższy'), { h: 1 })),
+    h('p.hint', null, tr('Na samym panelu: naciśnij klawisz, lewym pokrętłem przesuń go w poziomie, prawym w pionie, a dużym zmień wielkość. Naciśnięty drugi raz wybiera wszystkie. Okrągły przycisk zapisuje.')),
+    h('div.row', null, act(tr('Zapisz'), 'main', async () => { await send('save'); toast(tr('Kalibracja zapisana')); }), act(tr('Anuluj'), '', () => send('cancel')), act(tr('Wyzeruj'), 'small', () => send('reset')),
+      h('button.btn.small', { type: 'button', onclick: () => copy(tr('Kalibracja: ') + view.calib.fit.map((f, i) => `${i + 1}: x${f[0]} y${f[1]} ${view.calib.size[i].join('×')}`).join(', ')) }, tr('Skopiuj wartości'))));
   const show = () => {
     const c = view.calib;
     start.hidden = !!c; box.hidden = !c; open.disabled = !view.panel;
@@ -1003,67 +1029,73 @@ function drawSystem() {
   };
   const band = () => {
     const u = sys.update;
-    let head = `Masz wersję ${u.running}`, text = u.error ? 'Nie wiem, czy jest nowsza.' : u.checked ? 'To najnowsza wersja.' : 'Nie sprawdzałem jeszcze, czy jest nowsza.', extra = null;
-    if (u.trial) { head = `Sprawdzam wersję ${u.running}`; text = 'Jeśli coś nie zadziała, panel sam wróci do poprzedniej wersji.'; timer = setTimeout(load, 3000); }
-    else if (u.stage === 'download') { head = `Pobieranie wersji ${u.latest}`; text = 'Panel działa normalnie. Podpis pliku jest sprawdzany przed instalacją.'; extra = h('progress', { max: 100, value: u.percent }); extra.value = u.percent; }
-    else if (u.stage === 'reboot') { head = 'Uruchamianie nowej wersji'; text = 'To potrwa około minuty.'; }
-    else if (u.latest) { head = `Dostępna wersja ${u.latest}`; text = `Masz wersję ${u.running}. Panel wyłączy się na czas ponownego uruchomienia.`; }
-    put(top, h('div.grow', { style: 'flex-basis:340px' }, h('h2', { style: 'font-size:28px' }, head), h('p.dim', null, text), !u.stage && u.failed && h('p.err', null, `Wersja ${u.failed} nie działała prawidłowo, więc wróciła poprzednia.`), u.error && h('p.err', null, cap(u.error)), u.latest && !u.stage && u.notes ? h('p', { style: 'white-space:pre-wrap;margin-top:8px' }, u.notes) : null, extra),
-      h('div.row', null, u.latest && !u.stage && act('Aktualizuj teraz', 'amber', async () => { await api('POST', 'update/install', {}); await load(); }),
-        !u.stage && !u.trial && act('Sprawdź teraz', '', async () => { const x = await api('POST', 'update/check', {}); sys.update = x; band(); }),
-        !u.stage && !u.trial && u.previous && act('Przywróć ' + u.previous, '', async () => { if (confirm(`Uruchomić ponownie z wersją ${u.previous}?`)) { await api('POST', 'update/previous', {}); waitForReboot(); } })));
+    let head = tr`Masz wersję ${u.running}`, text = u.error ? tr('Nie wiem, czy jest nowsza.') : u.checked ? tr('To najnowsza wersja.') : tr('Nie sprawdzałem jeszcze, czy jest nowsza.'), extra = null;
+    if (u.trial) { head = tr`Sprawdzam wersję ${u.running}`; text = tr('Jeśli coś nie zadziała, panel sam wróci do poprzedniej wersji.'); timer = setTimeout(load, 3000); }
+    else if (u.stage === 'download') { head = tr`Pobieranie wersji ${u.latest}`; text = tr('Panel działa normalnie. Podpis pliku jest sprawdzany przed instalacją.'); extra = h('progress', { max: 100, value: u.percent }); extra.value = u.percent; }
+    else if (u.stage === 'reboot') { head = tr('Uruchamianie nowej wersji'); text = tr('To potrwa około minuty.'); }
+    else if (u.latest) { head = tr`Dostępna wersja ${u.latest}`; text = tr`Masz wersję ${u.running}. Panel wyłączy się na czas ponownego uruchomienia.`; }
+    put(top, h('div.grow', { style: 'flex-basis:340px' }, h('h2', { style: 'font-size:28px' }, head), h('p.dim', null, text), !u.stage && u.failed && h('p.err', null, tr`Wersja ${u.failed} nie działała prawidłowo, więc wróciła poprzednia.`), u.error && h('p.err', null, cap(u.error)), u.latest && !u.stage && u.notes ? h('p', { style: 'white-space:pre-wrap;margin-top:8px' }, u.notes) : null, extra),
+      h('div.row', null, u.latest && !u.stage && act(tr('Aktualizuj teraz'), 'amber', async () => { await api('POST', 'update/install', {}); await load(); }),
+        !u.stage && !u.trial && act(tr('Sprawdź teraz'), '', async () => { const x = await api('POST', 'update/check', {}); sys.update = x; band(); }),
+        !u.stage && !u.trial && u.previous && act(tr('Przywróć ') + u.previous, '', async () => { if (confirm(tr`Uruchomić ponownie z wersją ${u.previous}?`)) { await api('POST', 'update/previous', {}); waitForReboot(); } })));
   };
   const netCard = () => {
-    const n = sys.net, kids = [h('h2', null, 'Sieć i dostęp'), h('p', null, 'Adres: ', h('a', { href: `http://${sys.hostname}.local` }, `http://${sys.hostname}.local`), n && n.ip ? `, ${n.ip}` : '')];
+    const n = sys.net, kids = [h('h2', null, tr('Sieć i dostęp')), h('p', null, tr('Adres: '), h('a', { href: `http://${sys.hostname}.local` }, `http://${sys.hostname}.local`), n && n.ip ? `, ${n.ip}` : '')];
     if (n) {
-      kids.push(h('p.dim', null, n.ssid ? 'Wi‑Fi: ' + n.ssid : n.mode === 'online' ? 'Połączenie kablem' : ''), n.error && h('p.err', null, n.error));
+      kids.push(h('p.dim', null, n.ssid ? 'Wi‑Fi: ' + n.ssid : n.mode === 'online' ? tr('Połączenie kablem') : ''), n.error && h('p.err', null, n.error));
       const ssid = h('input', { list: 'sieci', autocapitalize: 'none' }), pass = h('input', { type: 'password', autocomplete: 'off' }), dl = h('datalist', { id: 'sieci' });
       kids.push(h('details', { ontoggle: async e => { if (e.target.open) try { put(dl, ...(await api('POST', 'wifi/scan', {}) || []).map(x => h('option', { value: x.ssid }))); } catch (x) { /* nazwę można wpisać ręcznie */ } } },
-        h('summary', null, 'Zmień Wi‑Fi'), h('div.col', null, field('Nazwa sieci', ssid), dl, field('Hasło do Wi‑Fi', pass), reveal(pass), h('p.hint', null, 'Jeśli nowe dane nie zadziałają, panel wróci do obecnej sieci.'),
-          act('Połącz', 'main', async () => { await api('POST', 'wifi', { ssid: ssid.value, password: pass.value }); toast('Panel łączy się z siecią ' + ssid.value); }))));
+        h('summary', null, tr('Zmień Wi‑Fi')), h('div.col', null, field(tr('Nazwa sieci'), ssid), dl, field(tr('Hasło do Wi‑Fi'), pass), reveal(pass), h('p.hint', null, tr('Jeśli nowe dane nie zadziałają, panel wróci do obecnej sieci.')),
+          act(tr('Połącz'), 'main', async () => { await api('POST', 'wifi', { ssid: ssid.value, password: pass.value }); toast(tr('Panel łączy się z siecią ') + ssid.value); }))));
     }
     const old = h('input', { type: 'password', autocomplete: 'current-password' }), next = h('input', { type: 'password', autocomplete: 'new-password' });
-    kids.push(h('details', null, h('summary', null, 'Zmień hasło'), h('div.col', null, field('Obecne hasło', old), field('Nowe hasło', next, 'Co najmniej 8 znaków. Zmiana wyloguje wszystkie urządzenia.'),
-      act('Zmień hasło', 'main', async () => { await api('POST', 'newpassword', { old: old.value, new: next.value }); boot(); }))),
-      act('Wyloguj', 'small', async () => { await api('POST', 'logout', {}); boot(); }));
+    kids.push(h('details', null, h('summary', null, tr('Zmień hasło')), h('div.col', null, field(tr('Obecne hasło'), old), field(tr('Nowe hasło'), next, tr('Co najmniej 8 znaków. Zmiana wyloguje wszystkie urządzenia.')),
+      act(tr('Zmień hasło'), 'main', async () => { await api('POST', 'newpassword', { old: old.value, new: next.value }); boot(); }))),
+      act(tr('Wyloguj'), 'small', async () => { await api('POST', 'logout', {}); boot(); }));
     if (!netBox.contains(document.activeElement)) put(netBox, ...kids.filter(Boolean));
   };
   const p = cfg.panel, savePanel = async v => { await api('PUT', 'panel', v); Object.assign(p, v); }; // ta wersja zgłasza błąd dalej
   const quiet = f => e => f(e).catch(x => toast(x.message, true));
   const saveImage = v => savePanel(v).catch(x => toast(x.message, true));
-  const sizes = [[0, 'Dobierz automatycznie']].concat([60, 64, 68, 72, 76, 80, 84, 88, 96, 104, 112, 126].map(n => [n, `${n} × ${n} pikseli`]));
+  const sizes = [[0, tr('Dobierz automatycznie')]].concat([60, 64, 68, 72, 76, 80, 84, 88, 96, 104, 112, 126].map(n => [n, tr`${n} × ${n} pikseli`]));
   const fresh = h('div.col', null,
-    field('Wielkość ikon', select([[0, 'Na cały klawisz'], [68, 'Trochę mniejsze'], [62, 'Mniejsze'], [56, 'Małe'], [50, 'Bardzo małe']], !p.iconSize ? 0 : p.iconSize > 65 ? 68 : p.iconSize > 59 ? 62 : p.iconSize > 53 ? 56 : 50, v => saveImage({ iconSize: +v }))),
+    field(tr('Wielkość ikon'), select([[0, tr('Na cały klawisz')], [68, tr('Trochę mniejsze')], [62, tr('Mniejsze')], [56, tr('Małe')], [50, tr('Bardzo małe')]], !p.iconSize ? 0 : p.iconSize > 65 ? 68 : p.iconSize > 59 ? 62 : p.iconSize > 53 ? 56 : 50, v => saveImage({ iconSize: +v }))),
     calibration());
-  const old = field('Wielkość obrazków na klawiszach', select(sizes, p.imageSize || 0, v => saveImage({ imageSize: +v })), 'Panel rysuje obrazek od lewego dolnego rogu klawisza, dlatego większy będzie ucięty z prawej i od góry.');
+  const old = field(tr('Wielkość obrazków na klawiszach'), select(sizes, p.imageSize || 0, v => saveImage({ imageSize: +v })), tr('Panel rysuje obrazek od lewego dolnego rogu klawisza, dlatego większy będzie ucięty z prawej i od góry.'));
   const fillBox = () => { fresh.hidden = p.fill === 'stary'; old.hidden = p.fill !== 'stary'; };
   fillBox();
-  const panelCard = h('section.card', null, h('h2', null, 'Panel'), h('p.dim', null, view.panel ? 'Podłączony: AKP03E, ' + view.panel : 'Panel nie jest podłączony.'),
-    field('Jasność', h('input', { type: 'range', min: 5, max: 100, value: ((byId['core:panel'] || {}).levels || [{ value: p.brightness }])[0].value, onchange: quiet(e => savePanel({ brightness: +e.target.value })) })),
-    field('Wygaś ekrany po', select([[5, '5 minutach'], [10, '10 minutach'], [30, '30 minutach'], [60, 'godzinie'], [0, 'nigdy']], p.sleepMin, v => savePanel({ sleepMin: +v }).catch(x => toast(x.message, true)))),
-    h('p.dim', null, 'Wygaszacz ustawisz w zakładce Układ, pod nazwą Wygaszacz.'),
-    act('Ustaw klawisze na samym panelu', 'small', () => api('POST', 'do', { entity: 'core:panel', do: 'setup' }), { disabled: !view.panel }),
-    h('p.dim', null, 'To samo otwiera przytrzymanie środkowego okrągłego przycisku przez 2 sekundy.'),
-    field('Pierwsze naciśnięcie po wygaszeniu', select([['', 'Tylko budzi panel'], ['1', 'Budzi i działa']], p.wakeActs ? '1' : '', v => savePanel({ wakeActs: !!v }).catch(x => toast(x.message, true)))),
-    field('Obraz na klawiszach', select([['', 'Na całym klawiszu, wyśrodkowany'], ['osobno', 'Wyśrodkowany, bez lewego i dolnego brzegu'], ['stary', 'Jak w wersji 1.3']], p.fill || '', async v => { await saveImage({ fill: v }); fillBox(); }), 'Gdyby na całym klawiszu obraz się rozsypał, wybierz drugą możliwość.'), fresh,
+  const panelCard = h('section.card', null, h('h2', null, 'Panel'), h('p.dim', null, view.panel ? tr('Podłączony: AKP03E, ') + view.panel : tr('Panel nie jest podłączony.')),
+    field('Language / Język', select(LANGS, lang, async v => { try { await setLang(v); } catch (x) { toast(x.message, true); } })),
+    field(tr('Jasność'), h('input', { type: 'range', min: 5, max: 100, value: ((byId['core:panel'] || {}).levels || [{ value: p.brightness }])[0].value, onchange: quiet(e => savePanel({ brightness: +e.target.value })) })),
+    field(tr('Wygaś ekrany po'), select([[5, tr('5 minutach')], [10, tr('10 minutach')], [30, tr('30 minutach')], [60, tr('godzinie')], [0, tr('nigdy')]], p.sleepMin, v => savePanel({ sleepMin: +v }).catch(x => toast(x.message, true)))),
+    h('p.dim', null, tr('Wygaszacz ustawisz w zakładce Układ, pod nazwą Wygaszacz.')),
+    act(tr('Ustaw klawisze na samym panelu'), 'small', () => api('POST', 'do', { entity: 'core:panel', do: 'setup' }), { disabled: !view.panel }),
+    h('p.dim', null, tr('To samo otwiera przytrzymanie środkowego okrągłego przycisku przez 2 sekundy.')),
+    field(tr('Pierwsze naciśnięcie po wygaszeniu'), select([['', tr('Tylko budzi panel')], ['1', tr('Budzi i działa')]], p.wakeActs ? '1' : '', v => savePanel({ wakeActs: !!v }).catch(x => toast(x.message, true)))),
+    field(tr('Obraz na klawiszach'), select([['', tr('Na całym klawiszu, wyśrodkowany')], ['osobno', tr('Wyśrodkowany, bez lewego i dolnego brzegu')], ['stary', tr('Jak w wersji 1.3')]], p.fill || '', async v => { await saveImage({ fill: v }); fillBox(); }), tr('Gdyby na całym klawiszu obraz się rozsypał, wybierz drugą możliwość.')), fresh,
     old,
-    field('Obrót obrazków', select([['', 'Dobierz automatycznie'], [0, 'Bez obrotu'], [90, '90°'], [180, '180°'], [270, '270°']], p.rotate ?? '', v => saveImage({ rotate: v === '' ? null : +v }))));
+    field(tr('Obrót obrazków'), select([['', tr('Dobierz automatycznie')], [0, tr('Bez obrotu')], [90, '90°'], [180, '180°'], [270, '270°']], p.rotate ?? '', v => saveImage({ rotate: v === '' ? null : +v }))));
   const u = cfg.updates, saveUpd = v => { Object.assign(u, v); return api('PUT', 'updates', u); };
   const file = h('input', { type: 'file', accept: 'application/json', hidden: true, onchange: async e => {
     const f = e.target.files[0]; e.target.value = '';
-    if (!f || !confirm('Zastąpić obecne ustawienia kopią? Panel uruchomi się ponownie.')) return;
+    if (!f || !confirm(tr('Zastąpić obecne ustawienia kopią? Panel uruchomi się ponownie.'))) return;
     try { await api('POST', 'restore', await f.text()); waitForReboot(); } catch (x) { toast(x.message, true); }
   } });
-  const autoBox = h('div', { hidden: !u.auto }, field('Godzina aktualizacji', select(Array.from({ length: 24 }, (_, n) => [n, n + ':00']), u.hour, v => saveUpd({ hour: +v }).catch(x => toast(x.message, true))),
-    'Panel sam pobierze nową wersję i uruchomi się ponownie, jeśli nikt go wtedy nie używa i nie działa minutnik. Gdy nowa wersja nie zadziała, wróci poprzednia.'));
-  const updCard = h('section.card', null, h('h2', null, 'Aktualizacje i kopia'),
-    h('label.check', null, h('input', { type: 'checkbox', checked: u.check, onchange: quiet(e => saveUpd({ check: e.target.checked })) }), 'Sprawdzaj, czy jest nowa wersja, po wejściu do konfiguracji'),
-    h('label.check', null, h('input', { type: 'checkbox', checked: u.modules, onchange: quiet(e => saveUpd({ modules: e.target.checked })) }), 'Aktualizuj też moduły'),
-    h('label.check', null, h('input', { type: 'checkbox', checked: u.auto, onchange: quiet(async e => { await saveUpd({ auto: e.target.checked }); autoBox.hidden = !u.auto; }) }), 'Aktualizuj system automatycznie'), autoBox,
-    h('hr'), h('p.hint', null, 'Kopia zawiera klucze urządzeń, zapisane hasła i dostęp do kont z modułów. Nikomu jej nie wysyłaj.'),
-    h('div.row', null, h('a.btn.small', { href: '/api/backup', style: 'display:flex;align-items:center;text-decoration:none;color:inherit' }, 'Pobierz kopię'), h('button.btn.small', { type: 'button', onclick: () => file.click() }, 'Wczytaj kopię'), file),
-    h('hr'), h('div.row', null, act('Uruchom ponownie', 'small', async () => { if (confirm('Uruchomić panel ponownie?')) { await api('POST', 'restart', {}); waitForReboot(); } }),
-      act('Pokaż dziennik', 'small', async () => { log.textContent = await (await fetch('/api/log')).text(); log.hidden = false; log.scrollTop = log.scrollHeight; })), log);
+  const autoBox = h('div', { hidden: !u.auto }, field(tr('Godzina aktualizacji'), select(Array.from({ length: 24 }, (_, n) => [n, n + ':00']), u.hour, v => saveUpd({ hour: +v }).catch(x => toast(x.message, true))),
+    tr('Panel sam pobierze nową wersję i uruchomi się ponownie, jeśli nikt go wtedy nie używa i nie działa minutnik. Gdy nowa wersja nie zadziała, wróci poprzednia.')));
+  const updCard = h('section.card', null, h('h2', null, tr('Aktualizacje i kopia')),
+    h('label.check', null, h('input', { type: 'checkbox', checked: u.check, onchange: quiet(e => saveUpd({ check: e.target.checked })) }), tr('Sprawdzaj, czy jest nowa wersja, po wejściu do konfiguracji')),
+    h('label.check', null, h('input', { type: 'checkbox', checked: u.modules, onchange: quiet(e => saveUpd({ modules: e.target.checked })) }), tr('Aktualizuj też moduły')),
+    h('label.check', null, h('input', { type: 'checkbox', checked: u.auto, onchange: quiet(async e => { await saveUpd({ auto: e.target.checked }); autoBox.hidden = !u.auto; }) }), tr('Aktualizuj system automatycznie')), autoBox,
+    h('hr'), h('p.hint', null, tr('Kopia zawiera klucze urządzeń, zapisane hasła i dostęp do kont z modułów. Nikomu jej nie wysyłaj.')),
+    h('div.row', null, h('a.btn.small', { href: '/api/backup', style: 'display:flex;align-items:center;text-decoration:none;color:inherit' }, tr('Pobierz kopię')), h('button.btn.small', { type: 'button', onclick: () => file.click() }, tr('Wczytaj kopię')), file),
+    h('hr'), h('div.row', null, act(tr('Uruchom ponownie'), 'small', async () => { if (confirm(tr('Uruchomić panel ponownie?'))) { await api('POST', 'restart', {}); waitForReboot(); } }),
+      act(tr('Pokaż dziennik'), 'small', async () => { log.textContent = await (await fetch('/api/log')).text(); log.hidden = false; log.scrollTop = log.scrollHeight; })), log);
+  const link = (url, text) => h('a', { href: url, target: '_blank', rel: 'noopener' }, text);
+  const about = h('section.card', null, h('h2', null, tr('O systemie')), h('div.about', null, h('img', { src: 'icon.svg', alt: '', width: 56, height: 56 }),
+    h('div', null, h('p', null, h('b', null, 'KlikarOS ' + cfg.version)), h('p', null, tr('Autor: '), link('https://barniak.net/', 'Mateusz Barniak')), h('p', null, h('a', { href: 'mailto:mateusz@barniak.net' }, 'mateusz@barniak.net')))),
+    h('p', null, tr('Licencja: '), link(cfg.source + '/blob/main/LICENSE', 'Apache 2.0'), ' · ', link(cfg.source, tr('kod źródłowy')), ' · ', link(cfg.source + '/blob/main/docs/' + (lang === 'pl' ? 'pl/LICENCJE.md' : 'LICENSES.md'), tr('składniki innych autorów'))),
+    h('p.dim', null, tr('To niezależny projekt, niezwiązany z firmą Ajazz ani z producentami obsługiwanych urządzeń.')));
   sys = null;
   setTimeout(async () => {
     try {
@@ -1071,13 +1103,13 @@ function drawSystem() {
       if (u.check && !checkedOnce && !sys.update.stage) { checkedOnce = true; sys.update = await api('POST', 'update/check', {}); band(); }
     } catch (e) { toast(e.message, true); }
   });
-  return h('main.wrap', null, h('h1', null, 'System'), top, h('div.grid', null, panelCard, h('section.card', null, lockSettings()), netBox, updCard));
+  return h('main.wrap', null, h('h1', null, 'System'), top, h('div.grid', null, panelCard, h('section.card', null, lockSettings()), netBox, updCard, about));
 }
 
 function waitForReboot() {
   if (events) { events.close(); events = null; }
   dirty = false;
-  put(app, h('div.gate', null, h('h1', null, 'Panel uruchamia się ponownie'), h('p.dim', null, 'Ta strona wróci sama. To potrwa około minuty.')));
+  put(app, h('div.gate', null, h('h1', null, tr('Panel uruchamia się ponownie')), h('p.dim', null, tr('Ta strona wróci sama. To potrwa około minuty.'))));
   const ping = async () => { try { if ((await fetch('/api/session', { signal: AbortSignal.timeout(3000) })).ok) return location.reload(); } catch (e) { /* jeszcze nie działa */ } setTimeout(ping, 2000); };
   setTimeout(ping, 6000);
 }

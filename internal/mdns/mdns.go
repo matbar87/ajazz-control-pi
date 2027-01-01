@@ -5,6 +5,7 @@ import (
 	"context"
 	"log"
 	"net"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -27,7 +28,7 @@ type Service struct {
 
 type Server struct {
 	mu     sync.Mutex
-	host   string // „ajazz.local.”
+	host   []string // „klikaros.local.”, dalej nazwy zastępcze
 	port   uint16
 	browse map[*browser]bool
 	found  map[string]map[string]*Service // typ → nazwa → usługa; zostaje po zatrzymaniu modułu
@@ -41,9 +42,12 @@ type browser struct {
 	fn  func(Service)
 }
 
-// New uruchamia serwer, który ogłasza host i jego konfigurator na podanym porcie.
-func New(ctx context.Context, host string, port int) *Server {
-	s := &Server{host: strings.ToLower(host) + ".local.", port: uint16(port), browse: map[*browser]bool{},
+// New uruchamia serwer, który ogłasza konfigurator na podanym porcie. Odpowiada na każdą z nazw hosta, a pierwsza jest główna.
+func New(ctx context.Context, port int, hosts ...string) *Server {
+	for i, h := range hosts {
+		hosts[i] = strings.ToLower(h) + ".local."
+	}
+	s := &Server{host: hosts, port: uint16(port), browse: map[*browser]bool{},
 		ifaces: map[int]net.Interface{}, hosts: map[string]string{}, found: map[string]map[string]*Service{}}
 	go s.run(ctx)
 	return s
@@ -292,20 +296,22 @@ func (s *Server) answer(m *dnsmessage.Message, ifi int, src net.Addr) {
 	if ip == nil {
 		return
 	}
-	host := dnsmessage.MustNewName(s.host)
+	host := dnsmessage.MustNewName(s.host[0])
 	const typ = "_http._tcp.local."
-	inst := "Ajazz Control Pi." + typ
+	inst := "KlikarOS." + typ
 	var out dnsmessage.Message
 	out.Response, out.Authoritative = true, true
 	hdr := func(n string, ttl uint32) dnsmessage.ResourceHeader {
 		return dnsmessage.ResourceHeader{Name: dnsmessage.MustNewName(n), Class: dnsmessage.ClassINET, TTL: ttl}
 	}
-	a := dnsmessage.Resource{Header: hdr(s.host, 120), Body: &dnsmessage.AResource{A: [4]byte(ip)}}
+	a := dnsmessage.Resource{Header: hdr(s.host[0], 120), Body: &dnsmessage.AResource{A: [4]byte(ip)}}
 	for _, q := range m.Questions {
 		name := strings.ToLower(q.Name.String())
 		switch {
-		case name == s.host && (q.Type == dnsmessage.TypeA || q.Type == dnsmessage.TypeALL):
-			out.Answers = append(out.Answers, a)
+		case slices.Contains(s.host, name) && (q.Type == dnsmessage.TypeA || q.Type == dnsmessage.TypeALL):
+			r := a
+			r.Header = hdr(name, 120)
+			out.Answers = append(out.Answers, r)
 		case name == typ && (q.Type == dnsmessage.TypePTR || q.Type == dnsmessage.TypeALL):
 			out.Answers = append(out.Answers, dnsmessage.Resource{Header: hdr(typ, 4500), Body: &dnsmessage.PTRResource{PTR: dnsmessage.MustNewName(inst)}})
 			out.Additionals = append(out.Additionals,

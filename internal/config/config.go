@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"github.com/matbar87/klikaros/internal/lang"
 )
 
 const (
@@ -166,10 +168,10 @@ const SaverID = "@wygaszacz"
 
 // DefaultSaver pokazuje datę, godzinę, minuty, pogodę, temperaturę i okładkę tego, co gra.
 func DefaultSaver() *Page {
-	none, out := "", "Na dworze"
-	return &Page{ID: SaverID, Name: "Wygaszacz", Keys: [Keys]*Key{
-		{Entity: "core:date", Name: "Data", Icon: "calendar"}, {Entity: "core:hour", Name: "Godzina", Icon: "clock", Label: &none}, {Entity: "core:minute", Name: "Minuty", Icon: "clock", Label: &none},
-		{Entity: "weather:sky", Name: "Niebo teraz", Icon: "cloud", Label: &none}, {Entity: "weather:now", Name: "Temperatura teraz", Icon: "thermometer", Label: &out}, {Entity: "core:playing", Name: "Co teraz gra", Icon: "note"}}}
+	none, out := "", lang.T("Na dworze")
+	return &Page{ID: SaverID, Name: lang.T("Wygaszacz"), Keys: [Keys]*Key{
+		{Entity: "core:date", Name: lang.T("Data"), Icon: "calendar"}, {Entity: "core:hour", Name: lang.T("Godzina"), Icon: "clock", Label: &none}, {Entity: "core:minute", Name: lang.T("Minuty"), Icon: "clock", Label: &none},
+		{Entity: "weather:sky", Name: lang.T("Niebo teraz"), Icon: "cloud", Label: &none}, {Entity: "weather:now", Name: lang.T("Temperatura teraz"), Icon: "thermometer", Label: &out}, {Entity: "core:playing", Name: lang.T("Co teraz gra"), Icon: "note"}}}
 }
 
 type Config struct {
@@ -180,6 +182,7 @@ type Config struct {
 	Updates  Updates            `json:"updates"`
 	Password string             `json:"password,omitempty"` // skrót hasła
 	TimeZone string             `json:"timeZone"`
+	Lang     string             `json:"lang"`
 	Locked   bool               `json:"locked,omitempty"` // panel jest zablokowany, także po ponownym uruchomieniu
 }
 
@@ -191,6 +194,39 @@ func (p *Panel) Night(hour int) bool {
 	return hour >= p.NightFrom || hour < p.NightTo
 }
 
+// own to nazwy, które nadaje sam system. Przy zmianie języka zmieniają się, jeśli nikt ich nie poprawił.
+var own = []string{"Dom", "Wygaszacz", "Data", "Godzina", "Minuty", "Niebo teraz", "Temperatura teraz", "Na dworze", "Co teraz gra"}
+
+// Translate zmienia język razem z nazwami nadanymi przez system.
+func (c *Config) Translate(code string) {
+	old := c.Lang
+	c.Lang = code
+	swap := func(s *string) {
+		for _, k := range own {
+			if s != nil && *s == lang.In(old, k) {
+				*s = lang.In(code, k)
+				return
+			}
+		}
+	}
+	pages := make([]*Page, 0, len(c.Pages)+1)
+	for i := range c.Pages {
+		pages = append(pages, &c.Pages[i])
+	}
+	if c.Saver != nil {
+		pages = append(pages, c.Saver)
+	}
+	for _, p := range pages {
+		swap(&p.Name)
+		for _, k := range p.Keys {
+			if k != nil {
+				swap(&k.Name)
+				swap(k.Label)
+			}
+		}
+	}
+}
+
 // NewID zwraca krótki losowy identyfikator.
 func NewID() string { return strings.ToLower(rand.Text()[:8]) }
 
@@ -198,7 +234,7 @@ func NewID() string { return strings.ToLower(rand.Text()[:8]) }
 func Default() Config {
 	return Config{
 		Layout: Layout{
-			Pages: []Page{{ID: "dom", Name: "Dom"}},
+			Pages: []Page{{ID: "dom", Name: lang.T("Dom")}},
 			Rounds: [Rounds]*Control{
 				{Press: &Action{Entity: "core:nav", Do: "prev"}},
 				{Press: &Action{Entity: "core:nav", Do: "home"}},
@@ -214,33 +250,34 @@ func Default() Config {
 		Modules:  map[string]*Module{},
 		Updates:  Updates{Check: true, Modules: true, Hour: 3},
 		TimeZone: "Europe/Warsaw",
+		Lang:     lang.Get(),
 	}
 }
 
 // Validate sprawdza układ przed zapisem.
 func (l *Layout) Validate() error {
 	if len(l.Pages) == 0 {
-		return errors.New("musi zostać co najmniej jedna strona")
+		return errors.New(lang.T("musi zostać co najmniej jedna strona"))
 	}
 	if len(l.Pages) > 50 || len(l.Scenes) > 200 {
-		return errors.New("za dużo stron lub scen")
+		return errors.New(lang.T("za dużo stron lub scen"))
 	}
 	if l.Saver == nil {
 		l.Saver = DefaultSaver()
 	}
-	l.Saver.ID, l.Saver.Name = SaverID, "Wygaszacz"
+	l.Saver.ID, l.Saver.Name = SaverID, lang.T("Wygaszacz")
 	seen := map[string]bool{SaverID: true}
 	for i := range l.Pages {
 		p := &l.Pages[i]
 		p.Name = strings.TrimSpace(p.Name)
 		if p.Name == "" {
-			return errors.New("strona musi mieć nazwę")
+			return errors.New(lang.T("strona musi mieć nazwę"))
 		}
 		if p.ID == "" {
 			p.ID = NewID()
 		}
 		if seen[p.ID] {
-			return fmt.Errorf("strona %q występuje dwa razy", p.Name)
+			return fmt.Errorf(lang.T("strona %q występuje dwa razy"), p.Name)
 		}
 		seen[p.ID] = true
 	}
@@ -248,13 +285,13 @@ func (l *Layout) Validate() error {
 		s := &l.Scenes[i]
 		s.Name = strings.TrimSpace(s.Name)
 		if s.Name == "" {
-			return errors.New("scena musi mieć nazwę")
+			return errors.New(lang.T("scena musi mieć nazwę"))
 		}
 		if s.ID == "" {
 			s.ID = NewID()
 		}
 		if seen["s"+s.ID] {
-			return fmt.Errorf("scena %q występuje dwa razy", s.Name)
+			return fmt.Errorf(lang.T("scena %q występuje dwa razy"), s.Name)
 		}
 		seen["s"+s.ID] = true
 	}
@@ -280,6 +317,7 @@ func Open(dir string) (*Store, error) {
 		// Układ musi zacząć pusty: usunięte przypisania nie mogą wrócić z ustawień domyślnych.
 		c := Default()
 		c.Layout = Layout{}
+		c.Lang = lang.PL // sprzed wersji 1.6, gdy był tylko polski
 		if err == nil {
 			err = json.Unmarshal(b, &c)
 		}
@@ -287,6 +325,9 @@ func Open(dir string) (*Store, error) {
 			err = c.Validate()
 		}
 		if err == nil {
+			if !lang.OK(c.Lang) {
+				c.Lang = lang.EN
+			}
 			if c.Modules == nil {
 				c.Modules = map[string]*Module{}
 			}

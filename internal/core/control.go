@@ -11,9 +11,10 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/matbar87/ajazz-control-pi/internal/config"
-	"github.com/matbar87/ajazz-control-pi/internal/panel"
-	"github.com/matbar87/ajazz-control-pi/internal/render"
+	"github.com/matbar87/klikaros/internal/config"
+	"github.com/matbar87/klikaros/internal/lang"
+	"github.com/matbar87/klikaros/internal/panel"
+	"github.com/matbar87/klikaros/internal/render"
 )
 
 // Ekran sterowania: przytrzymany klawisz oddaje cały panel jednemu urządzeniu. Układ powstaje z poleceń
@@ -25,12 +26,14 @@ const (
 	offWait     = 15 * time.Minute // tyle wyłącznik czasowy czeka na niedostępne urządzenie
 )
 
-var controlChoice = Choice{ID: controlDo, Label: "Otwórz ekran sterowania"}
+func controlChoice() Choice { return Choice{ID: controlDo, Label: lang.T("Otwórz ekran sterowania")} }
 
 type control struct {
 	entity string
 	page   int
 }
+
+// Napisy w tych listach tłumaczą się dopiero przy rysowaniu, bo listy powstają, zanim wiadomo, jaki jest język.
 
 // short to krótki napis i ikona polecenia, które mają te same identyfikatory w wielu modułach. Kolejność to kolejność na ekranie.
 var short = []struct{ id, icon, label string }{
@@ -96,13 +99,13 @@ func (e *Engine) held(k *config.Key) *config.Action {
 func (e *Engine) free() error {
 	switch {
 	case e.takeover != nil:
-		return errors.New("panel pokazuje teraz coś innego")
+		return errors.New(lang.T("panel pokazuje teraz coś innego"))
 	case e.edit != nil:
-		return errors.New("na panelu trwa ustawianie klawiszy")
+		return errors.New(lang.T("na panelu trwa ustawianie klawiszy"))
 	case e.calib != nil:
-		return errors.New("na panelu trwa kalibracja")
+		return errors.New(lang.T("na panelu trwa kalibracja"))
 	case e.locked:
-		return errors.New("panel jest zablokowany")
+		return errors.New(lang.T("panel jest zablokowany"))
 	}
 	return nil
 }
@@ -116,9 +119,9 @@ func (e *Engine) openControl(entity string) error {
 	id := e.target(entity)
 	switch x, ok := e.entity(id); {
 	case id == "":
-		return errors.New("nic teraz nie gra")
+		return errors.New(lang.T("nic teraz nie gra"))
 	case !ok || x.State == "offline":
-		return errors.New("urządzenie jest niedostępne")
+		return errors.New(lang.T("urządzenie jest niedostępne"))
 	}
 	e.dropBrowse()
 	e.wake()
@@ -146,7 +149,9 @@ func (x *Entity) knobs() (at [config.Knobs]string, own [config.Knobs]bool) {
 		}
 	}
 	for _, l := range x.Lists {
-		list = append(list, "list:"+l.ID)
+		if len(l.Items) > 0 {
+			list = append(list, "list:"+l.ID)
+		}
 	}
 	list = append(list, last...)
 	for i, knob := range [...]int{big, left, right} {
@@ -163,7 +168,7 @@ func (x *Entity) knobs() (at [config.Knobs]string, own [config.Knobs]bool) {
 func (e *Engine) knobTile(x *Entity, what string) tile {
 	if id, ok := strings.CutPrefix(what, "list:"); ok {
 		l := x.list(id)
-		return tile{look: render.Look{State: "info", Text: cmp.Or(l.playing().Name, "wybierz"), Label: cmp.Or(listNames[id], l.Label)}}
+		return tile{look: render.Look{State: "info", Text: cmp.Or(l.playing().Name, lang.T("wybierz")), Label: cmp.Or(lang.T(listNames[id]), l.Label)}}
 	}
 	l := x.level(what)
 	lo, hi, unit := l.bounds()
@@ -181,7 +186,7 @@ func (e *Engine) knobTile(x *Entity, what string) tile {
 	}
 	name := strings.ToLower(l.Label)
 	if short := levelNames[what]; short != "" && utf8.RuneCountInString(name) > 10 {
-		name = short
+		name = lang.T(short)
 	}
 	return tile{look: render.Look{State: "info", Big: text, Label: name, Bar: &render.Bar{Fill: (v - lo) / (hi - lo)}}}
 }
@@ -210,25 +215,25 @@ func (e *Engine) controlTiles(x *Entity) []tile {
 			continue
 		}
 		done[s.id] = true
-		l := render.Look{State: "info", Icon: s.icon, Label: s.label}
+		l := render.Look{State: "info", Icon: s.icon, Label: lang.T(s.label)}
 		switch {
 		case s.id == "mode:next" && mode != "": // widać, jaki tryb jest teraz
 			m := slices.IndexFunc(short, func(y struct{ id, icon, label string }) bool { return y.id == mode })
 			if m >= 0 {
-				l.Icon, l.Label = short[m].icon, short[m].label
+				l.Icon, l.Label = short[m].icon, lang.T(short[m].label)
 			}
 		case s.label == "" && (music || x.Kind == "screen" && s.id == "toggle"):
-			l.Icon, l.Label = "play", "Graj"
+			l.Icon, l.Label = "play", lang.T("Graj")
 			if x.State == "on" || x.State == "info" {
-				l.Icon, l.Label = "pause", "Pauza"
+				l.Icon, l.Label = "pause", lang.T("Pauza")
 			}
 			if x.Kind == "screen" { // telewizor nie mówi, czy film stoi
-				l.Icon, l.Label = "play", "Graj, pauza"
+				l.Icon, l.Label = "play", lang.T("Graj, pauza")
 			}
 		case s.label == "" && x.State == "on":
-			l.State, l.Label = "on", "Wyłącz"
+			l.State, l.Label = "on", lang.T("Wyłącz")
 		case s.label == "":
-			l.Label = "Włącz"
+			l.Label = lang.T("Włącz")
 		}
 		if x.Actions[i].On {
 			l.State = "on"
@@ -237,7 +242,7 @@ func (e *Engine) controlTiles(x *Entity) []tile {
 			l.Label = x.Actions[i].Label
 		}
 		if x.Kind == "camera" && s.id == "toggle" {
-			l.Label = map[bool]string{true: "Uśpij", false: "Obudź"}[x.State == "on"]
+			l.Label = map[bool]string{true: lang.T("Uśpij"), false: lang.T("Obudź")}[x.State == "on"]
 		}
 		if s.icon == "" {
 			l.Text, l.Label = l.Label, ""
@@ -257,6 +262,9 @@ func (e *Engine) controlTiles(x *Entity) []tile {
 		out = slices.Insert(out, min(len(out), at), e.offTile(x))
 	}
 	for _, a := range x.Actions { // własne polecenia modułu, np. źródła i aplikacje telewizora
+		if _, _, _, turn := turned(a.ID); turn { // robią to pokrętła
+			continue
+		}
 		if !done[a.ID] && !extra[a.ID] && !(strings.HasPrefix(a.ID, "mode:") && x.can("mode:next")) {
 			l := named("", a.Label)
 			if _, name, ok := strings.Cut(a.Label, ": "); ok {
@@ -276,7 +284,7 @@ func (e *Engine) controlGrid() (out [config.Keys]tile, pages int) {
 	x, ok := e.entity(c.entity)
 	if !ok || x.State == "offline" {
 		out[0] = tile{look: render.Look{State: "offline", Icon: cmp.Or(x.Icon, "alert"), Label: x.Name}}
-		out[backKey] = tile{back("Wstecz"), e.closeControl}
+		out[backKey] = tile{back(lang.T("Wstecz")), e.closeControl}
 		return out, 1
 	}
 	knobs, own := x.knobs()
@@ -352,12 +360,12 @@ func (e *Engine) offTile(x *Entity) tile {
 	id, name := x.ID, x.Name
 	if at, ok := e.offAt[id]; ok {
 		n := int(time.Until(at).Minutes()) + 1
-		return tile{render.Look{State: "on", Big: fmt.Sprintf("%d:%02d", n/60, n%60), Label: "do wyłącz."}, func() { delete(e.offAt, id) }}
+		return tile{render.Look{State: "on", Big: fmt.Sprintf("%d:%02d", n/60, n%60), Label: lang.T("do wyłącz.")}, func() { delete(e.offAt, id) }}
 	}
-	return tile{render.Look{State: "info", Icon: "timer", Label: "Wyłącz za"}, func() {
-		e.dial = newDial("Wyłącz za", "timer", e.offLast, func(n int) {
+	return tile{render.Look{State: "info", Icon: "timer", Label: lang.T("Wyłącz za")}, func() {
+		e.dial = newDial(lang.T("Wyłącz za"), "timer", e.offLast, func(n int) {
 			e.offLast, e.offAt[id] = n, time.Now().Add(time.Duration(n)*time.Second)
-			log.Printf("%s wyłączy się za %d s", name, n)
+			log.Printf(lang.T("%s wyłączy się za %d s"), name, n)
 		})
 	}}
 }
@@ -376,7 +384,7 @@ func (e *Engine) offDue(now time.Time) {
 		if x.State == "on" && x.offDo() != "" {
 			go func() {
 				if err := e.Do(config.Action{Entity: id, Do: x.offDo()}); err != nil {
-					log.Printf("wyłącznik czasowy, %s: %v", x.Name, err)
+					log.Printf(lang.T("wyłącznik czasowy, %s: %v"), x.Name, err)
 				}
 			}()
 		}

@@ -1,8 +1,8 @@
 {
   "id": "shelly",
   "name": "Shelly i Tasmota",
-  "version": "1.0.2",
-  "api": 2,
+  "version": "1.1.0",
+  "api": 9,
   "icon": "plug",
   "description": "Gniazdka, przekaźniki, ściemniacze i rolety.",
   "about": "Łączy się z urządzeniami bezpośrednio w domowej sieci, bez chmury. Shelly znajduje sam. Urządzenia z Tasmotą znajdziesz przyciskiem „Szukaj w sieci”. Pokazuje też pobór mocy i temperaturę.",

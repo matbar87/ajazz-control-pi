@@ -8,6 +8,8 @@ import (
 	"net"
 	"syscall"
 	"time"
+
+	"github.com/matbar87/klikaros/internal/lang"
 )
 
 // SyncTime ustawia zegar z internetu. Raspberry Pi nie ma zegara z baterią,
@@ -27,7 +29,7 @@ func SyncTime(ctx context.Context, done func()) {
 			if d := time.Until(t); d > time.Second || d < -time.Second {
 				tv := syscall.NsecToTimeval(t.UnixNano())
 				if err := syscall.Settimeofday(&tv); err != nil {
-					log.Printf("zegar: %v", err)
+					log.Printf(lang.T("zegar: %v"), err)
 				}
 			}
 			next = 6 * time.Hour
@@ -56,10 +58,10 @@ func sntp(ctx context.Context, host string) (time.Time, error) {
 	}
 	b := make([]byte, 48)
 	if n, err := c.Read(b); err != nil || n < 48 {
-		return time.Time{}, errors.New("zła odpowiedź NTP")
+		return time.Time{}, errors.New(lang.T("zła odpowiedź NTP"))
 	}
 	if b[0]&7 != 4 || b[1] == 0 || b[1] > 15 {
-		return time.Time{}, errors.New("serwer NTP nie zna czasu")
+		return time.Time{}, errors.New(lang.T("serwer NTP nie zna czasu"))
 	}
 	sec := int64(binary.BigEndian.Uint32(b[40:])) - 2208988800
 	frac := int64(binary.BigEndian.Uint32(b[44:])) * 1e9 >> 32

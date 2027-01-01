@@ -15,9 +15,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/matbar87/ajazz-control-pi/internal/config"
-	"github.com/matbar87/ajazz-control-pi/internal/panel"
-	"github.com/matbar87/ajazz-control-pi/internal/render"
+	"github.com/matbar87/klikaros/internal/config"
+	"github.com/matbar87/klikaros/internal/lang"
+	"github.com/matbar87/klikaros/internal/panel"
+	"github.com/matbar87/klikaros/internal/render"
 )
 
 const (
@@ -197,35 +198,35 @@ func (e *Engine) refreshCore() {
 		}
 	}
 	add := func(x Entity) { x.ID = "core:" + x.ID; e.entities[x.ID] = x }
-	add(Entity{ID: "nav", Name: "Zmiana strony", Kind: "nav", State: "nav", Icon: "next",
-		Actions: []Choice{{ID: "next", Label: "Następna strona"}, {ID: "prev", Label: "Poprzednia strona"}, {ID: "home", Label: "Pierwsza strona"}},
-		Levels:  []Level{{ID: "@page", Label: "Przełączanie stron"}}})
-	add(Entity{ID: "panel", Name: "Panel", Kind: "panel", State: "info", Icon: "sun", Label: "Jasność",
-		Actions: []Choice{{ID: "sleep", Label: "Wygaś ekrany"}, {ID: "saver", Label: "Włącz wygaszacz"}, {ID: "setup", Label: "Ustaw klawisze na panelu"}},
-		Levels:  []Level{brightness(e.pcfg.Brightness)}})
-	add(Entity{ID: "lights", Name: "Zgaś światła", Kind: "scene", State: "info", Icon: "power",
-		Actions: []Choice{{ID: "run", Label: "Zgaś wszystkie lampy"}}})
-	lock := Entity{ID: "lock", Name: "Blokada panelu", Kind: "button", State: "info", Icon: "lock", Label: "Zablokuj", Status: "Wyłączona", Actions: []Choice{{ID: "lock", Label: "Zablokuj panel"}}}
+	add(Entity{ID: "nav", Name: lang.T("Zmiana strony"), Kind: "nav", State: "nav", Icon: "next",
+		Actions: []Choice{{ID: "next", Label: lang.T("Następna strona")}, {ID: "prev", Label: lang.T("Poprzednia strona")}, {ID: "home", Label: lang.T("Pierwsza strona")}},
+		Levels:  []Level{{ID: "@page", Label: lang.T("Przełączanie stron")}}})
+	add(Entity{ID: "panel", Name: "Panel", Kind: "panel", State: "info", Icon: "sun", Label: lang.T("Jasność"),
+		Actions: []Choice{{ID: "sleep", Label: lang.T("Wygaś ekrany")}, {ID: "saver", Label: lang.T("Włącz wygaszacz")}, {ID: "setup", Label: lang.T("Ustaw klawisze na panelu")}},
+		Levels:  []Level{brightness(e.pcfg.Brightness)}}.withTurns())
+	add(Entity{ID: "lights", Name: lang.T("Zgaś światła"), Kind: "scene", State: "info", Icon: "power",
+		Actions: []Choice{{ID: "run", Label: lang.T("Zgaś wszystkie lampy")}}})
+	lock := Entity{ID: "lock", Name: lang.T("Blokada panelu"), Kind: "button", State: "info", Icon: "lock", Label: lang.T("Zablokuj"), Status: lang.T("Wyłączona"), Actions: []Choice{{ID: "lock", Label: lang.T("Zablokuj panel")}}}
 	if e.locked {
-		lock.State, lock.Label, lock.Status = "on", "Zablokowany", "Włączona"
+		lock.State, lock.Label, lock.Status = "on", lang.T("Zablokowany"), lang.T("Włączona")
 	}
 	add(lock)
 	now := time.Now().In(e.loc)
-	day := []string{"niedziela", "poniedz.", "wtorek", "środa", "czwartek", "piątek", "sobota"}[now.Weekday()]
-	add(Entity{ID: "clock", Name: "Zegar", Kind: "value", State: "info", Icon: "clock", Big: now.Format("15:04"), Label: day})
-	add(Entity{ID: "date", Name: "Data", Kind: "value", State: "info", Icon: "calendar", Big: now.Format("2.01"), Label: day})
-	add(Entity{ID: "hour", Name: "Godzina", Kind: "value", State: "info", Icon: "clock", Big: now.Format("15"), Label: "godzina"})
-	add(Entity{ID: "minute", Name: "Minuty", Kind: "value", State: "info", Icon: "clock", Big: now.Format("04"), Label: "minuty"})
-	add(Entity{ID: "playing", Name: "Co teraz gra", Kind: "cover", State: "off", Icon: "note", Label: "Cisza", Actions: coverActions}) // resztę dopisuje entity
+	day := []string{lang.T("niedziela"), lang.T("poniedz."), lang.T("wtorek"), lang.T("środa"), lang.T("czwartek"), lang.T("piątek"), lang.T("sobota")}[now.Weekday()]
+	add(Entity{ID: "clock", Name: lang.T("Zegar"), Kind: "value", State: "info", Icon: "clock", Big: now.Format("15:04"), Label: day})
+	add(Entity{ID: "date", Name: lang.T("Data"), Kind: "value", State: "info", Icon: "calendar", Big: now.Format(map[string]string{lang.PL: "2.01", lang.EN: "2 Jan"}[lang.Get()]), Label: day})
+	add(Entity{ID: "hour", Name: lang.T("Godzina"), Kind: "value", State: "info", Icon: "clock", Big: now.Format("15"), Label: lang.T("godzina")})
+	add(Entity{ID: "minute", Name: lang.T("Minuty"), Kind: "value", State: "info", Icon: "clock", Big: now.Format("04"), Label: lang.T("minuty")})
+	add(Entity{ID: "playing", Name: lang.T("Co teraz gra"), Kind: "cover", State: "off", Icon: "note", Label: lang.T("Cisza"), Actions: append(coverActions(), playingTurns()...)}) // resztę dopisuje entity
 	for i, p := range e.layout.Pages {
 		icon := "next"
 		if i == 0 {
 			icon = "home"
 		}
-		add(Entity{ID: "page." + p.ID, Name: p.Name, Kind: "page", State: "nav", Icon: icon, Actions: []Choice{{ID: "open", Label: "Otwórz stronę"}}})
+		add(Entity{ID: "page." + p.ID, Name: p.Name, Kind: "page", State: "nav", Icon: icon, Actions: []Choice{{ID: "open", Label: lang.T("Otwórz stronę")}}})
 	}
 	for _, s := range e.layout.Scenes {
-		add(Entity{ID: "scene." + s.ID, Name: s.Name, Kind: "scene", State: "info", Icon: "scene", Actions: []Choice{{ID: "run", Label: "Uruchom scenę"}}})
+		add(Entity{ID: "scene." + s.ID, Name: s.Name, Kind: "scene", State: "info", Icon: "scene", Actions: []Choice{{ID: "run", Label: lang.T("Uruchom scenę")}}})
 	}
 }
 
@@ -263,10 +264,18 @@ func (e *Engine) replace(module string, list []Entity) {
 	for _, x := range list {
 		x.ID = module + ":" + x.ID
 		if x.steered() {
-			x.Actions = append(slices.Clip(x.Actions), controlChoice)
+			x.Actions = append(slices.Clip(x.Actions), controlChoice())
+		}
+		x.Actions = append(slices.Clip(x.Actions), x.turns()...)
+		e.entities[x.ID] = x
+	}
+	for _, x := range list { // okładka steruje swoim odtwarzaczem
+		x = e.entities[module+":"+x.ID]
+		if y := e.entities[e.target(x.ID)]; x.Kind == "cover" && y.ID != x.ID {
+			x.Actions = append(x.Actions, y.turns()...)
+			e.entities[x.ID] = x
 		}
 		changed = changed || !same(old[x.ID], x)
-		e.entities[x.ID] = x
 	}
 	if changed {
 		e.touch()
@@ -347,6 +356,7 @@ func (e *Engine) resolve(k *config.Key, state string) render.Look {
 	if l.Label == "" {
 		l.Label = x.Name
 	}
+	step := l.State != "offline" && e.turnLook(k, &l) // klawisz „głośniej” ma wyglądać jak „głośniej”, a nie jak głośnik
 	if k.Label != nil {
 		l.Label = *k.Label
 	}
@@ -356,7 +366,7 @@ func (e *Engine) resolve(k *config.Key, state string) render.Look {
 	if l.State == "off" || l.State == "offline" {
 		l.Big = ""
 	}
-	if x.Kind == "cover" && x.Card != nil && l.State != "offline" {
+	if x.Kind == "cover" && x.Card != nil && l.State != "offline" && !step {
 		if n := e.picture(k.Entity, x.Card.Art); n != "" {
 			l.Icon, l.Big, l.Full = n, "", true
 		}
@@ -381,7 +391,10 @@ func (e *Engine) resolve(k *config.Key, state string) render.Look {
 			l.Tint = o.Tint
 		}
 	}
-	if c, ok := render.Color(x.Color); ok && l.Bg == "" && (l.State == "on" || l.State == "info") {
+	if step {
+		l.State = "info"
+	}
+	if c, ok := render.Color(x.Color); ok && !step && l.Bg == "" && (l.State == "on" || l.State == "info") {
 		l.Bg = x.Color
 		if l.Fg == "" {
 			l.Fg = render.Ink(c)
@@ -438,7 +451,7 @@ func (e *Engine) current(now time.Time) Looks {
 	for i, k := range e.layout.Pages[e.page].Keys {
 		out[i] = e.resolve(k, "")
 		if now.Before(e.failed[i]) {
-			out[i] = render.Look{State: "offline", Icon: "alert", Label: "Błąd", Theme: e.pcfg.Theme}
+			out[i] = render.Look{State: "offline", Icon: "alert", Label: lang.T("Błąd"), Theme: e.pcfg.Theme}
 		}
 	}
 	return out
@@ -676,7 +689,7 @@ func (e *Engine) draw() {
 		steps = append(steps, images)
 	}
 	if err != nil {
-		log.Printf("rysowanie klawiszy: %v", err)
+		log.Printf(lang.T("rysowanie klawiszy: %v"), err)
 		return
 	}
 	if wipe {
@@ -813,7 +826,7 @@ func (e *Engine) Attach(p *panel.Panel) {
 // Input obsługuje zdarzenie z panelu lub z podglądu w przeglądarce.
 func (e *Engine) Input(ev panel.Event) {
 	if ev.Kind == panel.Unknown {
-		log.Printf("panel: nieznany kod 0x%02x", ev.Code)
+		log.Printf(lang.T("panel: nieznany kod 0x%02x"), ev.Code)
 		return
 	}
 	id := fmt.Sprint(ev.Kind, ".", ev.Index)
@@ -982,7 +995,7 @@ func (e *Engine) Input(ev panel.Event) {
 				wait = editHold - editHint
 				if e.takeover == nil && e.edit == nil && e.calib == nil {
 					h.hint = true
-					e.show(Looks{{State: "nav", Icon: "key", Label: "Ustawianie"}, {State: "info", Text: "trzymaj dalej"}, {State: "info", Text: "aby ustawić klawisze"}})
+					e.show(Looks{{State: "nav", Icon: "key", Label: lang.T("Ustawianie")}, {State: "info", Text: lang.T("trzymaj dalej")}, {State: "info", Text: lang.T("aby ustawić klawisze")}})
 					e.touch()
 				}
 				h.timer = time.AfterFunc(wait, fire)
@@ -1012,7 +1025,12 @@ func pick(page, global *config.Control) *config.Control {
 // jeśli nadal go widać, a po użyciu przycisku lub pokrętła (key < 0) na górnych klawiszach.
 // key -2 to obrót, przy którym klawisze mają zostać bez zmian.
 func (e *Engine) runFor(a config.Action, page string, key int) {
-	err := e.Do(a)
+	var err error
+	if _, _, _, ok := turned(a.Do); ok {
+		err = e.doTurn(a, key == -2 || e.showsTurn(a, page, key))
+	} else {
+		err = e.Do(a)
+	}
 	if err == nil {
 		if key == -1 { // przycisk i pokrętło nie mają ekranu, a po minutniku trzeba widzieć, co się teraz ustawia
 			e.mu.Lock()
@@ -1039,7 +1057,7 @@ func (e *Engine) runFor(a config.Action, page string, key int) {
 // showError mówi, że urządzenie sterowane przyciskiem lub pokrętłem nie posłuchało; wymaga trzymania mu.
 func (e *Engine) showError(entity string) {
 	x, _ := e.entity(entity)
-	e.show(Looks{{State: "offline", Icon: "alert", Label: "Błąd"}, {State: "info", Icon: x.Icon, Label: x.Name}})
+	e.show(Looks{{State: "offline", Icon: "alert", Label: lang.T("Błąd")}, {State: "info", Icon: x.Icon, Label: x.Name}})
 	e.touch()
 }
 
@@ -1076,6 +1094,9 @@ func (e *Engine) goTo(i int) {
 func (e *Engine) Do(a config.Action) error { return e.do(a, 0) }
 
 func (e *Engine) do(a config.Action, depth int) error {
+	if _, _, _, ok := turned(a.Do); ok {
+		return e.doTurn(a, true)
+	}
 	module, id, _ := strings.Cut(a.Entity, ":")
 	if module == "core" {
 		return e.doCore(id, a, depth)
@@ -1089,7 +1110,7 @@ func (e *Engine) do(a config.Action, depth int) error {
 	if lv, ok := strings.CutPrefix(a.Do, "level:"); ok {
 		v, err := strconv.ParseFloat(strings.Replace(a.Value, ",", ".", 1), 64)
 		if err != nil {
-			return fmt.Errorf("poziom %q nie jest liczbą", a.Value)
+			return fmt.Errorf(lang.T("poziom %q nie jest liczbą"), a.Value)
 		}
 		return e.setLevel(a.Entity, lv, v)
 	}
@@ -1116,7 +1137,7 @@ func (e *Engine) do(a config.Action, depth int) error {
 	}
 	e.mu.Unlock()
 	if p == nil {
-		return fmt.Errorf("moduł %q nie działa", module)
+		return fmt.Errorf(lang.T("moduł %q nie działa"), module)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), callTimeout)
 	defer cancel()
@@ -1156,7 +1177,7 @@ func (e *Engine) doCore(id string, a config.Action, depth int) error {
 				return nil
 			}
 		}
-		return errors.New("nie ma takiej strony")
+		return errors.New(lang.T("nie ma takiej strony"))
 	case "lock":
 		e.mu.Lock()
 		defer e.mu.Unlock()
@@ -1212,12 +1233,12 @@ func (e *Engine) doCore(id string, a config.Action, depth int) error {
 		}
 		e.mu.Unlock()
 		if !ok {
-			return errors.New("nic teraz nie gra")
+			return errors.New(lang.T("nic teraz nie gra"))
 		}
 		return e.do(config.Action{Entity: x.ID, Do: a.Do, Value: a.Value}, depth)
 	case "scene":
 		if depth > 3 {
-			return errors.New("sceny wywołują się nawzajem")
+			return errors.New(lang.T("sceny wywołują się nawzajem"))
 		}
 		e.mu.Lock()
 		var steps []config.Action
@@ -1278,9 +1299,9 @@ func (e *Engine) step(knob int, t config.Turn, delta int) {
 		}
 		switch a.Do {
 		case "next":
-			icon, label = "skip", "Następny"
+			icon, label = "skip", lang.T("Następny")
 		case "prev":
-			icon, label = "back", "Poprzedni"
+			icon, label = "back", lang.T("Poprzedni")
 		}
 		e.show(Looks{{State: "info", Icon: x.Icon, Label: x.Name}, {State: "info", Icon: icon, Label: label}})
 		if x.Card != nil && (a.Do == "next" || a.Do == "prev") {
@@ -1359,7 +1380,7 @@ func (e *Engine) turn(knob int, t config.Turn, delta int) {
 		o := Looks{
 			{State: "info", Icon: icon, Label: x.Name}, {State: "info", Big: pct, Label: strings.ToLower(l.Label)}, {State: "empty"}}
 		if t.Entity == "core:panel" {
-			o[0].Label, o[1].Label = "Panel", "jasność"
+			o[0].Label, o[1].Label = "Panel", lang.T("jasność")
 		}
 		for i := range 3 {
 			o[3+i] = render.Look{State: "empty", Bar: &render.Bar{Fill: min(max((v-lo)/(hi-lo)*3-float64(i), 0), 1)}}
@@ -1453,7 +1474,7 @@ func (e *Engine) setLevel(entity, level string, v float64) error {
 	p := e.providers[module]
 	e.mu.Unlock()
 	if p == nil {
-		return fmt.Errorf("moduł %q nie działa", module)
+		return fmt.Errorf(lang.T("moduł %q nie działa"), module)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), callTimeout)
 	defer cancel()
@@ -1462,7 +1483,7 @@ func (e *Engine) setLevel(entity, level string, v float64) error {
 
 // brightness nie schodzi do zera, bo czarny panel wygląda na zepsuty. Do gaszenia służy „Wygaś ekrany”.
 func brightness(v int) Level {
-	return Level{ID: "brightness", Label: "Jasność panelu", Value: float64(v), Min: 5, Max: 100, Unit: "%"}
+	return Level{ID: "brightness", Label: lang.T("Jasność panelu"), Value: float64(v), Min: 5, Max: 100, Unit: "%"}
 }
 
 // saveBrightness zapisuje jasność dopiero po chwili spokoju, żeby kręcenie nie męczyło karty.
@@ -1475,7 +1496,7 @@ func (e *Engine) saveBrightness(v int) {
 	var t *time.Timer
 	t = time.AfterFunc(5*time.Second, func() {
 		if err := e.Cfg.Update(func(c *config.Config) error { c.Panel.Brightness = v; return nil }); err != nil {
-			log.Printf("zapis jasności: %v", err)
+			log.Printf(lang.T("zapis jasności: %v"), err)
 		}
 		e.mu.Lock()
 		if e.bright == t {

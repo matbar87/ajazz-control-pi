@@ -8,9 +8,10 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/matbar87/ajazz-control-pi/internal/config"
-	"github.com/matbar87/ajazz-control-pi/internal/panel"
-	"github.com/matbar87/ajazz-control-pi/internal/render"
+	"github.com/matbar87/klikaros/internal/config"
+	"github.com/matbar87/klikaros/internal/lang"
+	"github.com/matbar87/klikaros/internal/panel"
+	"github.com/matbar87/klikaros/internal/render"
 )
 
 const calibIdle = 3 * time.Minute // po takiej ciszy kalibracja sama się zapisuje
@@ -31,13 +32,13 @@ func (e *Engine) Calibrate(do string, key int, d config.Fit) error {
 	}
 	c := e.calib
 	if c == nil {
-		return errors.New("kalibracja już się skończyła, otwórz ją jeszcze raz")
+		return errors.New(lang.T("kalibracja już się skończyła, otwórz ją jeszcze raz"))
 	}
 	e.lastInput = time.Now()
 	switch do {
 	case "pick":
 		if key < -1 || key >= config.Keys {
-			return errors.New("nie ma takiego klawisza")
+			return errors.New(lang.T("nie ma takiego klawisza"))
 		}
 		c.Key = key
 		e.touch()
@@ -52,7 +53,7 @@ func (e *Engine) Calibrate(do string, key int, d config.Fit) error {
 	case "save":
 		return e.saveCalib()
 	default:
-		return errors.New("nie ma takiego polecenia")
+		return errors.New(lang.T("nie ma takiego polecenia"))
 	}
 	return nil
 }
@@ -66,10 +67,10 @@ func (e *Engine) startCalib() error {
 		return err
 	}
 	if e.dev == nil {
-		return errors.New("panel nie jest podłączony")
+		return errors.New(lang.T("panel nie jest podłączony"))
 	}
 	if e.dev.Rev.Screen == nil || e.pcfg.Fill == config.FillOld || e.pcfg.Rotate != nil && *e.pcfg.Rotate != e.dev.Rev.Format.Rotate {
-		return errors.New("przy tym sposobie rysowania nie można przesuwać klawiszy")
+		return errors.New(lang.T("przy tym sposobie rysowania nie można przesuwać klawiszy"))
 	}
 	e.dropBrowse()
 	e.wake()
@@ -113,7 +114,7 @@ func (e *Engine) saveCalib() error {
 // endCalib zapisuje kalibrację zakończoną na panelu.
 func (e *Engine) endCalib() {
 	if err := e.saveCalib(); err != nil {
-		log.Printf("zapis kalibracji: %v", err)
+		log.Printf(lang.T("zapis kalibracji: %v"), err)
 		e.calib = nil
 		e.showError("core:panel")
 		e.redraw()
@@ -157,7 +158,7 @@ func (e *Engine) calibSizes() (o [config.Keys]image.Point) {
 func (e *Engine) calibLooks() (o Looks) {
 	size := e.calibSizes()
 	for i, f := range e.calib.Fit {
-		o[i] = render.Look{State: "info", Text: fmt.Sprintf("x%d y%d %d×%d", f[0], f[1], size[i].X, size[i].Y), Label: "Klawisz " + strconv.Itoa(i+1), Frame: true}
+		o[i] = render.Look{State: "info", Text: fmt.Sprintf("x%d y%d %d×%d", f[0], f[1], size[i].X, size[i].Y), Label: lang.T("Klawisz ") + strconv.Itoa(i+1), Frame: true}
 		if e.calib.Key == i || e.calib.Key < 0 {
 			o[i].State = "nav"
 		}

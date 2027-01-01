@@ -11,7 +11,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/matbar87/ajazz-control-pi/internal/render"
+	"github.com/matbar87/klikaros/internal/render"
 )
 
 // Boards przechowuje plansze, które moduły udostępniają telewizorom.

@@ -1,13 +1,13 @@
 // Czyta pliki iCal (RFC 5545) i rozwija wydarzenia cykliczne na najbliższe tygodnie.
 const DAY = 86400000, AHEAD = 60 * DAY, WD = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
-const SHORT = ['nd.', 'pn.', 'wt.', 'śr.', 'czw.', 'pt.', 'sob.'], two = n => String(n).padStart(2, '0');
+const SHORT = [tr('nd.'), tr('pn.'), tr('wt.'), tr('śr.'), tr('czw.'), tr('pt.'), tr('sob.')], two = n => String(n).padStart(2, '0');
 // Nazwy stref, których używa Outlook.
 const WINDOWS = { 'Central European Standard Time': 'Europe/Warsaw', 'W. Europe Standard Time': 'Europe/Berlin', 'Romance Standard Time': 'Europe/Paris', 'Central Europe Standard Time': 'Europe/Budapest', 'GMT Standard Time': 'Europe/London', 'FLE Standard Time': 'Europe/Kiev', 'Eastern Standard Time': 'America/New_York', 'Pacific Standard Time': 'America/Los_Angeles', UTC: 'UTC' };
 const cals = ['url1', 'url2', 'url3'].map(k => ({ url: String(settings[k] || '').trim().replace(/^webcals?:/, 'https:'), events: [], error: '' })).filter(c => c.url);
 const reminded = {};
 // Link do udostępniania z Google prowadzi na stronę logowania. Zawiera jednak numer kalendarza, a kalendarz publiczny ma stały adres iCal.
 const GOOGLE = /^https?:\/\/(www\.google\.com\/calendar|calendar\.google\.com|calendar\.app\.google|accounts\.google\.com)/i;
-const SECRET = 'Skopiuj „Tajny adres w formacie iCal” z ustawień kalendarza na komputerze';
+const SECRET = tr('Skopiuj „Tajny adres w formacie iCal” z ustawień kalendarza na komputerze');
 function address(url) {
   if (!GOOGLE.test(url) || /\/ical\//.test(url)) return { url };
   const m = /[?&](?:cid|src)=([^&#]+)/.exec(url);
@@ -34,7 +34,7 @@ function duration(s) {
 
 function parse(body, from, to) {
   body = body.replace(/\r?\n[ \t]/g, '');
-  if (body.indexOf('BEGIN:VCALENDAR') < 0) throw new Error('Pod tym adresem nie ma kalendarza iCal');
+  if (body.indexOf('BEGIN:VCALENDAR') < 0) throw new Error(tr('Pod tym adresem nie ma kalendarza iCal'));
   const raw = [], moved = {};
   for (let p = body.indexOf('BEGIN:VEVENT'); p >= 0;) {
     const end = body.indexOf('END:VEVENT', p);
@@ -76,7 +76,7 @@ function parse(body, from, to) {
     if (e.off) continue;
     const skip = e.instead ? null : moved[e.uid];
     for (const t of e.rule && !e.instead ? repeat(e, from - e.len, to) : [ms(e.start)]) {
-      if (t + Math.max(e.len, 1) > from && t < to && !e.ex.includes(t) && !(skip && skip.has(t))) out.push({ at: t, end: t + e.len, day: e.start.day, title: e.title || 'Wydarzenie', place: e.place || '' });
+      if (t + Math.max(e.len, 1) > from && t < to && !e.ex.includes(t) && !(skip && skip.has(t))) out.push({ at: t, end: t + e.len, day: e.start.day, title: e.title || tr('Wydarzenie'), place: e.place || '' });
     }
   }
   return out;
@@ -150,16 +150,16 @@ async function load(failed) {
   try { await fetchAll(failed); } finally { busy = false; }
 }
 async function fetchAll(failed) {
-  if (!cals.length) { entities.set([]); return status('Wpisz adres kalendarza', false); }
+  if (!cals.length) { entities.set([]); return status(tr('Wpisz adres kalendarza'), false); }
   const now = Date.now();
   await Promise.all(cals.filter(c => !failed || c.error).map(async c => {
     try {
       const a = address(c.url);
-      if (!a.url) throw new Error('To nie jest adres iCal. ' + SECRET);
+      if (!a.url) throw new Error(tr('To nie jest adres iCal. ') + SECRET);
       const r = await http({ url: a.url, timeout: 40000 });
-      if (a.shared && r.status !== 200) throw new Error('To link do udostępniania, a ten kalendarz jest prywatny. ' + SECRET);
-      if (r.status !== 200) throw new Error(r.status === 404 ? 'Adres kalendarza jest nieprawidłowy' : 'Serwer kalendarza odpowiedział błędem ' + r.status);
-      if (!/BEGIN:VCALENDAR/i.test(r.body)) throw new Error('Pod tym adresem nie ma kalendarza iCal');
+      if (a.shared && r.status !== 200) throw new Error(tr('To link do udostępniania, a ten kalendarz jest prywatny. ') + SECRET);
+      if (r.status !== 200) throw new Error(r.status === 404 ? tr('Adres kalendarza jest nieprawidłowy') : tr('Serwer kalendarza odpowiedział błędem ') + r.status);
+      if (!/BEGIN:VCALENDAR/i.test(r.body)) throw new Error(tr('Pod tym adresem nie ma kalendarza iCal'));
       c.events = parse(r.body, now - DAY, now + AHEAD); c.error = '';
     } catch (e) { c.error = String(e.message || e); }
   }));
@@ -167,29 +167,29 @@ async function fetchAll(failed) {
   const bad = cals.find(c => c.error);
   tries = bad ? tries + 1 : 0;
   again = Date.now() + Math.min(15000 * 2 ** tries, 900000);
-  status(bad ? bad.error : `Wydarzenia na 60 dni: ${list.length}`, !bad);
+  status(bad ? bad.error : tr`Wydarzenia na 60 dni: ${list.length}`, !bad);
   show();
 }
 
 const dayNo = p => Math.round(Date.UTC(p.year, p.month - 1, p.day) / DAY);
 function label(e, now) { // „14:30”, „jutro”, „pt.”, „12.01”
   const p = time.parts(e.at, ''), away = dayNo(p) - dayNo(time.parts(now, '')), hour = `${p.hour}:${two(p.minute)}`;
-  const day = away <= 0 ? 'dziś' : away === 1 ? 'jutro' : away < 7 ? SHORT[p.weekday] : `${p.day}.${two(p.month)}`;
+  const day = away <= 0 ? tr('dziś') : away === 1 ? tr('jutro') : away < 7 ? SHORT[p.weekday] : dayMonth(p.day, p.month);
   return { big: away <= 0 && !e.day ? hour : day, long: e.day ? day : `${day} ${hour}`, away };
 }
 
 function show() {
   if (!cals.length) return;
   const now = Date.now(), next = list.filter(e => e.end > now || e.at > now), out = [], old = cals.every(c => c.error) && !list.length;
-  const ent = (id, name, x) => out.push({ id, name, kind: 'value', icon: 'calendar', detail: 'kalendarz', link: 'Przez internet', state: old ? 'offline' : 'info', actions: [{ id: 'refresh', label: 'Odśwież' }], ...x });
+  const ent = (id, name, x) => out.push({ id, name, kind: 'value', icon: 'calendar', detail: tr('kalendarz'), link: tr('Przez internet'), state: old ? 'offline' : 'info', actions: [{ id: 'refresh', label: tr('Odśwież') }], ...x });
   const timed = next.filter(e => !e.day);
-  const one = (id, name, e) => { if (!e) return ent(id, name, { big: '–', label: 'Nic', status: 'Brak wydarzeń' }); const l = label(e, now), live = e.at <= now && !e.day; ent(id, name, { big: live ? 'teraz' : l.big, label: e.title, status: `${live ? 'Teraz' : l.long}: ${e.title}`, state: old ? 'offline' : live ? 'on' : 'info' }); };
-  one('next', 'Następne wydarzenie', timed[0] || next[0]);
+  const one = (id, name, e) => { if (!e) return ent(id, name, { big: '–', label: tr('Nic'), status: tr('Brak wydarzeń') }); const l = label(e, now), live = e.at <= now && !e.day; ent(id, name, { big: live ? tr('teraz') : l.big, label: e.title, status: `${live ? tr('Teraz') : l.long}: ${e.title}`, state: old ? 'offline' : live ? 'on' : 'info' }); };
+  one('next', tr('Następne wydarzenie'), timed[0] || next[0]);
   const today = next.filter(e => label(e, now).away <= 0).length;
-  ent('today', 'Wydarzenia dziś', { big: String(today), label: 'dziś', status: today ? `Dziś jeszcze: ${today}` : 'Dziś nic więcej' });
-  for (let i = 0; i < 5; i++) one('e' + i, `Wydarzenie ${i + 1}`, next[i]);
+  ent('today', tr('Wydarzenia dziś'), { big: String(today), label: tr('dziś'), status: today ? tr`Dziś jeszcze: ${today}` : tr('Dziś nic więcej') });
+  for (let i = 0; i < 5; i++) one('e' + i, tr`Wydarzenie ${i + 1}`, next[i]);
   entities.set(out);
-  boards.set('plan', 'Kalendarz', { title: 'Najbliższe wydarzenia', note: '', items: next.slice(0, 6).map(e => ({ icon: 'calendar', big: label(e, now).long, label: e.title })) });
+  boards.set('plan', tr('Kalendarz'), { title: tr('Najbliższe wydarzenia'), note: '', items: next.slice(0, 6).map(e => ({ icon: 'calendar', big: label(e, now).long, label: e.title })) });
   const min = +settings.remind || 0;
   for (const e of min ? timed : []) {
     const key = e.at + e.title;

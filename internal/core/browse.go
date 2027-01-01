@@ -7,8 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/matbar87/ajazz-control-pi/internal/config"
-	"github.com/matbar87/ajazz-control-pi/internal/render"
+	"github.com/matbar87/klikaros/internal/config"
+	"github.com/matbar87/klikaros/internal/lang"
+	"github.com/matbar87/klikaros/internal/render"
 )
 
 const (
@@ -90,7 +91,7 @@ func (e *Engine) showCover(entity string) error {
 	defer e.mu.Unlock()
 	x, ok := e.entity(entity)
 	if !ok || x.Card == nil {
-		return errors.New("nic teraz nie gra")
+		return errors.New(lang.T("nic teraz nie gra"))
 	}
 	e.showCard(card{entity: entity, item: *x.Card}, coverTime)
 	return nil
@@ -120,7 +121,11 @@ func (e *Engine) scroll(knob int, entity, list string, delta int) {
 	}
 	l := x.list(list)
 	if l == nil || len(l.Items) == 0 {
-		e.show(Looks{{State: "info", Icon: x.Icon, Label: x.Name}, {State: "info", Text: "Nie ma czego wybrać"}})
+		text := lang.T("Nie ma czego wybrać")
+		if l != nil && l.Empty != "" {
+			text = l.Empty
+		}
+		e.show(Looks{{State: "info", Icon: x.Icon, Label: x.Name}, {State: "info", Text: text}})
 		e.touch()
 		return
 	}
@@ -136,6 +141,9 @@ func (e *Engine) scroll(knob int, entity, list string, delta int) {
 		at = len(l.Items) - 1
 	default:
 		at = 0
+	}
+	if n := len(l.Items); knob < 0 && list != "songs" { // klawisz „następny album” po ostatnim zaczyna od początku
+		at = wrap(at, 0, n)
 	}
 	at = min(max(at, 0), len(l.Items)-1)
 	b := &browse{knob: knob, entity: entity, list: list, item: l.Items[at].ID, at: at, moved: moved, until: time.Now().Add(time.Minute)}
@@ -183,7 +191,7 @@ func (e *Engine) pick(b *browse) {
 	if l == nil {
 		return
 	}
-	if b.was = l.playing(); !b.moved && b.was.ID != "" && b.was.ID == b.item {
+	if b.was = l.playing(); !b.moved && b.was.ID != "" && b.was.ID == b.item && len(l.Items) > 1 {
 		return // wrócił do tego, co gra
 	}
 	go e.runFor(config.Action{Entity: b.entity, Do: "pick:" + b.list, Value: b.item}, "", -2)
@@ -192,7 +200,9 @@ func (e *Engine) pick(b *browse) {
 // playing to wbudowane urządzenie, które pokazuje to, co właśnie gra, obojętnie w którym module.
 const playing = "core:playing"
 
-var coverActions = []Choice{{ID: "toggle", Label: "Odtwórz lub wstrzymaj"}, {ID: "@cover", Label: "Pokaż dużą okładkę"}, {ID: "next", Label: "Następny utwór"}, {ID: "prev", Label: "Poprzedni utwór"}, controlChoice}
+func coverActions() []Choice {
+	return []Choice{{ID: "toggle", Label: lang.T("Odtwórz lub wstrzymaj")}, {ID: "@cover", Label: lang.T("Pokaż dużą okładkę")}, {ID: "next", Label: lang.T("Następny utwór")}, {ID: "prev", Label: lang.T("Poprzedni utwór")}, controlChoice()}
+}
 
 // playing szuka okładki tego, co gra; wymaga trzymania mu. Gdy gra kilka naraz, zostaje przy poprzedniej.
 func (e *Engine) playing() (Entity, bool) {

@@ -17,10 +17,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/matbar87/ajazz-control-pi/internal/config"
-	"github.com/matbar87/ajazz-control-pi/internal/core"
-	"github.com/matbar87/ajazz-control-pi/internal/netcfg"
-	"github.com/matbar87/ajazz-control-pi/internal/render"
+	"github.com/matbar87/klikaros/internal/config"
+	"github.com/matbar87/klikaros/internal/core"
+	"github.com/matbar87/klikaros/internal/lang"
+	"github.com/matbar87/klikaros/internal/netcfg"
+	"github.com/matbar87/klikaros/internal/render"
 )
 
 const (
@@ -83,7 +84,7 @@ func (g *guard) try(f func() bool) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if d := time.Until(g.until); d > 0 {
-		return fmt.Errorf("za dużo prób, spróbuj za %d s", int(d.Seconds())+1)
+		return fmt.Errorf(lang.T("za dużo prób, spróbuj za %d s"), int(d.Seconds())+1)
 	}
 	if f() {
 		g.fails = 0
@@ -95,7 +96,7 @@ func (g *guard) try(f func() bool) error {
 	return errBad
 }
 
-var errBad = errors.New("kod lub hasło się nie zgadza")
+var errBad error = lang.Err("kod lub hasło się nie zgadza")
 
 // code to sześć cyfr pokazywanych na klawiszach panelu.
 type code struct {
@@ -114,7 +115,7 @@ func (s *Server) showCode() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if d := time.Until(c.wait); d > 0 {
-		return fmt.Errorf("ktoś zamknął kod przyciskiem na panelu, spróbuj za %d s", int(d.Seconds())+1)
+		return fmt.Errorf(lang.T("ktoś zamknął kod przyciskiem na panelu, spróbuj za %d s"), int(d.Seconds())+1)
 	}
 	if c.value == "" || time.Now().After(c.end) {
 		b := make([]byte, 6)
@@ -133,7 +134,7 @@ func (s *Server) showCode() error {
 		l[i] = render.Look{State: "nav", Big: string(c.value[i])}
 	}
 	s.Takeover("kod", &l)
-	s.Console("Kod dostępu do konfiguracji: " + c.value)
+	s.Console(lang.T("Kod dostępu do konfiguracji: ") + c.value)
 	return nil
 }
 
@@ -187,7 +188,7 @@ func (s *Server) login(w http.ResponseWriter, hash string) {
 
 func (s *Server) setPassword(p, zone string) (string, error) {
 	if len([]rune(p)) < 8 {
-		return "", errors.New("hasło musi mieć co najmniej 8 znaków")
+		return "", errors.New(lang.T("hasło musi mieć co najmniej 8 znaków"))
 	}
 	h := hashPassword(p)
 	return h, s.Cfg.Update(func(c *config.Config) error {
@@ -206,7 +207,7 @@ func (s *Server) hostOK(host string) bool {
 		h = host
 	}
 	h = strings.ToLower(strings.TrimSuffix(h, "."))
-	if h == "localhost" || h == s.Hostname || h == s.Hostname+".local" {
+	if n := strings.TrimSuffix(h, ".local"); h == "localhost" || n == s.Hostname || s.Alias != "" && n == s.Alias {
 		return true
 	}
 	_, err = netip.ParseAddr(strings.Trim(h, "[]"))

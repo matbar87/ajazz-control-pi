@@ -1,4 +1,4 @@
-module github.com/matbar87/ajazz-control-pi
+module github.com/matbar87/klikaros
 
 go 1.26.0
 

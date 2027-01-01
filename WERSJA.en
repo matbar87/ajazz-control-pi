@@ -1,0 +1,17 @@
+2.0.0
+- New name and icon: the system is now called KlikarOS. Open it at http://klikaros.local. The old address http://ajazz.local still works. Your settings, keys and connections stay as they were.
+- The system now speaks English as well as Polish: the configurator, the panel, the modules and the store. Change the language in the System tab. New installations start in English and ask for the language on the first page.
+- Spotify: fixed a bug from version 1.5.1 that made the module freeze after start with a large library. You do not need to sign in again.
+- Tuya: the panel turns off Wi-Fi power saving, which could keep it from hearing devices, and the module says plainly what to do when it cannot find one. Sign in once with the Smart Life app: devices that cannot be reached on the home network then work through the account.
+- Anything a knob does by turning can now go on a key or button: volume, brightness and temperature up and down, seeking, and the next and previous album, playlist or favourite in Spotify and Sonos. Choose it under "On press" and the key gets a matching icon.
+- KlikarOS is open source under the Apache License 2.0. The author and licence are at the bottom of the System tab.
+
+1.5.1
+- After a restart all modules connect by themselves and the devices are on the keys right away. Modules wait for Wi-Fi and the correct time, and if one stops working, the panel starts it again.
+- Tuya: the panel also finds newer devices that do not announce themselves. It controls the ones that are not on the home network through the Smart Life account, including those behind a Zigbee gateway. After the update, sign in to the Tuya module again.
+- The configurator shows live that a module is connecting, how it went and which devices it has. You no longer need to refresh the page.
+- You can also set the lock code in the System tab and next to the padlock key.
+
+1.5.0
+- Panel lock: a new padlock key starts the screensaver and disables the keys and knobs. To unlock, press four keys in order.
+- The panel shows the numbers to press, or you set your own code. The panel can also lock itself together with the screensaver. Layout, Screensaver, Panel lock.

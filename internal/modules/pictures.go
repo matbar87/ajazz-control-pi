@@ -11,7 +11,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/matbar87/ajazz-control-pi/internal/render"
+	"github.com/matbar87/klikaros/internal/lang"
+	"github.com/matbar87/klikaros/internal/render"
 )
 
 const (
@@ -86,7 +87,7 @@ func (m *Manager) pictureWorker() {
 		}
 		p.mu.Unlock()
 		if err != nil {
-			log.Printf("moduł %s: okładka: %v", r.module, err)
+			log.Printf(lang.T("moduł %s: okładka: %v"), r.module, err)
 		} else {
 			m.Engine.Touch()
 		}
@@ -101,7 +102,7 @@ func (m *Manager) loadPicture(r request) error {
 	}
 	m.mu.Unlock()
 	if run == nil {
-		return errors.New("moduł nie działa")
+		return errors.New(lang.T("moduł nie działa"))
 	}
 	u, err := url.Parse(r.url)
 	if err == nil {
@@ -121,7 +122,7 @@ func (m *Manager) loadPicture(r request) error {
 		return err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("serwer odpowiedział kodem %d", resp.StatusCode)
+		return fmt.Errorf(lang.T("serwer odpowiedział kodem %d"), resp.StatusCode)
 	}
 	return render.Covers.Add(r.url, b)
 }

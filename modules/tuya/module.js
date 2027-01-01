@@ -64,7 +64,7 @@ function parseJSON(b) {
 class Link {
   // Próba pod podanym adresem (guess) sprawdza tylko, czy odpowiada tam to urządzenie.
   constructor(id, guess) {
-    this.id = id; this.dps = {}; this.online = false; this.why = 'Szukam w sieci'; this.seq = 1;
+    this.id = id; this.dps = {}; this.online = false; this.why = tr('Szukam w sieci'); this.seq = 1;
     this.fails = 0; this.waiting = []; this.closed = false; this.guess = guess;
     this.far = null; // to, co o urządzeniu wie konto: { on, at, dps, codes }
     if (!guess && !this.dev.sub) this.loop();
@@ -90,7 +90,7 @@ class Link {
     }
   }
   down() {
-    this.online = false; this.conn = null; this.drop('Urządzenie się rozłączyło');
+    this.online = false; this.conn = null; this.drop(tr('Urządzenie się rozłączyło'));
     publish();
   }
   drop(why) {
@@ -101,12 +101,12 @@ class Link {
   async session() {
     const d = this.dev;
     this.real = bytes.from(d.key);
-    if (this.real.length !== 16) throw new Error('Klucz lokalny powinien mieć 16 znaków');
+    if (this.real.length !== 16) throw new Error(tr('Klucz lokalny powinien mieć 16 znaków'));
     this.ver = Number(d.version || 3.3);
     this.key = this.real; this.buf = new Uint8Array(0);
-    const c = await net.tcp({ host: d.ip, port: 6668, timeout: 5000 }).catch(() => { throw new Error('Nie przyjmuje połączeń w sieci domowej (' + d.ip + ')'); });
+    const c = await net.tcp({ host: d.ip, port: 6668, timeout: 5000 }).catch(e => { throw new Error(tr`Nie łączy się w sieci domowej (${d.ip}): ${e.message}`); });
     this.conn = c; this.last = Date.now();
-    const gone = new Promise(r => c.onClose = () => { this.drop('Urządzenie przerwało połączenie'); r(); });
+    const gone = new Promise(r => c.onClose = () => { this.drop(tr('Urządzenie przerwało połączenie')); r(); });
     c.onData = b => this.data(b);
     try {
       if (this.ver >= 3.4) await this.handshake();
@@ -118,7 +118,7 @@ class Link {
       while (this.conn === c && !this.closed) {
         const r = await Promise.race([gone.then(() => 'gone'), sleep(10000)]);
         if (r === 'gone') return;
-        if (Date.now() - this.last > 35000) throw new Error('Urządzenie przestało odpowiadać');
+        if (Date.now() - this.last > 35000) throw new Error(tr('Urządzenie przestało odpowiadać'));
         this.send(CMD.HEART, bytes.from('{}'));
         // Pobór mocy wiele gniazdek podaje dopiero po pytaniu.
         if (++ticks % 3 === 0 && ('19' in this.dps)) this.refresh();
@@ -134,15 +134,15 @@ class Link {
       if (this.ver < 3.4) { this.device22 = !this.device22; this.query(); }
       this.refresh();
       await got(4000);
-    } catch (e) { throw new Error('Brak danych. Klucz lokalny może być nieaktualny'); }
+    } catch (e) { throw new Error(tr('Brak danych. Klucz lokalny może być nieaktualny')); }
   }
 
   async handshake() {
     const local = crypto.random(16);
     this.send(CMD.START, local);
-    const f = await this.wait(x => x.cmd === CMD.RESP, this.guess ? 2500 : 4000).catch(() => { throw new Error('Urządzenie odrzuciło klucz lokalny'); });
+    const f = await this.wait(x => x.cmd === CMD.RESP, this.guess ? 2500 : 4000).catch(() => { throw new Error(tr('Urządzenie odrzuciło klucz lokalny')); });
     const remote = f.body.slice(0, 16);
-    if (!bytes.equal(crypto.hmac(this.real, local), f.body.slice(16, 48))) throw new Error('Klucz lokalny jest nieprawidłowy');
+    if (!bytes.equal(crypto.hmac(this.real, local), f.body.slice(16, 48))) throw new Error(tr('Klucz lokalny jest nieprawidłowy'));
     this.send(CMD.FINISH, crypto.hmac(this.real, remote));
     const mix = local.map((x, i) => x ^ remote[i]);
     this.key = this.ver >= 3.5 ? crypto.gcmEncrypt(this.real, local.slice(0, 12), mix, new Uint8Array(0)).slice(0, 16)
@@ -150,7 +150,7 @@ class Link {
   }
 
   send(cmd, payload) {
-    if (!this.conn) throw new Error('Urządzenie jest niedostępne');
+    if (!this.conn) throw new Error(tr('Urządzenie jest niedostępne'));
     const plain = [CMD.START, CMD.RESP, CMD.FINISH, CMD.HEART, CMD.QUERY, CMD.QUERY_NEW, CMD.REFRESH].includes(cmd);
     const tag = v => bytes.concat(v, new Uint8Array(12));
     let out;
@@ -214,7 +214,7 @@ class Link {
     return new Promise((resolve, reject) => {
       const w = { match, resolve, reject };
       this.waiting.push(w);
-      setTimeout(() => { const i = this.waiting.indexOf(w); if (i >= 0) { this.waiting.splice(i, 1); reject(new Error('Urządzenie nie odpowiada')); } }, ms);
+      setTimeout(() => { const i = this.waiting.indexOf(w); if (i >= 0) { this.waiting.splice(i, 1); reject(new Error(tr('Urządzenie nie odpowiada'))); } }, ms);
     });
   }
   done(f) {
@@ -231,7 +231,7 @@ class Link {
 
   async set(dps) {
     if (this.cloud) return this.order(dps);
-    if (!this.online) throw new Error(this.why || 'Urządzenie jest niedostępne');
+    if (!this.online) throw new Error(this.why || tr('Urządzenie jest niedostępne'));
     const t = Math.floor(Date.now() / 1000);
     if (this.ver >= 3.4) this.send(CMD.CONTROL_NEW, bytes.from(JSON.stringify({ protocol: 5, t, data: { dps } })));
     else this.send(CMD.CONTROL, bytes.from(JSON.stringify({ devId: this.id, uid: this.id, t: String(t), dps })));
@@ -242,7 +242,7 @@ class Link {
   async order(dps) {
     const f = this.far;
     const commands = Object.keys(dps).map(k => ({ code: f.codes[k], value: dps[k] }));
-    if (commands.some(c => !c.code)) throw new Error('Tego polecenia nie da się wysłać przez internet');
+    if (commands.some(c => !c.code)) throw new Error(tr('Tego polecenia nie da się wysłać przez internet'));
     await ask('POST', `/v1.1/m/thing/${this.id}/commands`, null, { commands });
     Object.assign(f.dps, dps); publish(); pollSoon(3000);
   }
@@ -265,19 +265,19 @@ function heard(d) { // stan urządzenia z konta
   const l = links[d.id];
   if (!l) return;
   l.far = Object.assign({ on: d.online !== false, at: time.mono() }, fromCloud(d.status || []));
-  if (!l.online && !l.far.on) l.why = 'Wyłączone z prądu albo bez Wi‑Fi';
+  if (!l.online && !l.far.on) l.why = tr('Wyłączone z prądu albo bez Wi‑Fi');
 }
 
 let renewing = null;
 const keep = a => { account = a; store.set('account', a); };
 async function renew(old) {
   const r = await share(old, 'GET', '/v1.0/m/token/' + old.refresh_token);
-  if (!r || !r.accessToken) throw Object.assign(new Error('Tuya nie odnowiła dostępu'), { api: true });
+  if (!r || !r.accessToken) throw Object.assign(new Error(tr('Tuya nie odnowiła dostępu')), { api: true });
   if (account === old) keep(Object.assign({}, old, { access_token: r.accessToken, refresh_token: r.refreshToken, until: Date.now() + (r.expireTime || 7200) * 1000 }));
 }
 // Zapytanie do zapamiętanego konta; kończący się dostęp odnawia się sam.
 async function ask(method, path, query, body) {
-  if (!account) throw new Error('Zaloguj się jeszcze raz aplikacją Smart Life');
+  if (!account) throw new Error(tr('Zaloguj się jeszcze raz aplikacją Smart Life'));
   if (account.until - Date.now() < 60000) await (renewing = renewing || renew(account).finally(() => { renewing = null; }));
   return share(account, method, path, query, body);
 }
@@ -297,7 +297,9 @@ async function details(ids) {
 function pollSoon(ms) { pollAt = Math.min(pollAt, Date.now() + ms); }
 async function poll() {
   const ids = Object.keys(links).filter(id => !links[id].online && known[id].home); // tylko urządzenia z tego konta
-  for (let i = 0; i < ids.length; i += 20) for (const d of await details(ids.slice(i, i + 20))) heard(d);
+  let n = 0;
+  try { for (let i = 0; i < ids.length; i += 20) for (const d of await details(ids.slice(i, i + 20))) { heard(d); n++; } } catch (e) { if (!e.api) throw e; log(tr('konto Tuya:'), e.message); }
+  if (!n && ids.length) for (const d of await homes(ask)) heard(d); // tą drogą przyszła lista przy logowaniu
   refused = 0; trouble = '';
 }
 async function watchAccount() {
@@ -306,9 +308,11 @@ async function watchAccount() {
     if (!account || Date.now() < pollAt) continue;
     pollAt = Date.now() + 30000;
     try { await poll(); } catch (e) {
-      log('konto Tuya:', e.message || e);
+      log(tr('konto Tuya:'), e.message || e);
       // Konto zostaje, bo odmowa bywa chwilowa; pytamy tylko rzadziej.
-      if (e.api && ++refused >= 3) { pollAt = Date.now() + 600000; trouble = 'Tuya odrzuca połączenie z kontem. Jeśli to nie minie, zaloguj się jeszcze raz'; }
+      if (++refused < 3) { /* może zaraz przejdzie */ }
+      else if (e.api) { pollAt = Date.now() + 600000; trouble = tr`Konto Smart Life odmawia odpowiedzi (${e.message}). Jeśli to nie minie, zaloguj się jeszcze raz`; }
+      else trouble = tr`Nie mogę połączyć się z kontem Smart Life: ${e.message || e}`;
     }
     publish();
   }
@@ -359,32 +363,33 @@ function publishNow() {
       const v = !!live && dps[p.dp] === true;
       const e = {
         id: p.dp === '1' || p.dp === '20' ? id : id + '.' + p.dp,
-        name: p.many ? d.name + ' ' + p.dp : d.name, kind: p.light ? 'light' : 'switch', detail: p.light ? 'lampa' : 'gniazdko',
+        name: p.many ? d.name + ' ' + p.dp : d.name, kind: p.light ? 'light' : 'switch', detail: p.light ? tr('lampa') : tr('gniazdko'),
         icon: d.icon || ICONS[d.category] || (p.light ? 'lamp' : 'plug'),
-        link: l.online ? 'Lokalnie' : live ? 'Przez internet' : 'Brak połączenia',
-        state: !live ? 'offline' : v ? 'on' : 'off', status: !live ? l.why : v ? 'Włączone' : 'Wyłączone',
-        actions: [{ id: 'toggle', label: 'Przełącz' }, { id: 'on', label: 'Włącz' }, { id: 'off', label: 'Wyłącz' }], levels: []
+        link: l.online ? tr('Lokalnie') : live ? tr('Przez internet') : tr('Brak połączenia'),
+        state: !live ? 'offline' : v ? 'on' : 'off', status: !live ? l.why || tr('Szukam w sieci') : v ? tr('Włączone') : tr('Wyłączone'),
+        actions: [{ id: 'toggle', label: tr('Przełącz') }, { id: 'on', label: tr('Włącz') }, { id: 'off', label: tr('Wyłącz') }], levels: []
       };
       if (p.level) {
         const n = pct(p, dps[p.level]);
-        e.levels.push({ id: 'brightness', label: 'Jasność', value: v ? n : 0 });
-        if (v) { e.big = n + '%'; e.status = 'Włączone, ' + n + '%'; }
+        e.levels.push({ id: 'brightness', label: tr('Jasność'), value: v ? n : 0 });
+        if (v) { e.big = n + '%'; e.status = tr('Włączone, ') + n + '%'; }
       } else if (v && typeof dps[19] === 'number' && !p.many) {
         const w = dps[19] / 10;
-        e.status = 'Włączone, ' + (w < 10 ? w.toFixed(1).replace('.', ',') : Math.round(w)) + ' W';
+        e.status = tr('Włączone, ') + (w < 10 ? num(w.toFixed(1)) : Math.round(w)) + ' W';
       }
       out.push(e);
     }
   }
-  for (const id in seen) if (!known[id]) out.push({ id, name: 'Tuya ' + id.slice(-5), kind: 'switch', detail: id, icon: 'key', state: 'offline', link: seen[id].ip, status: 'Czeka na klucz', label: 'Brak klucza' });
+  for (const id in seen) if (!known[id]) out.push({ id, name: 'Tuya ' + id.slice(-5), kind: 'switch', detail: id, icon: 'key', state: 'offline', link: seen[id].ip, status: tr('Czeka na klucz'), label: tr('Brak klucza') });
   entities.set(out);
   const n = all, k = Object.keys(seen).filter(x => !known[x]).length;
-  if (login) return status('Czekam na potwierdzenie w aplikacji Smart Life', 'busy');
-  if (reading) return status('Pobieram urządzenia z konta', 'busy');
+  if (login) return status(tr('Czekam na potwierdzenie w aplikacji Smart Life'), 'busy');
+  if (reading) return status(tr('Pobieram urządzenia z konta'), 'busy');
   if (failed && !on) return status(failed, false);
   if (trouble && on < n) return status(trouble, on > 0);
-  if (n && on < n && Date.now() < fresh) return status(`Łączę się z urządzeniami: ${on} z ${n}`, 'busy');
-  status(n ? `Połączone urządzenia: ${on} z ${n}` + (k ? `, bez klucza: ${k}` : '') : k ? `Znalezione urządzenia bez klucza: ${k}` : 'Połącz konto Smart Life', on > 0);
+  if (n && on < n && Date.now() < fresh) return status(tr`Łączę się z urządzeniami: ${on} z ${n}`, 'busy');
+  if (n > on && !account) return status(tr`Połączone urządzenia: ${on} z ${n}. ` + tr('Zaloguj się niżej aplikacją Smart Life, a te, których nie widać w sieci domowej, zadziałają przez internet'), on > 0);
+  status(n ? tr`Połączone urządzenia: ${on} z ${n}` + (k ? tr`, bez klucza: ${k}` : '') : k ? tr`Znalezione urządzenia bez klucza: ${k}` : tr('Połącz konto Smart Life'), on > 0);
 }
 
 // Tyle trwa pierwsze szukanie; dopiero potem brak połączenia to kłopot, o którym trzeba powiedzieć.
@@ -455,7 +460,7 @@ async function search() {
     if (!lost && Object.keys(known).length) continue;
     const t = Date.now();
     if (caller && t - asked > (t < fresh || t - from < 60000 ? 6000 : 30000)) { asked = t; try { call(); } catch (e) { log('szukanie:', e.message || e); } }
-    if (lost && t > fresh - 30000 && t - swept > 900000) { swept = t; await sweep().catch(e => log('sprawdzanie adresów:', e.message || e)); }
+    if (lost && t > fresh - 30000 && t - swept > 900000) { swept = t; await sweep().catch(e => log(tr('sprawdzanie adresów:'), e.message || e)); }
   }
 }
 
@@ -478,7 +483,7 @@ function take(list, home) {
   if (account) for (const d of list) heard(d);
   const more = list.filter(d => d.sub && links[d.id] && links[d.id].far && Object.keys(links[d.id].far.dps).length).length, sub = list.filter(d => d.sub).length - more;
   hurry(); publish();
-  return `Znalezione urządzenia: ${n + more}. Łączę się z nimi.` + (sub ? ` Pominięto czujniki i inne urządzenia za bramką: ${sub}.` : '');
+  return tr`Znalezione urządzenia: ${n + more}. Łączę się z nimi.` + (sub ? tr` Pominięto czujniki i inne urządzenia za bramką: ${sub}.` : '');
 }
 
 // Logowanie kodem QR w aplikacji Smart Life albo Tuya Smart. Tą drogą łączy się z Tuya Home Assistant,
@@ -488,15 +493,15 @@ let account = store.get('account') || null; // { endpoint, access_token, refresh
 let login = null, done = null, failed = ''; // login: { code, token, until }
 async function askQR(url, method) {
   const r = await http({ method, url, timeout: 15000 });
-  try { return JSON.parse(r.body); } catch (e) { throw new Error('Tuya odpowiedziała błędem ' + r.status); }
+  try { return JSON.parse(r.body); } catch (e) { throw new Error(tr('Tuya odpowiedziała błędem ') + r.status); }
 }
 async function startLogin(code) {
-  if (!/^\w{3,40}$/.test(code)) throw new Error('Wpisz kod użytkownika z aplikacji Smart Life');
+  if (!/^\w{3,40}$/.test(code)) throw new Error(tr('Wpisz kod użytkownika z aplikacji Smart Life'));
   const j = await askQR(`${QR}?clientid=${CLIENT}&usercode=${code}&schema=haauthorize`, 'POST');
-  if (!j.success || !j.result || !j.result.qrcode) throw new Error('Tuya nie przyjęła kodu użytkownika: ' + (j.msg || j.code));
+  if (!j.success || !j.result || !j.result.qrcode) throw new Error(tr('Tuya nie przyjęła kodu użytkownika: ') + (j.msg || j.code));
   login = { code, token: j.result.qrcode, until: Date.now() + 300000 }; done = null; failed = '';
   watch(login); publish();
-  return { qr: 'tuyaSmart--qrLogin?token=' + login.token, then: 'scan', message: 'Zeskanuj ten kod w aplikacji Smart Life i potwierdź', help: 'Skaner jest w samej aplikacji Smart Life: na ekranie głównym dotknij plusa w rogu, a potem ikony skanowania. Osobna aplikacja do kodów nie jest potrzebna.' };
+  return { qr: 'tuyaSmart--qrLogin?token=' + login.token, then: 'scan', message: tr('Zeskanuj ten kod w aplikacji Smart Life i potwierdź'), help: tr('Skaner jest w samej aplikacji Smart Life: na ekranie głównym dotknij plusa w rogu, a potem ikony skanowania. Osobna aplikacja do kodów nie jest potrzebna.') };
 }
 // Na zgodę czeka sam panel, a nie strona: telefon zamyka ją w tle, gdy użytkownik przechodzi do Smart Life.
 async function watch(me) {
@@ -506,29 +511,33 @@ async function watch(me) {
     let j; try { j = await askQR(`${QR}/${encodeURIComponent(me.token)}?clientid=${CLIENT}&usercode=${me.code}`, 'GET'); } catch (e) { j = {}; }
     if (login !== me) return;
     if (j.success && j.result && j.result.access_token) { login = null; reading = true; publish(); done = collect(j.result); await done.catch(e => { failed = e.message; }); reading = false; }
-    else if (Date.now() > me.until) { login = null; failed = 'Kod QR stracił ważność. Pokaż nowy'; }
+    else if (Date.now() > me.until) { login = null; failed = tr('Kod QR stracił ważność. Pokaż nowy'); }
   }
   publish();
 }
 function finishLogin() { // wynik zostaje, bo telefon mógł nie odebrać odpowiedzi
   if (done) return done;
   if (login) return { wait: true };
-  throw new Error(failed || 'Zacznij łączenie od nowa');
+  throw new Error(failed || tr('Zacznij łączenie od nowa'));
+}
+async function homes(ask) { // wszystkie urządzenia z konta
+  const list = [];
+  for (const h of await ask('GET', '/v1.0/m/life/users/homes') || []) list.push(...(await ask('GET', '/v1.0/m/life/ha/home/devices', { homeId: String(h.ownerId) }) || []));
+  return list;
 }
 async function collect(a) {
-  const list = [];
-  for (const h of await share(a, 'GET', '/v1.0/m/life/users/homes') || []) list.push(...(await share(a, 'GET', '/v1.0/m/life/ha/home/devices', { homeId: String(h.ownerId) }) || []));
+  const list = await homes((...x) => share(a, ...x));
   await logout();
   keep({ endpoint: a.endpoint, access_token: a.access_token, refresh_token: a.refresh_token, terminal_id: a.terminal_id, until: Date.now() + (a.expire_time || 7200) * 1000 });
   refused = 0; trouble = ''; pollAt = Date.now() + 30000;
-  if (!list.length) throw new Error('Na tym koncie nie ma urządzeń. Udostępnione od innej osoby musi połączyć jej konto');
+  if (!list.length) throw new Error(tr('Na tym koncie nie ma urządzeń. Udostępnione od innej osoby musi połączyć jej konto'));
   return { message: take(list, true) };
 }
 async function logout() {
   const a = account;
   if (!a) return;
   keep(null);
-  await share(a, 'POST', '/v1.0/m/token/terminal/expire', null, { accessToken: a.access_token, terminalId: a.terminal_id }).catch(e => log('wylogowanie z Tuya:', e.message));
+  await share(a, 'POST', '/v1.0/m/token/terminal/expire', null, { accessToken: a.access_token, terminalId: a.terminal_id }).catch(e => log(tr('wylogowanie z Tuya:'), e.message));
 }
 // Zapytanie do konta: treść i odpowiedź są zaszyfrowane kluczem wyliczonym z numeru zapytania i żetonu.
 async function share(a, method, path, query, body) {
@@ -539,7 +548,7 @@ async function share(a, method, path, query, body) {
   headers['X-sign'] = bytes.hex(crypto.hmac(hash, Object.keys(headers).map(k => k + '=' + headers[k]).join('||') + q + b));
   if (b) headers['Content-Type'] = 'application/json';
   const r = await http({ method, url: a.endpoint + path + (q ? '?encdata=' + encodeURIComponent(q) : ''), headers, body: b ? JSON.stringify({ encdata: b }) : undefined, timeout: 15000 });
-  let j; try { j = JSON.parse(r.body); } catch (e) { throw new Error('Tuya odpowiedziała błędem ' + r.status); }
+  let j; try { j = JSON.parse(r.body); } catch (e) { throw new Error(tr('Tuya odpowiedziała błędem ') + r.status); }
   if (!j.success) throw Object.assign(new Error('Tuya: ' + (j.msg || j.code)), { api: true });
   if (typeof j.result !== 'string') return j.result;
   const d = bytes.fromB64(j.result), t = bytes.text(crypto.gcmDecrypt(secret, d.slice(0, 12), d.slice(12), ''));
@@ -549,7 +558,7 @@ async function share(a, method, path, query, body) {
 async function cloudKeys(input) {
   const host = HOSTS[input.region || 'eu'];
   const cid = String(input.accessId || '').trim(), secret = String(input.secret || '').trim();
-  if (!host || !cid || !secret) throw new Error('Wpisz Access ID i Access Secret');
+  if (!host || !cid || !secret) throw new Error(tr('Wpisz Access ID i Access Secret'));
   let token = '';
   const call = async path => {
     const t = String(Date.now());
@@ -557,7 +566,7 @@ async function cloudKeys(input) {
     const headers = { client_id: cid, t, sign_method: 'HMAC-SHA256', sign: bytes.hex(crypto.hmac(secret, text)).toUpperCase() };
     if (token) headers.access_token = token;
     const r = await http({ url: 'https://' + host + path, headers, timeout: 20000 });
-    let j; try { j = JSON.parse(r.body); } catch (e) { throw new Error('Tuya odpowiedziała błędem ' + r.status); }
+    let j; try { j = JSON.parse(r.body); } catch (e) { throw new Error(tr('Tuya odpowiedziała błędem ') + r.status); }
     if (!j.success) throw new Error('Tuya: ' + (j.msg || j.code));
     return j.result;
   };
@@ -570,14 +579,14 @@ async function cloudKeys(input) {
     row = r.last_row_key;
     if (!r.has_more) break;
   }
-  if (!list.length) return { message: 'Konto działa, ale nie ma na nim urządzeń. Połącz projekt z aplikacją Smart Life w zakładce Devices.' };
+  if (!list.length) return { message: tr('Konto działa, ale nie ma na nim urządzeń. Połącz projekt z aplikacją Smart Life w zakładce Devices.') };
   return { message: take(list) };
 }
 
 const target = id => {
   const [dev, dp] = id.split('.');
   const l = links[dev];
-  if (!l) throw new Error('To urządzenie czeka na klucz');
+  if (!l) throw new Error(tr('To urządzenie czeka na klucz'));
   const p = parts(l.dev, l.now || l.dps).find(x => dp ? x.dp === dp : x.dp === '1' || x.dp === '20') || { dp: dp || '1' };
   return { l, p };
 };
@@ -585,7 +594,7 @@ const target = id => {
 module.exports = {
   async start() {
     for (const port of [6666, 6667, 7000]) {
-      try { const u = net.udp(port, (b, ip) => { try { found(b, ip); } catch (e) { log('wykrywanie:', e.message || e); } }); if (port === 7000) caller = u; }
+      try { const u = net.udp(port, (b, ip) => { try { found(b, ip); } catch (e) { log(tr('wykrywanie:'), e.message || e); } }); if (port === 7000) caller = u; }
       catch (e) { log('port', port, e.message || e); }
     }
     connect(); hurry(); search(); watchAccount();
@@ -596,7 +605,7 @@ module.exports = {
   },
   async level(id, _, v) {
     const { l, p } = target(id);
-    if (!p.level) throw new Error('Tego urządzenia nie da się ściemniać');
+    if (!p.level) throw new Error(tr('Tego urządzenia nie da się ściemniać'));
     if (v <= 0) return l.set({ [p.dp]: false });
     const dps = { [p.level]: unpct(p, v) };
     if (!(l.now || {})[p.dp]) dps[p.dp] = true;
@@ -611,23 +620,23 @@ module.exports = {
     if (step === 'scan') return finishLogin();
     if (step === 'cloud') return cloudKeys(input);
     if (step === 'logout') {
-      if (!account) throw new Error('Panel nie jest połączony z kontem');
+      if (!account) throw new Error(tr('Panel nie jest połączony z kontem'));
       await logout(); connect(); publish();
-      return { message: 'Odłączono konto. Urządzenia w sieci domowej działają dalej.' };
+      return { message: tr('Odłączono konto. Urządzenia w sieci domowej działają dalej.') };
     }
     const id = String(input.id || '').trim();
-    if (!id) throw new Error('Wpisz ID urządzenia');
+    if (!id) throw new Error(tr('Wpisz ID urządzenia'));
     if (step === 'forget') {
-      if (!known[id]) throw new Error('Nie mam takiego urządzenia');
+      if (!known[id]) throw new Error(tr('Nie mam takiego urządzenia'));
       delete known[id]; save(); connect();
-      return { message: 'Usunięto.' };
+      return { message: tr('Usunięto.') };
     }
     const key = String(input.key || '').trim();
-    if (bytes.from(key).length !== 16) throw new Error('Klucz lokalny powinien mieć 16 znaków');
+    if (bytes.from(key).length !== 16) throw new Error(tr('Klucz lokalny powinien mieć 16 znaków'));
     if (links[id]) { links[id].stop(); delete links[id]; }
     known[id] = Object.assign({}, known[id], seen[id], { name: String(input.name || '').trim() || 'Tuya ' + id.slice(-5), key });
     if (input.ip) known[id].ip = String(input.ip).trim();
     save(); connect();
-    return { message: known[id].ip ? 'Dodano. Łączę się z urządzeniem.' : 'Dodano. Czekam, aż urządzenie odezwie się w sieci.' };
+    return { message: known[id].ip ? tr('Dodano. Łączę się z urządzeniem.') : tr('Dodano. Czekam, aż urządzenie odezwie się w sieci.') };
   }
 };

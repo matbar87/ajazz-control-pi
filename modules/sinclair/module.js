@@ -3,7 +3,7 @@
 const PORT = 7000, NONCE = bytes.fromHex('5440784449675a516c5e6313'), AAD = 'qualcomm-test';
 const COMMON = { 1: 'a3K8Bx%2r8Y7#xDh', 2: '{yxAHAY_Lm6pbC/<' };
 const COLS = ['Pow', 'Mod', 'SetTem', 'TemUn', 'TemSen', 'WdSpd', 'Quiet', 'Tur', 'Lig', 'SwUpDn', 'SwhSlp', 'Blo', 'SvSt', 'Health'];
-const MODES = ['Automatycznie', 'Chłodzi', 'Osusza', 'Wentyluje', 'Grzeje'], MODE_IDS = ['auto', 'cool', 'dry', 'fan', 'heat'];
+const MODES = [tr('Automatycznie'), tr('Chłodzi'), tr('Osusza'), tr('Wentyluje'), tr('Grzeje')], MODE_IDS = ['auto', 'cool', 'dry', 'fan', 'heat'];
 const FANS = ['auto', '1', '2', '3', '4', '5'];
 const saved = store.get('devices') || {}; // mac → {key, v, name}
 const devs = {};                          // mac → {ip, port, st, seen, wait, off}
@@ -76,36 +76,36 @@ function publish() {
   const out = [];
   for (const mac in devs) {
     const d = devs[mac], st = d.st, on = !!st.Pow, up = online(d), t = room(st);
-    const name = names[mac.slice(-4)] || (saved[mac] || {}).name || 'Klimatyzator ' + mac.slice(-4);
+    const name = names[mac.slice(-4)] || (saved[mac] || {}).name || tr('Klimatyzator ') + mac.slice(-4);
     const deg = st.TemUn ? '°F' : '°', heat = st.Mod !== 3 && st.Mod !== 2;
     out.push({
-      id: mac, name, kind: 'climate', detail: 'klimatyzator', icon: 'ac', link: up ? 'Lokalnie' : 'Brak połączenia', state: up ? on ? 'on' : 'off' : 'offline',
+      id: mac, name, kind: 'climate', detail: tr('klimatyzator'), icon: 'ac', link: up ? tr('Lokalnie') : tr('Brak połączenia'), state: up ? on ? 'on' : 'off' : 'offline',
       big: up && on && heat ? st.SetTem + '°' : '',
-      status: !up ? saved[mac] && saved[mac].key ? 'Brak odpowiedzi' : 'Odmawia sparowania' : [on ? MODES[st.Mod] + (heat ? ` do ${st.SetTem}${deg}` : '') : 'Wyłączony', t !== null ? `w pokoju ${t}°` : ''].filter(Boolean).join(', '),
-      actions: [{ id: 'toggle', label: 'Przełącz' }, { id: 'on', label: 'Włącz' }, { id: 'off', label: 'Wyłącz' }, { id: 'warmer', label: 'Cieplej o 1°' }, { id: 'cooler', label: 'Chłodniej o 1°' },
-        { id: 'mode:cool', label: 'Chłodzenie' }, { id: 'mode:heat', label: 'Grzanie' }, { id: 'mode:dry', label: 'Osuszanie' }, { id: 'mode:fan', label: 'Tylko nawiew' }, { id: 'mode:auto', label: 'Tryb automatyczny' }, { id: 'mode:next', label: 'Następny tryb' },
-        { id: 'fan:next', label: 'Siła nawiewu: następna' }, { id: 'fan:auto', label: 'Nawiew automatyczny' }, { id: 'quiet', label: 'Tryb cichy', on: !!st.Quiet }, { id: 'turbo', label: 'Turbo', on: !!st.Tur }, { id: 'swing', label: 'Ruch żaluzji', on: st.SwUpDn === 1 }, { id: 'sleep', label: 'Tryb nocny', on: !!st.SwhSlp }, { id: 'light', label: 'Wyświetlacz', on: !!st.Lig }].map(a => a.id === 'mode:' + MODE_IDS[st.Mod] ? Object.assign(a, { on: true }) : a),
-      levels: st.TemUn ? [] : [{ id: 'temp', label: 'Temperatura', value: st.SetTem || 22, min: 16, max: 30, unit: '°' }, { id: 'fan', label: 'Nawiew', value: (st.WdSpd || 0) * 20 }]
+      status: !up ? saved[mac] && saved[mac].key ? tr('Brak odpowiedzi') : tr('Odmawia sparowania') : [on ? MODES[st.Mod] + (heat ? tr` do ${st.SetTem}${deg}` : '') : tr('Wyłączony'), t !== null ? tr`w pokoju ${t}°` : ''].filter(Boolean).join(', '),
+      actions: [{ id: 'toggle', label: tr('Przełącz') }, { id: 'on', label: tr('Włącz') }, { id: 'off', label: tr('Wyłącz') }, { id: 'warmer', label: tr('Cieplej o 1°') }, { id: 'cooler', label: tr('Chłodniej o 1°') },
+        { id: 'mode:cool', label: tr('Chłodzenie') }, { id: 'mode:heat', label: tr('Grzanie') }, { id: 'mode:dry', label: tr('Osuszanie') }, { id: 'mode:fan', label: tr('Tylko nawiew') }, { id: 'mode:auto', label: tr('Tryb automatyczny') }, { id: 'mode:next', label: tr('Następny tryb') },
+        { id: 'fan:next', label: tr('Siła nawiewu: następna') }, { id: 'fan:auto', label: tr('Nawiew automatyczny') }, { id: 'quiet', label: tr('Tryb cichy'), on: !!st.Quiet }, { id: 'turbo', label: tr('Turbo'), on: !!st.Tur }, { id: 'swing', label: tr('Ruch żaluzji'), on: st.SwUpDn === 1 }, { id: 'sleep', label: tr('Tryb nocny'), on: !!st.SwhSlp }, { id: 'light', label: tr('Wyświetlacz'), on: !!st.Lig }].map(a => a.id === 'mode:' + MODE_IDS[st.Mod] ? Object.assign(a, { on: true }) : a),
+      levels: st.TemUn ? [] : [{ id: 'temp', label: tr('Temperatura'), value: st.SetTem || 22, min: 16, max: 30, unit: '°' }, { id: 'fan', label: tr('Nawiew'), value: (st.WdSpd || 0) * 20 }]
     });
-    if (t !== null) out.push({ id: mac + '.room', name: name + ': temperatura', kind: 'value', icon: 'thermometer', state: up ? 'info' : 'offline', big: t + '°', label: name, status: `${t}° w pokoju`, detail: 'odczyt' });
+    if (t !== null) out.push({ id: mac + '.room', name: name + tr(': temperatura'), kind: 'value', icon: 'thermometer', state: up ? 'info' : 'offline', big: t + '°', label: name, status: `${t}° w pokoju`, detail: tr('odczyt') });
   }
   entities.set(out);
   const all = Object.values(devs), ok = all.filter(online).length;
-  if (ok < (all.length || 1) && early()) return status('Szukam klimatyzatora', 'busy');
-  status(all.length ? `Połączone klimatyzatory: ${ok} z ${all.length}` : 'Nie widzę klimatyzatora w sieci', all.length > 0 && ok === all.length);
+  if (ok < (all.length || 1) && early()) return status(tr('Szukam klimatyzatora'), 'busy');
+  status(all.length ? tr`Połączone klimatyzatory: ${ok} z ${all.length}` : tr('Nie widzę klimatyzatora w sieci'), all.length > 0 && ok === all.length);
 }
 
 async function send(mac, o) {
   const d = devs[mac], s = saved[mac];
-  if (!d) throw new Error('Klimatyzator jest niedostępny');
-  if (!s || !s.key) throw new Error('Klimatyzator nie dał się jeszcze sparować');
+  if (!d) throw new Error(tr('Klimatyzator jest niedostępny'));
+  if (!s || !s.key) throw new Error(tr('Klimatyzator nie dał się jeszcze sparować'));
   const opt = Object.keys(o);
   for (let n = 0; n < 3; n++) {
     const got = new Promise(ok => { d.wait = () => ok(true); setTimeout(() => ok(false), 1200); });
     post(mac, s.v, s.key, { mac, opt, p: opt.map(k => o[k]), t: 'cmd' }, 0);
     if (await got) { for (const k of opt) { d.st[k] = o[k]; d.hold[k] = Date.now() + 3000; } return publish(); }
   }
-  throw new Error('Klimatyzator nie odpowiada');
+  throw new Error(tr('Klimatyzator nie odpowiada'));
 }
 const setTemp = (mac, t) => send(mac, { TemUn: 0, SetTem: Math.min(Math.max(Math.round(t), 16), 30) });
 
@@ -135,7 +135,7 @@ module.exports = {
     if (a === 'swing') return send(mac, { SwUpDn: st.SwUpDn === 1 ? 0 : 1 });
     if (a === 'sleep') return send(mac, { SwhSlp: st.SwhSlp ? 0 : 1, SlpMod: st.SwhSlp ? 0 : 1 });
     if (a === 'light') return send(mac, { Lig: st.Lig ? 0 : 1 });
-    throw new Error('Nieznane polecenie ' + what);
+    throw new Error(tr('Nieznane polecenie ') + what);
   },
   level(mac, id, v) { return id === 'temp' ? setTemp(mac, v) : send(mac, { WdSpd: Math.round(v / 20), Quiet: 0, Tur: 0 }); }
 };

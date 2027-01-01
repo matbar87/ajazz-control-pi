@@ -1,8 +1,8 @@
 {
   "id": "cast",
   "name": "Chromecast",
-  "version": "1.1.2",
-  "api": 6,
+  "version": "1.2.0",
+  "api": 9,
   "icon": "cast",
   "description": "Telewizory i ekrany z Google Cast.",
   "about": "Uruchamia aplikacje, wyświetla na telewizorze obrazy, filmy i planszę z pogodą, wstrzymuje odtwarzanie i zmienia głośność.",

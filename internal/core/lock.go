@@ -7,9 +7,10 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/matbar87/ajazz-control-pi/internal/config"
-	"github.com/matbar87/ajazz-control-pi/internal/panel"
-	"github.com/matbar87/ajazz-control-pi/internal/render"
+	"github.com/matbar87/klikaros/internal/config"
+	"github.com/matbar87/klikaros/internal/lang"
+	"github.com/matbar87/klikaros/internal/panel"
+	"github.com/matbar87/klikaros/internal/render"
 )
 
 // Blokada panelu: widać wygaszacz, a naciśnięcia nic nie robią. Pierwsze z nich pokazuje, że panel jest zablokowany,
@@ -80,7 +81,7 @@ func (e *Engine) saveLocked() {
 	on := e.locked
 	e.mu.Unlock()
 	if err := e.Cfg.Update(func(c *config.Config) error { c.Locked = on; return nil }); err != nil {
-		log.Printf("zapis blokady: %v", err)
+		log.Printf(lang.T("zapis blokady: %v"), err)
 	}
 }
 
@@ -148,16 +149,16 @@ func (e *Engine) lockLooks(now time.Time) (o Looks) {
 	v := e.unlocking
 	switch left := e.lockedOut.Sub(now); {
 	case !v.open:
-		o = Looks{{State: "info", Icon: "lock", Label: "Blokada"}, {State: "info", Text: "Klawisze nie działają"}, {}, back("Wróć"), {}, {State: "info", Icon: "unlock", Label: "Odblokuj", Bg: green, Fg: white}}
+		o = Looks{{State: "info", Icon: "lock", Label: lang.T("Blokada")}, {State: "info", Text: lang.T("Klawisze nie działają")}, {}, back(lang.T("Wróć")), {}, {State: "info", Icon: "unlock", Label: lang.T("Odblokuj"), Bg: green, Fg: white}}
 		if left > 0 {
-			o[1] = render.Look{State: "info", Text: "Zły kod, poczekaj"}
-			o[unlockKey] = render.Look{State: "info", Big: strconv.Itoa(int(left/time.Second) + 1), Label: "sekund"}
+			o[1] = render.Look{State: "info", Text: lang.T("Zły kod, poczekaj")}
+			o[unlockKey] = render.Look{State: "info", Big: strconv.Itoa(int(left/time.Second) + 1), Label: lang.T("sekund")}
 		}
 	case v.code != "":
 		for i := range o {
 			o[i] = render.Look{State: "info", Big: strconv.Itoa(i + 1), Bar: &render.Bar{Fill: float64(len(v.typed)) / float64(len(v.code))}}
 			if v.bad {
-				o[i].Bg, o[i].Fg, o[i].Label, o[i].Bar = red, white, "Zły kod", nil
+				o[i].Bg, o[i].Fg, o[i].Label, o[i].Bar = red, white, lang.T("Zły kod"), nil
 			}
 		}
 	default:
@@ -169,10 +170,10 @@ func (e *Engine) lockLooks(now time.Time) (o Looks) {
 				o[i] = render.Look{State: "info", Big: strconv.Itoa(n)}
 			}
 		}
-		o[backKey] = back("Wróć")
-		o[v.hint] = render.Look{State: "info", Text: "naciśnij po kolei"}
+		o[backKey] = back(lang.T("Wróć"))
+		o[v.hint] = render.Look{State: "info", Text: lang.T("naciśnij po kolei")}
 		if v.bad {
-			o[v.hint] = render.Look{State: "info", Text: "jeszcze raz od 1", Bg: red, Fg: white}
+			o[v.hint] = render.Look{State: "info", Text: lang.T("jeszcze raz od 1"), Bg: red, Fg: white}
 		}
 	}
 	for i := range o {

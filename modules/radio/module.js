@@ -10,7 +10,7 @@ async function search(path) {
   for (const h of HOSTS) {
     try {
       const r = await http({ url: `https://${h}.api.radio-browser.info/json/${path}`, headers: { 'User-Agent': 'panel-ajazz/1.0' }, timeout: 8000 });
-      if (r.status !== 200) throw new Error('Baza stacji odpowiedziała błędem ' + r.status);
+      if (r.status !== 200) throw new Error(tr('Baza stacji odpowiedziała błędem ') + r.status);
       HOSTS.unshift(...HOSTS.splice(HOSTS.indexOf(h), 1));
       return JSON.parse(r.body);
     } catch (e) { err = e; }
@@ -30,23 +30,23 @@ function publish() {
   const rows = out.map(p => {
     const s = p.state === 'on' && list.find(x => x.url === p.media);
     return {
-      id: 'p.' + p.id, name: 'Radio: ' + p.name, kind: 'player', icon: 'radio', detail: 'radio', state: p.state === 'offline' ? 'offline' : s ? 'on' : 'off', label: s ? s.name : p.name,
-      status: s ? 'Gra ' + s.name : 'Nie gra',
-      actions: [{ id: 'toggle', label: 'Włącz lub wyłącz radio' }, { id: 'next', label: 'Następna stacja' }, { id: 'prev', label: 'Poprzednia stacja' }, { id: 'stop', label: 'Wyłącz radio' }]
-        .concat(list.map(x => ({ id: 'play:' + x.name, label: 'Włącz: ' + x.name })))
+      id: 'p.' + p.id, name: tr('Radio: ') + p.name, kind: 'player', icon: 'radio', detail: 'radio', state: p.state === 'offline' ? 'offline' : s ? 'on' : 'off', label: s ? s.name : p.name,
+      status: s ? tr('Gra ') + s.name : tr('Nie gra'),
+      actions: [{ id: 'toggle', label: tr('Włącz lub wyłącz radio') }, { id: 'next', label: tr('Następna stacja') }, { id: 'prev', label: tr('Poprzednia stacja') }, { id: 'stop', label: tr('Wyłącz radio') }]
+        .concat(list.map(x => ({ id: 'play:' + x.name, label: tr('Włącz: ') + x.name })))
     };
   });
   for (const s of list) {
     const on = out.filter(p => p.state === 'on' && p.media === s.url);
-    rows.push({ id: 's.' + s.name, name: s.name, kind: 'button', icon: 'radio', detail: 'stacja radiowa', state: on.length ? 'on' : 'info', status: on.length ? 'Gra: ' + on.map(p => p.name).join(', ') : 'Nie gra',
-      actions: out.map(p => ({ id: 'on:' + p.id, label: 'Włącz lub wyłącz w: ' + p.name })) });
+    rows.push({ id: 's.' + s.name, name: s.name, kind: 'button', icon: 'radio', detail: tr('stacja radiowa'), state: on.length ? 'on' : 'info', status: on.length ? tr('Gra: ') + on.map(p => p.name).join(', ') : tr('Nie gra'),
+      actions: out.map(p => ({ id: 'on:' + p.id, label: tr('Włącz lub wyłącz w: ') + p.name })) });
   }
   const now = JSON.stringify(rows);
   if (now !== shown) { shown = now; entities.set(rows); }
-  status(!list.length ? 'Dodaj pierwszą stację' : !out.length ? 'Nie widzę głośników. Włącz moduł Sonos lub Chromecast' : `Stacje: ${list.length}, głośniki: ${out.length}`, list.length > 0 && out.length > 0);
+  status(!list.length ? tr('Dodaj pierwszą stację') : !out.length ? tr('Nie widzę głośników. Włącz moduł Sonos lub Chromecast') : tr`Stacje: ${list.length}, głośniki: ${out.length}`, list.length > 0 && out.length > 0);
 }
 async function play(id, s) {
-  if (!s) throw new Error(stations().length ? 'Nie ma już tej stacji' : 'Dodaj stację w ustawieniach modułu');
+  if (!s) throw new Error(stations().length ? tr('Nie ma już tej stacji') : tr('Dodaj stację w ustawieniach modułu'));
   await players.play(id, { url: s.url, type: s.type, title: s.name });
   if (last[id] !== s.name) { last[id] = s.name; store.set('last', last); }
   if (s.uuid) http({ url: `https://${HOSTS[0]}.api.radio-browser.info/json/url/${s.uuid}`, headers: { 'User-Agent': 'panel-ajazz/1.0' } }).catch(() => {}); // baza prosi o zliczanie słuchaczy
@@ -55,36 +55,36 @@ async function play(id, s) {
 module.exports = {
   start() { publish(); setInterval(publish, 1000); },
   async suggest(field, text) {
-    if (field === 'remove') return found.map(s => ({ value: s.name })).concat(own.map(s => ({ value: s.name, note: 'wpisana ręcznie w dodatkowych ustawieniach', fixed: true })));
+    if (field === 'remove') return found.map(s => ({ value: s.name })).concat(own.map(s => ({ value: s.name, note: tr('wpisana ręcznie w dodatkowych ustawieniach'), fixed: true })));
     if (text.length < 3) return null;
     const names = new Set();
-    return (await lookup(text, l => l.length >= 8)).filter(s => !names.has(s.name.toLowerCase()) && names.add(s.name.toLowerCase())).slice(0, 12).map(s => ({ value: s.name, note: [s.country === 'PL' ? '' : s.country, s.about, found.some(x => x.name === s.name) ? 'już dodana' : ''].filter(Boolean).join(', ') }));
+    return (await lookup(text, l => l.length >= 8)).filter(s => !names.has(s.name.toLowerCase()) && names.add(s.name.toLowerCase())).slice(0, 12).map(s => ({ value: s.name, note: [s.country === 'PL' ? '' : s.country, s.about, found.some(x => x.name === s.name) ? tr('już dodana') : ''].filter(Boolean).join(', ') }));
   },
   async setup(step, q) {
     const name = String(q.name || '').trim(), same = x => x.name.toLowerCase() === name.toLowerCase();
-    if (!name) throw new Error('Wpisz nazwę stacji');
+    if (!name) throw new Error(tr('Wpisz nazwę stacji'));
     if (step === 'remove') {
-      if (own.some(same)) throw new Error('Tę stację usuniesz z listy własnych stacji');
-      if (!found.some(same)) throw new Error('Nie masz takiej stacji');
+      if (own.some(same)) throw new Error(tr('Tę stację usuniesz z listy własnych stacji'));
+      if (!found.some(same)) throw new Error(tr('Nie masz takiej stacji'));
       found = found.filter(x => !same(x)); store.set('stations', found); publish();
-      return { message: 'Usunięto: ' + name };
+      return { message: tr('Usunięto: ') + name };
     }
     const list = await lookup(name, l => l.some(same)), s = list.find(same) || list[0];
-    if (!s) throw new Error('Nie znalazłem takiej stacji');
+    if (!s) throw new Error(tr('Nie znalazłem takiej stacji'));
     found = found.filter(x => x.name !== s.name).concat({ name: s.name, url: s.url, type: s.type, uuid: s.uuid }); store.set('stations', found); publish();
     const more = [...new Set(list.map(x => x.name))].filter(n => n !== s.name).slice(0, 4);
-    return { message: `Dodano: ${s.name} (${s.about})` + (more.length ? `. Podobne: ${more.join(', ')}` : '') };
+    return { message: tr`Dodano: ${s.name} (${s.about})` + (more.length ? tr`. Podobne: ${more.join(', ')}` : '') };
   },
   async action(id, what) {
     const list = stations();
     if (id.startsWith('s.')) {
       const s = list.find(x => 's.' + x.name === id), p = players.list().find(x => 'on:' + x.id === what);
-      if (!p) throw new Error('Głośnik jest niedostępny');
+      if (!p) throw new Error(tr('Głośnik jest niedostępny'));
       if (s && p.state === 'on' && p.media === s.url) await players.action(p.id, 'stop'); else await play(p.id, s);
       return publish();
     }
     const p = players.list().find(x => 'p.' + x.id === id);
-    if (!p) throw new Error('Głośnik jest niedostępny');
+    if (!p) throw new Error(tr('Głośnik jest niedostępny'));
     const at = list.findIndex(x => p.state === 'on' && x.url === p.media), n = list.length;
     if (what === 'stop' || what === 'toggle' && at >= 0) await players.action(p.id, 'stop');
     else if (what === 'toggle') await play(p.id, list.find(x => x.name === last[p.id]) || list[0]);

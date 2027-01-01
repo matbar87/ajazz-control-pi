@@ -4,8 +4,9 @@ import (
 	"fmt"
 	"unicode/utf8"
 
-	"github.com/matbar87/ajazz-control-pi/internal/config"
-	"github.com/matbar87/ajazz-control-pi/internal/render"
+	"github.com/matbar87/klikaros/internal/config"
+	"github.com/matbar87/klikaros/internal/lang"
+	"github.com/matbar87/klikaros/internal/render"
 )
 
 // Ustawianie klawiszy i sterowanie urządzeniem działają tak samo: naciska się to, co widać. Lewy dolny klawisz
@@ -50,7 +51,7 @@ func grid(tiles []tile, first [config.Keys]bool, page int, stepBack func()) (out
 			tiles = tiles[1:]
 		}
 	}
-	out[backKey] = tile{back("Wstecz"), stepBack}
+	out[backKey] = tile{back(lang.T("Wstecz")), stepBack}
 	if pages > 1 {
 		out[nextKey].look = render.Look{State: "nav", Icon: "next", Label: fmt.Sprintf("%d z %d", shown+1, pages)}
 	}

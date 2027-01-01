@@ -6,31 +6,31 @@ for (const l of rows(settings.requests)) {
   if (!m) { bad.push(l.split('|')[0].trim()); continue; }
   let id = m[1].trim();
   while (list.some(x => x.id === id)) id += '+';
-  list.push({ id, name: m[1].trim(), method: (m[2] || 'GET').toUpperCase(), url: m[3], body: m[4] || '', last: 'Jeszcze nieużyte' });
+  list.push({ id, name: m[1].trim(), method: (m[2] || 'GET').toUpperCase(), url: m[3], body: m[4] || '', last: tr('Jeszcze nieużyte') });
 }
 
 function publish() {
-  entities.set(list.map(x => ({ id: x.id, name: x.name, kind: 'button', icon: 'send', state: 'info', detail: 'własny adres', status: x.last, actions: [{ id: 'run', label: 'Wywołaj' }] })));
+  entities.set(list.map(x => ({ id: x.id, name: x.name, kind: 'button', icon: 'send', state: 'info', detail: tr('własny adres'), status: x.last, actions: [{ id: 'run', label: tr('Wywołaj') }] })));
 }
 
 module.exports = {
   start() {
     publish();
-    if (bad.length) status('Nie rozumiem wiersza: ' + bad.join(', '), false);
-    else if (!list.length) status('Dodaj pierwsze polecenie', false);
-    else status('Polecenia: ' + list.length);
+    if (bad.length) status(tr('Nie rozumiem wiersza: ') + bad.join(', '), false);
+    else if (!list.length) status(tr('Dodaj pierwsze polecenie'), false);
+    else status(tr('Polecenia: ') + list.length);
   },
   async action(id) {
     const x = list.find(y => y.id === id);
-    if (!x) throw new Error('Nie ma już tego polecenia');
+    if (!x) throw new Error(tr('Nie ma już tego polecenia'));
     const host = /^https?:\/\/(?:[^/@]*@)?([^/:?#]+)/i.exec(x.url)[1].toLowerCase(), headers = {};
     if (x.body) headers['Content-Type'] = /^[[{]/.test(x.body) ? 'application/json' : 'application/x-www-form-urlencoded';
     for (const h of heads) if (h.host === host) headers[h.name] = h.value;
     const p = time.parts(Date.now(), ''), at = `${p.hour}:${String(p.minute).padStart(2, '0')}`;
     try {
       const r = await http({ method: x.method, url: x.url, headers, body: x.body });
-      if (r.status >= 400) throw new Error('serwer odpowiedział błędem ' + r.status);
-      x.last = 'Wykonane o ' + at;
+      if (r.status >= 400) throw new Error(tr('serwer odpowiedział błędem ') + r.status);
+      x.last = tr('Wykonane o ') + at;
     } catch (e) { x.last = `O ${at}: ${e.message}`; throw e; } finally { publish(); }
   }
 };

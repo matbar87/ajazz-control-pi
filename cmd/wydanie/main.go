@@ -21,8 +21,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/matbar87/ajazz-control-pi/internal/modules"
-	"github.com/matbar87/ajazz-control-pi/internal/update"
+	"github.com/matbar87/klikaros/internal/modules"
+	"github.com/matbar87/klikaros/internal/update"
 )
 
 func main() {
@@ -71,7 +71,14 @@ func system(notes, pkg, out string) error {
 	if err != nil {
 		return err
 	}
-	if len(text) > 32<<10 { // panel przyjmuje opis do 64 KB
+	english, err := os.ReadFile(notes + ".en")
+	if err != nil {
+		return err
+	}
+	if first, _, _ := strings.Cut(string(english), "\n"); !strings.HasPrefix(string(text), first+"\n") {
+		return errors.New("WERSJA i WERSJA.en zaczynają się od innych wersji")
+	}
+	if len(text)+len(english) > 32<<10 { // panel przyjmuje opis do 64 KB
 		return errors.New("plik WERSJA jest za długi; usuń z niego najstarsze wersje")
 	}
 	version, _, _ := strings.Cut(string(text), "\n")
@@ -89,7 +96,7 @@ func system(notes, pkg, out string) error {
 	if err != nil {
 		return err
 	}
-	b, err := json.Marshal(map[string]any{"version": version, "file": filepath.Base(pkg), "size": n, "sha256": hex.EncodeToString(h.Sum(nil)), "changes": string(text)})
+	b, err := json.Marshal(map[string]any{"version": version, "file": filepath.Base(pkg), "size": n, "sha256": hex.EncodeToString(h.Sum(nil)), "changes": string(text), "changes_en": string(english)})
 	if err != nil {
 		return err
 	}
@@ -111,7 +118,7 @@ func store(dir, out string) error {
 			return err
 		}
 		h := sha256.Sum256(b)
-		it := update.Item{Manifest: p.Manifest, File: p.Manifest.ID + "-" + p.Manifest.Version + ".json", Size: int64(len(b)), SHA256: hex.EncodeToString(h[:])}
+		it := update.Item{Manifest: p.Manifest, File: p.Manifest.ID + "-" + p.Manifest.Version + ".json", Size: int64(len(b)), SHA256: hex.EncodeToString(h[:]), English: p.Labels()}
 		if err := os.WriteFile(filepath.Join(out, it.File), b, 0o644); err != nil {
 			return err
 		}

@@ -22,7 +22,7 @@ async function soap(ip, svc, action, args) {
   });
   if (r.status !== 200) {
     const code = xml.tag(r.body, 'errorCode');
-    throw new Error(code === '701' ? 'Głośnik nie ma teraz czego odtworzyć' : 'Głośnik odmówił, błąd ' + (code || r.status));
+    throw new Error(code === '701' ? tr('Głośnik nie ma teraz czego odtworzyć') : tr('Głośnik odmówił, błąd ') + (code || r.status));
   }
   return r.body;
 }
@@ -55,7 +55,9 @@ const track = (ip, didl) => ({ name: xml.tag(didl, 'title'), detail: xml.tag(did
 
 // around czyta z kolejki głośnika utwory przed bieżącym i po nim.
 async function around(c, s, n) {
-  if (!/^x-rincon-queue:/.test(xml.tag(await av(c.ip, 'GetMediaInfo'), 'CurrentURI'))) return s.queue = null; // radio albo Spotify Connect
+  const queue = /^x-rincon-queue:/.test(xml.tag(await av(c.ip, 'GetMediaInfo'), 'CurrentURI'));
+  if (s.fav && s.fav.radio === queue && Date.now() - s.fav.at > 5000) s.fav = null; // ktoś włączył coś innego niż ostatnie ulubione z panelu
+  if (!queue) return s.queue = null; // radio albo Spotify Connect
   const from = Math.max(n - 11, 0);
   const didl = xml.tag(await soap(c.ip, 'cd', 'Browse', { ObjectID: 'Q:0', BrowseFlag: 'BrowseDirectChildren', Filter: '*', StartingIndex: from, RequestedCount: 41, SortCriteria: '' }), 'Result');
   s.queue = (didl.match(/<item[\s>][\s\S]*?<\/item>/g) || []).map((i, k) => Object.assign({ id: String(from + k + 1) }, track(c.ip, i)));
@@ -67,6 +69,8 @@ async function favourites() {
   try {
     const didl = xml.tag(await soap(z.ip, 'cd', 'Browse', { ObjectID: 'FV:2', BrowseFlag: 'BrowseDirectChildren', Filter: '*', StartingIndex: 0, RequestedCount: 50, SortCriteria: '' }), 'Result');
     favs = (didl.match(/<item[\s>][\s\S]*?<\/item>/g) || []).map(i => ({ id: xml.attr(i, 'id').replace('/', '_'), title: xml.tag(i, 'title'), uri: xml.tag(i, 'res'), meta: xml.tag(i, 'resMD'), detail: xml.tag(i, 'description'), art: art(z.ip, xml.tag(i, 'albumArtURI')) })).filter(f => f.uri);
+    for (const f of favs) f.kind = (/object\.container\.(album|playlist)/.exec(f.meta) || /(album|playlist|savedqueues)/i.exec(f.uri) || [])[1];
+    for (const f of favs) f.kind = f.kind === 'savedqueues' ? 'playlist' : (f.kind || '').toLowerCase();
   } catch (e) { log('ulubione:', e.message); }
 }
 
@@ -121,46 +125,50 @@ async function poll() {
 // browse to listy, po których chodzi pokrętło. Kolejkę zna tylko główny głośnik grupy.
 function browse(z, s) {
   const out = [], q = (live[coordOf(z).uuid] || {}).queue || [], at = q.findIndex(x => +x.id === s.n);
-  if (s.card && at >= 0) out.push({ id: 'songs', label: 'Wybór utworu', at, items: q });
-  else if (s.card && s.len) out.push({ id: 'songs', label: 'Wybór utworu', at: 1, items: [{ id: 'prev', name: 'Poprzedni utwór' }, Object.assign({ id: 'now' }, s.card), { id: 'next', name: 'Następny utwór' }] });
-  if (favs.length) out.push({ id: 'favs', label: 'Wybór z ulubionych Sonos', at: -1, items: favs.map(f => ({ id: f.id, name: f.title, detail: f.detail, art: f.art })) });
+  if (s.card && at >= 0) out.push({ id: 'songs', label: tr('Wybór utworu'), at, items: q });
+  else if (s.card && s.len) out.push({ id: 'songs', label: tr('Wybór utworu'), at: 1, items: [{ id: 'prev', name: tr('Poprzedni utwór') }, Object.assign({ id: 'now' }, s.card), { id: 'next', name: tr('Następny utwór') }] });
+  const last = (live[coordOf(z).uuid] || {}).fav, add = (id, label, empty, of) => out.push({ id, label, empty, at: of.findIndex(f => last && f.id === last.id), items: of.map(f => ({ id: f.id, name: f.title, detail: f.detail, art: f.art })) });
+  add('albums', tr('Wybór albumu'), tr('Dodaj albumy do ulubionych w aplikacji Sonos'), favs.filter(f => f.kind === 'album'));
+  add('playlists', tr('Wybór playlisty'), tr('Dodaj playlisty do ulubionych w aplikacji Sonos'), favs.filter(f => f.kind === 'playlist'));
+  add('favs', tr('Wybór z ulubionych Sonos'), tr('Dodaj coś do ulubionych w aplikacji Sonos'), favs);
   return out;
 }
 
 function publish() {
   const list = rooms().map(z => {
     const s = live[z.uuid] || {};
-    const what = s.muted ? 'Wyciszony' : s.playing ? 'Gra' : 'Pauza';
+    const what = s.muted ? tr('Wyciszony') : s.playing ? tr('Gra') : tr('Pauza');
     return {
-      id: z.uuid, name: z.name, kind: 'speaker', detail: 'głośnik', link: s.ok ? 'Lokalnie' : 'Brak połączenia',
+      id: z.uuid, name: z.name, kind: 'speaker', detail: tr('głośnik'), link: s.ok ? tr('Lokalnie') : tr('Brak połączenia'),
       icon: s.muted ? 'mute' : 'speaker', big: s.muted ? '' : s.volume + '%', state: !s.ok ? 'offline' : s.playing ? 'on' : 'off',
       plays: true, media: s.sent && s.playing ? s.sent.url : '',
       card: s.card, lists: browse(z, s),
-      status: !s.ok ? 'Brak odpowiedzi' : `${what}, ${s.volume}%` + (s.playing && s.title ? `: ${s.title}` : ''),
-      actions: [{ id: 'toggle', label: 'Odtwórz lub wstrzymaj' }, { id: 'mute', label: 'Wycisz lub przywróć', on: !!s.muted }, { id: 'next', label: 'Następny utwór' },
-        { id: 'prev', label: 'Poprzedni utwór' }, { id: 'play', label: 'Odtwórz' }, { id: 'pause', label: 'Wstrzymaj' }],
-      levels: [{ id: 'volume', label: 'Głośność', value: s.volume || 0 }, { id: 'position', label: 'Przewijanie', unit: 'time', value: s.pos || 0, max: s.len || 0, at: s.playing ? s.at : 0 }]
+      status: !s.ok ? tr('Brak odpowiedzi') : `${what}, ${s.volume}%` + (s.playing && s.title ? `: ${s.title}` : ''),
+      actions: [{ id: 'toggle', label: tr('Odtwórz lub wstrzymaj') }, { id: 'mute', label: tr('Wycisz lub przywróć'), on: !!s.muted }, { id: 'next', label: tr('Następny utwór') },
+        { id: 'prev', label: tr('Poprzedni utwór') }, { id: 'play', label: tr('Odtwórz') }, { id: 'pause', label: tr('Wstrzymaj') }],
+      levels: [{ id: 'volume', label: tr('Głośność'), value: s.volume || 0 }, { id: 'position', label: tr('Przewijanie'), unit: 'time', value: s.pos || 0, max: s.len || 0, at: s.playing ? s.at : 0 }]
     };
   });
   for (const z of rooms()) {
     const s = live[z.uuid] || {};
-    list.push({ id: z.uuid + '.cover', name: z.name + ': okładka', kind: 'cover', detail: 'okładka', icon: 'note', link: s.ok ? 'Lokalnie' : 'Brak połączenia', state: !s.ok ? 'offline' : s.playing ? 'info' : 'off',
-      label: s.card ? s.card.name : 'Cisza', card: s.card, status: !s.ok ? 'Brak odpowiedzi' : s.card ? s.card.name + (s.card.detail ? ', ' + s.card.detail : '') : 'Nic nie gra',
-      actions: [{ id: 'toggle', label: 'Odtwórz lub wstrzymaj' }, { id: '@cover', label: 'Pokaż dużą okładkę' }, { id: 'next', label: 'Następny utwór' }, { id: 'prev', label: 'Poprzedni utwór' }] });
+    list.push({ id: z.uuid + '.cover', name: z.name + tr(': okładka'), kind: 'cover', detail: tr('okładka'), icon: 'note', link: s.ok ? tr('Lokalnie') : tr('Brak połączenia'), state: !s.ok ? 'offline' : s.playing ? 'info' : 'off',
+      label: s.card ? s.card.name : tr('Cisza'), card: s.card, status: !s.ok ? tr('Brak odpowiedzi') : s.card ? s.card.name + (s.card.detail ? ', ' + s.card.detail : '') : tr('Nic nie gra'),
+      actions: [{ id: 'toggle', label: tr('Odtwórz lub wstrzymaj') }, { id: '@cover', label: tr('Pokaż dużą okładkę') }, { id: 'next', label: tr('Następny utwór') }, { id: 'prev', label: tr('Poprzedni utwór') }] });
   }
   for (const f of favs) list.push({
-    id: 'fav.' + f.id, name: f.title, kind: 'button', detail: 'ulubione Sonos', state: 'info', icon: 'playlist', link: 'Lokalnie',
-    actions: rooms().map(z => ({ id: 'play:' + z.uuid, label: 'Włącz w: ' + z.name }))
+    id: 'fav.' + f.id, name: f.title, kind: 'button', detail: tr('ulubione Sonos'), state: 'info', icon: 'playlist', link: tr('Lokalnie'),
+    actions: rooms().map(z => ({ id: 'play:' + z.uuid, label: tr('Włącz w: ') + z.name }))
   });
   entities.set(list);
   const n = rooms().length;
-  if (!n && early()) return status('Szukam głośników', 'busy');
-  status(n ? `Głośniki: ${rooms().map(z => z.name).join(', ')}` : 'Nie widzę głośników w sieci', n > 0);
+  if (!n && early()) return status(tr('Szukam głośników'), 'busy');
+  status(n ? tr`Głośniki: ${rooms().map(z => z.name).join(', ')}` : tr('Nie widzę głośników w sieci'), n > 0);
 }
 
 async function playFav(f, z) {
-  const c = coordOf(z), meta = { CurrentURIMetaData: f.meta };
-  if (/^x-(sonosapi-(stream|radio|hls)|rincon-mp3radio)/.test(f.uri)) await av(c.ip, 'SetAVTransportURI', Object.assign({ CurrentURI: f.uri }, meta));
+  const c = coordOf(z), meta = { CurrentURIMetaData: f.meta }, radio = /^x-(sonosapi-(stream|radio|hls)|rincon-mp3radio)/.test(f.uri);
+  (live[c.uuid] = live[c.uuid] || {}).fav = { id: f.id, radio, at: Date.now() };
+  if (radio) await av(c.ip, 'SetAVTransportURI', Object.assign({ CurrentURI: f.uri }, meta));
   else {
     await av(c.ip, 'RemoveAllTracksFromQueue');
     await av(c.ip, 'AddURIToQueue', { EnqueuedURI: f.uri, EnqueuedURIMetaData: f.meta, DesiredFirstTrackNumberEnqueued: 0, EnqueueAsNext: 1 });
@@ -168,13 +176,13 @@ async function playFav(f, z) {
   }
   await av(c.ip, 'Play', { Speed: 1 });
 }
-const room = id => { const z = zones.find(x => x.uuid === id); if (!z) throw new Error('Głośnik jest niedostępny'); return z; };
+const room = id => { const z = zones.find(x => x.uuid === id); if (!z) throw new Error(tr('Głośnik jest niedostępny')); return z; };
 
 const born = time.mono(), early = () => time.mono() - born < 12000; // tuż po starcie urządzenia dopiero się zgłaszają
 module.exports = {
   start() {
     if (settings.ip) hosts.add(String(settings.ip).trim());
-    status('Szukam głośników', 'busy');
+    status(tr('Szukam głośników'), 'busy');
     const hit = ip => { if (!hosts.has(ip)) { hosts.add(ip); if (!zones.length) poll(); } };
     net.mdns('_sonos._tcp', s => hit(s.ip));
     const ssdp = net.udp(0, (b, ip) => { if (/Sonos|ZonePlayer/.test(bytes.text(b))) hit(ip); });
@@ -187,14 +195,14 @@ module.exports = {
     id = id.replace(/\.cover$/, '');
     if (id.startsWith('fav.')) {
       const f = favs.find(x => 'fav.' + x.id === id);
-      if (!f) throw new Error('Nie ma już tej pozycji w ulubionych');
+      if (!f) throw new Error(tr('Nie ma już tej pozycji w ulubionych'));
       await playFav(f, room(what.slice(5)));
       return void setTimeout(poll, 500);
     }
     const z = room(id), c = coordOf(z), s = live[z.uuid] || {};
-    if (what === 'pick:favs') {
+    if (/^pick:(favs|albums|playlists)$/.test(what)) {
       const f = favs.find(x => x.id === value);
-      if (!f) throw new Error('Nie ma już tej pozycji w ulubionych');
+      if (!f) throw new Error(tr('Nie ma już tej pozycji w ulubionych'));
       await playFav(f, z);
       return void setTimeout(poll, 500);
     }

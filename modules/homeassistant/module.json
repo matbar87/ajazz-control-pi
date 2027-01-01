@@ -1,8 +1,8 @@
 {
   "id": "homeassistant",
   "name": "Home Assistant",
-  "version": "1.0.1",
-  "api": 1,
+  "version": "1.1.0",
+  "api": 9,
   "icon": "home",
   "description": "Wszystko, co masz w Home Assistant.",
   "about": "Pobiera listę urządzeń i ich stany z działającego serwera Home Assistant. Zmiany widać po kilku sekundach.",

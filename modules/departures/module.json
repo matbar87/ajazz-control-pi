@@ -1,8 +1,8 @@
 {
   "id": "departures",
   "name": "Odjazdy",
-  "version": "1.0.1",
-  "api": 6,
+  "version": "1.1.0",
+  "api": 9,
   "icon": "bus",
   "description": "Najbliższy autobus, tramwaj lub pociąg.",
   "about": "Odlicza minuty do odjazdu z wybranego przystanku. Rozkłady i opóźnienia podaje Transitous (transitous.org), wolny serwis prowadzony przez wolontariuszy. Nie ma w nim wszystkich miast, a opóźnienia zna tylko tam, gdzie udostępnia je przewoźnik.",

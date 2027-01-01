@@ -27,11 +27,12 @@ import (
 
 	"golang.org/x/net/dns/dnsmessage"
 
-	"github.com/matbar87/ajazz-control-pi/internal/config"
+	"github.com/matbar87/klikaros/internal/config"
+	"github.com/matbar87/klikaros/internal/lang"
 )
 
 const (
-	APName = "Ajazz-Setup"
+	APName = "KlikarOS-Setup"
 	APIP   = "192.168.4.1"
 )
 
@@ -151,7 +152,7 @@ func (m *Manager) Submit(c Creds) error {
 		m.mu.Unlock()
 		return nil
 	default:
-		return errors.New("poprzednia próba połączenia jeszcze trwa")
+		return errors.New(lang.T("poprzednia próba połączenia jeszcze trwa"))
 	}
 }
 
@@ -175,7 +176,7 @@ func (m *Manager) loadPass() string {
 	}
 	p := digits(8)
 	if err := config.WriteFile(file, []byte(p)); err != nil {
-		log.Printf("zapis hasła sieci: %v", err)
+		log.Printf(lang.T("zapis hasła sieci: %v"), err)
 	}
 	return p
 }
@@ -194,7 +195,7 @@ func (m *Manager) Run(ctx context.Context) {
 	if b, err := os.ReadFile(file); err == nil {
 		if c, ok := parseWifiTxt(string(b)); ok {
 			if err := m.save(c); err != nil {
-				log.Printf("zapis Wi-Fi: %v", err)
+				log.Printf(lang.T("zapis Wi-Fi: %v"), err)
 			} else {
 				m.dropWifiTxt(file) // hasło nie powinno zostać jawnie na karcie
 			}
@@ -206,7 +207,7 @@ func (m *Manager) Run(ctx context.Context) {
 			if m.wiredIP() != "" {
 				m.noWifi("", "")
 			} else if i >= 15 {
-				m.set(func(s *Status) { *s = Status{Mode: "off", Error: "Nie znalazłem karty Wi-Fi"} })
+				m.set(func(s *Status) { *s = Status{Mode: "off", Error: lang.T("Nie znalazłem karty Wi-Fi")} })
 			}
 			wait(ctx, 2*time.Second)
 		}
@@ -269,7 +270,7 @@ func (m *Manager) Run(ctx context.Context) {
 func (m *Manager) dropWifiTxt(file string) {
 	_ = syscall.Mount("", m.Boot, "", syscall.MS_REMOUNT, "")
 	if err := os.Remove(file); err != nil {
-		log.Printf("usuwanie wifi.txt: %v", err)
+		log.Printf(lang.T("usuwanie wifi.txt: %v"), err)
 	}
 	syscall.Sync()
 	_ = syscall.Mount("", m.Boot, "", syscall.MS_REMOUNT|syscall.MS_RDONLY, "")
@@ -277,7 +278,7 @@ func (m *Manager) dropWifiTxt(file string) {
 
 type newCreds struct{ Creds }
 
-func (*newCreds) Error() string { return "zmiana sieci" }
+func (*newCreds) Error() string { return lang.T("zmiana sieci") }
 
 func wait(ctx context.Context, d time.Duration) {
 	select {
@@ -355,7 +356,7 @@ func (m *Manager) supplicant(ctx context.Context, iface, conf string) (<-chan st
 		}
 		select {
 		case <-done:
-			return nil, errors.New("wpa_supplicant się nie uruchomił")
+			return nil, errors.New(lang.T("wpa_supplicant się nie uruchomił"))
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
@@ -403,14 +404,15 @@ func (m *Manager) client(parent context.Context, iface string, c Creds, fresh *b
 	if *fresh {
 		limit = 45 * time.Second
 	}
+	awake := false // po każdym ponownym połączeniu karta mogła wrócić do oszczędzania energii
 	down := time.Now()
-	reason := "Nie widzę sieci " + c.SSID
+	reason := lang.T("Nie widzę sieci ") + c.SSID
 	for {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-sup:
-			return errors.New("wpa_supplicant zakończył działanie")
+			return errors.New(lang.T("wpa_supplicant zakończył działanie"))
 		case n := <-m.submit:
 			return &newCreds{n}
 		case <-time.After(time.Second):
@@ -421,21 +423,31 @@ func (m *Manager) client(parent context.Context, iface string, c Creds, fresh *b
 		}
 		for _, l := range ctl.log {
 			if strings.Contains(l, "WRONG_KEY") {
-				reason = "Hasło do sieci " + c.SSID + " jest nieprawidłowe"
+				reason = lang.T("Hasło do sieci ") + c.SSID + lang.T(" jest nieprawidłowe")
 			}
 		}
 		ctl.log = nil
 		ip := ""
 		if strings.Contains(st, "wpa_state=COMPLETED") {
-			if ip = ipv4(iface); ip == "" && !strings.Contains(reason, "nieprawidłowe") {
-				reason = "Router nie przydzielił adresu"
+			if ip = ipv4(iface); ip == "" && !strings.Contains(reason, lang.T("nieprawidłowe")) {
+				reason = lang.T("Router nie przydzielił adresu")
+			}
+		}
+		if ip == "" {
+			awake = false
+		} else if !awake {
+			awake = true
+			if err := stayAwake(iface); err != nil {
+				log.Printf(lang.T("sieć: oszczędzanie energii Wi-Fi zostało włączone: %v"), err)
+			} else {
+				log.Print(lang.T("sieć: oszczędzanie energii Wi-Fi wyłączone"))
 			}
 		}
 		if ip != "" {
 			down = time.Now()
 			if *fresh {
 				if err := m.save(c); err != nil {
-					log.Printf("zapis Wi-Fi: %v", err)
+					log.Printf(lang.T("zapis Wi-Fi: %v"), err)
 				}
 				*fresh = false
 				limit = 3 * time.Minute
@@ -451,7 +463,7 @@ func (m *Manager) client(parent context.Context, iface string, c Creds, fresh *b
 		} else {
 			m.noWifi(c.SSID, "")
 		}
-		if time.Since(down) > limit || *fresh && strings.Contains(reason, "nieprawidłowe") {
+		if time.Since(down) > limit || *fresh && strings.Contains(reason, lang.T("nieprawidłowe")) {
 			return errors.New(reason)
 		}
 	}
@@ -471,7 +483,7 @@ func (m *Manager) wired(ctx context.Context) {
 	for ; ctx.Err() == nil; wait(ctx, 3*time.Second) {
 		for n := range cards { // wyjęta karta może wrócić pod tą samą nazwą
 			if _, err := os.Stat("/sys/class/net/" + n); err != nil {
-				log.Printf("sieć: karta przewodowa %s zniknęła", n)
+				log.Printf(lang.T("sieć: karta przewodowa %s zniknęła"), n)
 				delete(cards, n)
 			}
 		}
@@ -488,7 +500,7 @@ func (m *Manager) wired(ctx context.Context) {
 				continue
 			}
 			cards[n] = true
-			log.Printf("sieć: karta przewodowa %s", n)
+			log.Printf(lang.T("sieć: karta przewodowa %s"), n)
 			if err := run("ip", "link", "set", n, "up"); err != nil {
 				log.Print(err)
 			}
@@ -570,7 +582,7 @@ func (m *Manager) setup(parent context.Context, iface string, limit time.Duratio
 	}
 	sup, err := m.supplicant(ctx, iface, apConf(pass))
 	if err != nil {
-		log.Printf("własna sieć Wi-Fi: %v", err)
+		log.Printf(lang.T("własna sieć Wi-Fi: %v"), err)
 		wait(ctx, 10*time.Second)
 		return Creds{}, false
 	}
@@ -589,7 +601,7 @@ func (m *Manager) setup(parent context.Context, iface string, limit time.Duratio
 	}
 	go captiveDNS(ctx)
 	m.set(func(s *Status) { s.Mode, s.SSID, s.IP, s.Password = "setup", APName, APIP, pass })
-	log.Printf("sieć: czekam na konfigurację w sieci %s, hasło %s", APName, pass)
+	log.Printf(lang.T("sieć: czekam na konfigurację w sieci %s, hasło %s"), APName, pass)
 	for start := time.Now(); limit == 0 || time.Since(start) < limit; {
 		select {
 		case c := <-m.submit:

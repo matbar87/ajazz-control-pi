@@ -9,10 +9,12 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/matbar87/klikaros/internal/lang"
 )
 
 // APIVersion to wersja funkcji dostępnych dla modułów.
-const APIVersion = 8
+const APIVersion = 9
 
 // Field to pole formularza w ustawieniach modułu.
 type Field struct {
@@ -89,6 +91,87 @@ type Manifest struct {
 type Package struct {
 	Manifest Manifest `json:"manifest"`
 	Code     string   `json:"code"`
+	// English to angielskie teksty modułu; kluczem jest polski tekst z manifestu albo kodu.
+	English map[string]string `json:"en,omitempty"`
+}
+
+// In podaje manifest z tekstami w wybranym języku.
+func (m Manifest) In(en map[string]string) Manifest {
+	if len(en) == 0 || lang.Get() != lang.EN {
+		return m
+	}
+	t := func(p *string) { *p = lang.From(en, *p) }
+	fields := func(list []Field) []Field {
+		list = slices.Clone(list)
+		for i := range list {
+			f := &list[i]
+			t(&f.Label)
+			t(&f.Help)
+			if s, ok := f.Default.(string); ok {
+				f.Default = lang.From(en, s)
+			}
+			f.Options = slices.Clone(f.Options)
+			for j := range f.Options {
+				t(&f.Options[j].Label)
+			}
+			f.Columns = slices.Clone(f.Columns)
+			for j := range f.Columns {
+				t(&f.Columns[j].Label)
+				t(&f.Columns[j].Hint)
+			}
+		}
+		return list
+	}
+	for _, p := range []*string{&m.Name, &m.Description, &m.About, &m.Needs} {
+		t(p)
+	}
+	m.Settings = fields(m.Settings)
+	m.Setup = slices.Clone(m.Setup)
+	for i := range m.Setup {
+		s := &m.Setup[i]
+		t(&s.Label)
+		t(&s.Help)
+		t(&s.Button)
+		s.Fields = fields(s.Fields)
+		if s.Link != nil {
+			l := *s.Link
+			t(&l.Label)
+			s.Link = &l
+		}
+		if s.Copy != nil {
+			c := *s.Copy
+			t(&c.Label)
+			s.Copy = &c
+		}
+	}
+	return m
+}
+
+// Labels podaje teksty, które należą do manifestu; sklep nie potrzebuje pozostałych.
+func (p *Package) Labels() map[string]string {
+	b, _ := json.Marshal(p.Manifest)
+	var x any
+	_ = json.Unmarshal(b, &x)
+	out := map[string]string{}
+	var walk func(any)
+	walk = func(x any) {
+		switch v := x.(type) {
+		case string:
+			if t, ok := p.English[v]; ok {
+				out[v] = t
+			}
+		case []any:
+			for _, y := range v {
+				walk(y)
+			}
+		case map[string]any:
+			for _, y := range v {
+				walk(y)
+			}
+		}
+	}
+	walk(x)
+	return out
 }
 
 var idRE = regexp.MustCompile(`^[a-z][a-z0-9-]{1,30}$`)
@@ -99,12 +182,12 @@ func ParseVersion(s string) ([3]int, error) {
 	var v [3]int
 	parts := strings.Split(strings.TrimPrefix(s, "v"), ".")
 	if len(parts) != 3 {
-		return v, fmt.Errorf("wersja %q powinna mieć postać 1.2.3", s)
+		return v, fmt.Errorf(lang.T("wersja %q powinna mieć postać 1.2.3"), s)
 	}
 	for i, p := range parts {
 		n, err := strconv.Atoi(p)
 		if err != nil || n < 0 {
-			return v, fmt.Errorf("wersja %q powinna mieć postać 1.2.3", s)
+			return v, fmt.Errorf(lang.T("wersja %q powinna mieć postać 1.2.3"), s)
 		}
 		v[i] = n
 	}
@@ -131,25 +214,25 @@ func Newer(a, b string) bool {
 
 func (m *Manifest) Validate() error {
 	if !idRE.MatchString(m.ID) || m.ID == "core" {
-		return fmt.Errorf("niedozwolony identyfikator modułu %q", m.ID)
+		return fmt.Errorf(lang.T("niedozwolony identyfikator modułu %q"), m.ID)
 	}
 	if m.Name == "" {
-		return errors.New("moduł nie ma nazwy")
+		return errors.New(lang.T("moduł nie ma nazwy"))
 	}
 	if _, err := ParseVersion(m.Version); err != nil {
 		return err
 	}
 	if m.API < 1 || m.API > APIVersion {
-		return fmt.Errorf("moduł %s wymaga nowszej wersji systemu", m.Name)
+		return fmt.Errorf(lang.T("moduł %s wymaga nowszej wersji systemu"), m.Name)
 	}
 	for _, h := range m.Permissions.HTTP {
 		if !hostRE.MatchString(h) {
-			return fmt.Errorf("niedozwolony adres serwera %q", h)
+			return fmt.Errorf(lang.T("niedozwolony adres serwera %q"), h)
 		}
 	}
 	for _, s := range m.Setup {
 		if s.Link != nil && !strings.HasPrefix(s.Link.URL, "https://") {
-			return fmt.Errorf("niedozwolony odnośnik %q", s.Link.URL)
+			return fmt.Errorf(lang.T("niedozwolony odnośnik %q"), s.Link.URL)
 		}
 	}
 	return nil
@@ -161,7 +244,7 @@ func ParsePackage(b []byte) (Package, error) {
 		return p, err
 	}
 	if p.Code == "" {
-		return p, errors.New("moduł nie zawiera kodu")
+		return p, errors.New(lang.T("moduł nie zawiera kodu"))
 	}
 	return p, p.Manifest.Validate()
 }

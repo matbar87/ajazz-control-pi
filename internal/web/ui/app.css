@@ -33,12 +33,14 @@ fieldset>.col{width:100%;gap:10px}.entry{border:1px solid #C6CED3;border-radius:
 .calib{display:grid;gap:12px;border:1px solid var(--line);border-radius:12px;padding:14px}.calib[hidden]{display:none}.six{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.six .btn{display:grid;gap:2px;padding:8px 4px;height:auto;align-content:start}.six small{font-weight:500;font-size:14px}.arrows{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.arrows .btn{font-size:22px}.arrows.two{grid-template-columns:1fr 1fr}.arrows.two .btn{font-size:16px}.calib [aria-pressed=true]{background:var(--blue);color:#fff;border-color:var(--blue)}
 .hints small,.kept small{display:block;font-weight:500;font-size:14px;color:var(--dim)}.hints .hint{display:block;padding:10px 12px}.kept{gap:8px}.kept .row{flex-wrap:nowrap}.kept .grow{font-weight:600;overflow-wrap:anywhere}
 .f input:not([type=range]),.f select,.f textarea{min-height:44px;width:100%;border:1.5px solid var(--line);border-radius:6px;padding:0 10px;font-size:16px;font-weight:500;background:#fff}
+.f .by{display:flex;align-items:center;gap:10px;font-weight:500}.f .by input:not([type=range]){width:110px}
 .f textarea{padding:8px 10px;min-height:90px;resize:vertical}
 .f input[type=range]{width:100%;min-height:40px;margin:0;accent-color:var(--blue)}
 .check{display:flex;align-items:center;gap:10px;min-height:42px;font-weight:500}
 .check input{width:20px;height:20px;margin:0;flex:none;accent-color:var(--blue)}
 header{background:var(--dark);color:var(--light);display:flex;flex-wrap:wrap;align-items:center;gap:6px 24px;padding:10px 24px}
-header b{font:700 21px BarlowSC,sans-serif}
+header b{font:700 21px BarlowSC,sans-serif;display:flex;align-items:center;gap:9px}header b img{border-radius:8px}
+.about{display:flex;gap:14px;align-items:center}.about p{margin:2px 0}
 header nav{display:flex;flex-wrap:wrap;gap:4px;flex:1 1 380px}
 header nav a{display:flex;align-items:center;min-height:42px;padding:0 14px;border-radius:6px;color:var(--light);font-weight:600;text-decoration:none}
 header nav a[aria-current]{background:var(--light);color:var(--ink)}
@@ -127,6 +129,7 @@ progress{width:100%;height:12px;accent-color:var(--amber)}
 pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;max-height:340px;overflow:auto;background:#fff;padding:12px;border-radius:6px}
 /* logowanie */
 .gate{max-width:430px;margin:0 auto;padding:56px 24px 32px;display:flex;flex-direction:column;gap:20px}
+.logo{align-self:flex-start}
 .gate .btn{min-height:52px;font-size:18px}
 .code{letter-spacing:.25em;font-size:28px!important;font-weight:700!important;min-height:58px!important}
 #toast{position:fixed;z-index:20;left:50%;bottom:22px;transform:translateX(-50%);background:var(--dark);color:#fff;padding:12px 20px;border-radius:8px;font-weight:600;max-width:min(560px,92vw);box-shadow:0 6px 24px #0004;visibility:hidden;pointer-events:none}

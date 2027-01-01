@@ -42,6 +42,7 @@ type List struct {
 	Label string `json:"label"`
 	At    int    `json:"at"` // numer pozycji, która gra; -1, gdy żadna z listy
 	Items []Item `json:"items,omitempty"`
+	Empty string `json:"empty,omitempty"` // co powiedzieć, gdy lista jest pusta
 }
 
 func (x *Entity) list(id string) *List {

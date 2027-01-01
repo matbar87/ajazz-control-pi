@@ -5,12 +5,14 @@ import (
 	"crypto/subtle"
 	"encoding/binary"
 	"errors"
+
+	"github.com/matbar87/klikaros/internal/lang"
 )
 
 // ccmOpen odszyfrowuje AES-CCM (RFC 3610), którego nie ma w bibliotece Go.
 // Dane kończą się podpisem o długości tag bajtów.
 func ccmOpen(b cipher.Block, nonce, data, aad []byte, tag int) ([]byte, error) {
-	bad := errors.New("nie udało się odszyfrować danych, klucz jest zły")
+	bad := errors.New(lang.T("nie udało się odszyfrować danych, klucz jest zły"))
 	q := 15 - len(nonce) // długość pola z rozmiarem
 	if q < 2 || q > 8 || tag < 4 || tag > 16 || tag%2 != 0 || len(data) < tag || len(data) > 1<<16-1 || len(aad) >= 0xFF00 {
 		return nil, bad

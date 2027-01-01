@@ -9,11 +9,12 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/matbar87/ajazz-control-pi/internal/config"
-	"github.com/matbar87/ajazz-control-pi/internal/core"
-	"github.com/matbar87/ajazz-control-pi/internal/netcfg"
-	"github.com/matbar87/ajazz-control-pi/internal/panel"
-	"github.com/matbar87/ajazz-control-pi/internal/update"
+	"github.com/matbar87/klikaros/internal/config"
+	"github.com/matbar87/klikaros/internal/core"
+	"github.com/matbar87/klikaros/internal/lang"
+	"github.com/matbar87/klikaros/internal/netcfg"
+	"github.com/matbar87/klikaros/internal/panel"
+	"github.com/matbar87/klikaros/internal/update"
 )
 
 // card zostawia na karcie plik z hasłem i opisem problemu. Bez działającego panelu
@@ -28,7 +29,14 @@ type card struct {
 	last   string
 }
 
-const cardFile = "HASLO.txt"
+// cardFile to nazwa pliku w wybranym języku; drugi został po zmianie języka.
+func cardFile() (name, other string) {
+	pl, en := "HASLO.txt", "PASSWORD.txt"
+	if lang.Get() == lang.EN {
+		return en, pl
+	}
+	return pl, en
+}
 
 func (c *card) run(ctx context.Context) {
 	for _, d := range []time.Duration{40 * time.Second, 2 * time.Minute, 5 * time.Minute} {
@@ -43,13 +51,19 @@ func (c *card) run(ctx context.Context) {
 
 // update zapisuje plik, dopóki nie ma hasła do konfiguratora albo panelu. Potem go usuwa.
 func (c *card) update() {
+	cardFile, old := cardFile()
 	path := filepath.Join(c.boot.Dir, cardFile)
+	if _, err := os.Stat(filepath.Join(c.boot.Dir, old)); err == nil {
+		if err := c.boot.Drop(old); err != nil {
+			log.Printf(lang.T("usuwanie %s: %v"), old, err)
+		}
+	}
 	_, err := os.Stat(path)
 	there, attached := err == nil, c.engine.View().Panel
 	if c.cfg.Get().Password != "" && attached != "" {
 		if there {
 			if err := c.boot.Drop(cardFile); err != nil {
-				log.Printf("usuwanie %s: %v", cardFile, err)
+				log.Printf(lang.T("usuwanie %s: %v"), cardFile, err)
 			}
 		}
 		return
@@ -61,7 +75,7 @@ func (c *card) update() {
 		return
 	}
 	if err := c.boot.Write(cardFile, []byte("\uFEFF"+strings.ReplaceAll(c.text(devs, attached), "\n", "\r\n"))); err != nil {
-		log.Printf("zapis %s: %v", cardFile, err)
+		log.Printf(lang.T("zapis %s: %v"), cardFile, err)
 		return
 	}
 	c.last = state
@@ -80,15 +94,15 @@ func (c *card) blind(ctx context.Context) bool {
 
 // why opisuje, co jest nie tak z panelem.
 func (c *card) why(devs []string, attached string) string {
-	why := "Panel jest podłączony: " + attached + "."
+	why := lang.T("Panel jest podłączony: ") + attached + "."
 	if attached == "" {
-		why = "System widzi urządzenia USB, ale żadne nie działa jako panel. Prześlij ten opis autorowi systemu."
+		why = lang.T("System widzi urządzenia USB, ale żadne nie działa jako panel. Prześlij ten opis autorowi systemu.")
 		if len(devs) == 0 {
-			why = "Raspberry Pi nie widzi żadnego urządzenia USB. Sprawdź po kolei:\n" +
-				"1. Panel musi być w porcie USB, a zasilacz w porcie PWR IN (bliżej rogu płytki).\n" +
-				"   Po zamianie panel świeci logo, ale nie dostaje danych.\n" +
-				"2. Przejściówka z micro USB musi być typu OTG.\n" +
-				"3. Kabel panelu musi przesyłać dane. Kable do ładowania często tego nie robią."
+			why = lang.T("Raspberry Pi nie widzi żadnego urządzenia USB. Sprawdź po kolei:\n") +
+				lang.T("1. Panel musi być w porcie USB, a zasilacz w porcie PWR IN (bliżej rogu płytki).\n") +
+				lang.T("   Po zamianie panel świeci logo, ale nie dostaje danych.\n") +
+				lang.T("2. Przejściówka z micro USB musi być typu OTG.\n") +
+				lang.T("3. Kabel panelu musi przesyłać dane. Kable do ładowania często tego nie robią.")
 		}
 	}
 	return why
@@ -99,23 +113,23 @@ func (c *card) text(devs []string, attached string) string {
 	if attached == "" && c.cfg.Get().Password == "" {
 		pass = netcfg.DefaultPass
 	}
-	return "Ajazz Control Pi " + version + "\n\n" +
-		"Hasło: " + pass + "\n\n" +
-		"Tym hasłem połączysz się z siecią " + netcfg.APName + ", a gdy panel nie działa, wpiszesz je też zamiast kodu z klawiszy.\n" +
-		"Plik zniknie sam, gdy panel będzie działał i ustawisz hasło do konfiguratora.\n\n" + c.report(devs, attached)
+	return "KlikarOS " + version + "\n\n" +
+		lang.T("Hasło: ") + pass + "\n\n" +
+		lang.T("Tym hasłem połączysz się z siecią ") + netcfg.APName + lang.T(", a gdy panel nie działa, wpiszesz je też zamiast kodu z klawiszy.\n") +
+		lang.T("Plik zniknie sam, gdy panel będzie działał i ustawisz hasło do konfiguratora.\n\n") + c.report(devs, attached)
 }
 
 // diagnosis podaje to samo na stronie konfiguratora: krótko i w całości.
 func (c *card) diagnosis() (why, report string) {
 	devs, attached := panel.Devices(), c.engine.View().Panel
-	return c.why(devs, attached), "Ajazz Control Pi " + version + "\n\n" + c.report(devs, attached)
+	return c.why(devs, attached), "KlikarOS " + version + "\n\n" + c.report(devs, attached)
 }
 
 func (c *card) report(devs []string, attached string) string {
 	st := c.net.Status()
-	return "== Panel ==\n" + c.why(devs, attached) + "\n\n== Urządzenia USB ==\n" + strings.Join(devs, "\n") +
-		"\n\n== Sieć ==\n" + strings.TrimSpace(strings.Join([]string{st.Mode, st.SSID, st.IP, st.Error}, " ")) +
-		"\n\n== Dziennik ==\n" + strings.NewReplacer(c.pass, "********", netcfg.DefaultPass, "********").Replace(c.log()) +
+	return "== Panel ==\n" + c.why(devs, attached) + lang.T("\n\n== Urządzenia USB ==\n") + strings.Join(devs, "\n") +
+		lang.T("\n\n== Sieć ==\n") + strings.TrimSpace(strings.Join([]string{st.Mode, st.SSID, st.IP, st.Error}, " ")) +
+		lang.T("\n\n== Dziennik ==\n") + strings.NewReplacer(c.pass, "********", netcfg.DefaultPass, "********").Replace(c.log()) +
 		"\n== System ==\n" + kernelLog()
 }
 

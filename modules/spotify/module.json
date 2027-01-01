@@ -1,8 +1,8 @@
 {
   "id": "spotify",
   "name": "Spotify",
-  "version": "1.2.0",
-  "api": 4,
+  "version": "1.3.0",
+  "api": 9,
   "icon": "note",
   "description": "Odtwarzanie, okładki, playlisty, polubienia.",
   "about": "Pokazuje okładkę i tytuł tego, co gra, i steruje odtwarzaniem na telefonie, komputerze i głośnikach Spotify Connect. Utwory, zapisane albumy i playlisty wybierzesz pokrętłem, patrząc na okładki. Głośnikami Sonos i Symfonisk steruje moduł Sonos, bo Spotify na to nie pozwala.",

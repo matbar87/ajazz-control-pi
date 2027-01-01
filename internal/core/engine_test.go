@@ -19,9 +19,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/matbar87/ajazz-control-pi/internal/config"
-	"github.com/matbar87/ajazz-control-pi/internal/panel"
-	"github.com/matbar87/ajazz-control-pi/internal/render"
+	"github.com/matbar87/klikaros/internal/config"
+	"github.com/matbar87/klikaros/internal/panel"
+	"github.com/matbar87/klikaros/internal/render"
 )
 
 // module zapisuje polecenia, które dostał.
@@ -690,6 +690,105 @@ func TestEditSurvivesChanges(t *testing.T) {
 	set(func(c *config.Config) { c.Pages = c.Pages[1:] })
 	if e.View().Editing {
 		t.Error("ustawianie strony, której nie ma")
+	}
+}
+
+// Co robi obrót, może też robić klawisz.
+func TestTurnKeys(t *testing.T) {
+	e, m, _ := setup(t, true)
+	set := func(max float64) {
+		e.SetEntities("m", []Entity{
+			{ID: "gra", Name: "Gra", Kind: "speaker", State: "on", Icon: "speaker", Actions: []Choice{{ID: "toggle", Label: "Graj"}, {ID: "next", Label: "Następny"}},
+				Levels: []Level{{ID: "volume", Label: "Głośność", Value: 40}, {ID: "position", Label: "Przewijanie", Unit: Time, Value: 60, Max: max}},
+				Lists:  []List{{ID: "songs", Label: "Utwór", Items: []Item{{ID: "u"}}}, {ID: "albums", Label: "Album", At: 1, Items: []Item{{ID: "a", Name: "A"}, {ID: "b", Name: "B"}, {ID: "c", Name: "C"}}}, {ID: "playlists", Label: "Playlista", At: -1, Empty: "Dodaj playlisty"}}},
+			{ID: "gra.cover", Name: "Okładka", Kind: "cover", State: "info", Card: &Item{Name: "Utwór"}, Actions: []Choice{{ID: "toggle", Label: "Graj"}}},
+			{ID: "klima", Name: "Klima", State: "off", Icon: "ac", Actions: []Choice{{ID: "warmer", Label: "Cieplej"}}, Levels: []Level{{ID: "temp", Label: "Temperatura", Value: 22, Min: 16, Max: 30, Unit: "°"}, {ID: "fan", Label: "Nawiew", Value: 40}}},
+			{ID: "minutnik", Name: "Minutnik", Kind: "timer", State: "off", Levels: []Level{{ID: "set", Label: "Minuty", Step: 1, Max: 180}}},
+		})
+	}
+	set(200)
+	ids := func(id string) (out []string) {
+		for _, x := range e.Entities() {
+			if x.ID == id {
+				for _, a := range x.Actions {
+					out = append(out, a.ID)
+				}
+			}
+		}
+		return
+	}
+	music := []string{"@up:volume", "@down:volume", "@up:position", "@down:position", "@next:albums", "@prev:albums", "@next:playlists", "@prev:playlists"}
+	for id, want := range map[string][]string{
+		"m:gra": append([]string{"toggle", "next", "@panel"}, music...), "m:gra.cover": append([]string{"toggle"}, music...), "m:klima": {"warmer", "@panel", "@up:fan", "@down:fan"}, "m:minutnik": nil,
+		"core:panel": {"sleep", "saver", "setup", "@up:brightness", "@down:brightness"}, "core:playing": append([]string{"toggle", "@cover", "next", "prev", "@panel"}, music...)} {
+		if got := ids(id); !slices.Equal(got, want) {
+			t.Errorf("polecenia %s: %q", id, got)
+		}
+	}
+	key := func(entity, do, value string) *config.Key {
+		return &config.Key{Entity: entity, Press: &config.Action{Entity: entity, Do: do, Value: value}}
+	}
+	if err := e.Cfg.Update(func(c *config.Config) error {
+		c.Pages[0].Keys = [config.Keys]*config.Key{key("m:gra", "@up:volume", ""), key("m:gra", "@down:volume", "10"), key("m:gra.cover", "@up:position", ""), key("m:gra", "@next:albums", ""), key("m:klima", "@down:fan", ""), key("core:playing", "@prev:playlists", "")}
+		c.Pages[0].Rounds[0] = &config.Control{Press: &config.Action{Entity: "m:gra", Do: "@up:volume"}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	e.Reload()
+	look := func(i int, icon, label string) {
+		t.Helper()
+		if l := e.View().Looks[i]; l.Icon != icon || l.Label != label || l.State != "info" || l.Big != "" || l.Text != "" || l.Full {
+			t.Errorf("klawisz %d: %+v", i+1, l)
+		}
+	}
+	look(0, "volume-up", "40%")
+	look(1, "volume-down", "40%")
+	look(2, "forward", "+15 s")
+	look(3, "album-next", "Album")
+	look(4, "minus", "Nawiew")
+	look(5, "list-prev", "Playlista")
+	e.press(panel.Key, 0, 0)
+	expect(t, m, "gra volume=45")
+	look(0, "volume-up", "45%") // od razu nowy poziom, a pozostałych klawiszy nic nie zasłania
+	look(4, "minus", "Nawiew")
+	e.press(panel.Key, 0, 0)
+	expect(t, m, "gra volume=50")
+	e.press(panel.Key, 1, 0)
+	expect(t, m, "gra volume=40")
+	e.press(panel.Key, 4, 0)
+	expect(t, m, "klima fan=30")
+	if l := e.View().Looks; l[1].Big != "30%" || l[1].Label != "nawiew" { // tego poziomu na klawiszu nie widać
+		t.Errorf("poziom po naciśnięciu: %+v", l)
+	}
+	e.press(panel.Round, 0, 0)
+	expect(t, m, "gra volume=45")
+	if l := e.View().Looks; l[1].Big != "45%" {
+		t.Errorf("poziom po przycisku: %+v", l)
+	}
+	e.press(panel.Key, 2, 0)
+	expect(t, m, "gra position=75")
+	e.press(panel.Key, 3, 0)
+	e.press(panel.Key, 3, 0) // po ostatnim jest pierwszy
+	time.Sleep(50 * time.Millisecond)
+	if l := e.View().Looks; l[2].Text != "A" || l[5].Big != "1 z 3" {
+		t.Errorf("podgląd albumu: %+v", l)
+	}
+	expect(t, m, "gra pick:albumsa")
+	e.press(panel.Key, 5, 0)
+	time.Sleep(50 * time.Millisecond)
+	if l := e.View().Looks; l[1].Text != "Dodaj playlisty" {
+		t.Errorf("pusta lista: %+v", l)
+	}
+	set(0) // radio: nie ma czego przewijać
+	if err := e.Do(config.Action{Entity: "m:gra", Do: "@up:position"}); err == nil {
+		t.Error("przewinięto radio")
+	}
+	if err := e.Do(config.Action{Entity: "m:brak", Do: "@up:volume"}); err == nil {
+		t.Error("nieznane urządzenie bez błędu")
+	}
+	if err := e.Do(config.Action{Entity: "core:panel", Do: "@down:brightness", Value: "20"}); err != nil {
+		t.Error(err)
 	}
 }
 

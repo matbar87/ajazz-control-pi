@@ -1,6 +1,12 @@
 'use strict';
-// Funkcje pomocnicze dostępne w każdym module. Opis: docs/MODULY.md
+// Funkcje pomocnicze dostępne w każdym module. Opis: docs/MODULES.md
 var module = { exports: {} };
+// tr tłumaczy tekst słownikiem en.json modułu: tr('tekst') albo tr`tekst ${wartość}`, gdzie w słowniku jest „tekst {1}”.
+var tr = (s, ...v) => typeof s === 'string' ? __words(s) :
+  __words(s.reduce((a, x, i) => a + '{' + i + '}' + x)).replace(/\{(\d)\}/g, (m, i) => v[i - 1] === undefined && i > v.length ? m : String(v[i - 1]));
+var num = s => lang === 'pl' ? String(s).replace('.', ',') : String(s); // znak dziesiętny
+// dayMonth zapisuje krótką datę: 5.01 albo 5 Jan.
+var dayMonth = (d, m) => lang === 'pl' ? d + '.' + String(m).padStart(2, '0') : d + ' ' + 'JanFebMarAprMayJunJulAugSepOctNovDec'.slice(m * 3 - 3, m * 3);
 var sleep = ms => new Promise(r => setTimeout(r, ms));
 var bytes = {
   from: x => x instanceof Uint8Array ? x : typeof x === 'string' ? __host.utf8(x) : new Uint8Array(x),
@@ -30,7 +36,7 @@ var xml = {
 var __invoke = (name, args, ok, fail) => {
   Promise.resolve().then(() => {
     const f = module.exports[name];
-    if (typeof f !== 'function') throw new Error('moduł nie obsługuje tego polecenia');
+    if (typeof f !== 'function') throw new Error(__sys('moduł nie obsługuje tego polecenia'));
     return f.apply(module.exports, args);
   }).then(v => ok(v === undefined ? null : v), e => fail(String(e && e.message || e)));
 };
@@ -48,7 +54,7 @@ var ws = async o => {
   it.send = s => frame(1, s);
   let buf = new Uint8Array(0), open = null, parts = [], failed = null;
   const ready = new Promise((ok, no) => { open = ok; failed = no; });
-  c.onClose = () => { failed(new Error('Urządzenie zerwało połączenie')); if (it.onClose) it.onClose(); };
+  c.onClose = () => { failed(new Error(__sys('Urządzenie zerwało połączenie'))); if (it.onClose) it.onClose(); };
   c.onData = d => {
     buf = buf.length ? bytes.concat(buf, d) : d;
     if (open) {
@@ -56,7 +62,7 @@ var ws = async o => {
       if (end < 0) { if (buf.length > 16384) c.close(); return; }
       const status = / (\d+)/.exec(bytes.text(buf.slice(0, 40)));
       buf = buf.slice(end + 4);
-      if (!status || status[1] !== '101') { failed(new Error('Urządzenie odmówiło połączenia' + (status ? ', kod ' + status[1] : ''))); return c.close(); }
+      if (!status || status[1] !== '101') { failed(new Error(__sys('Urządzenie odmówiło połączenia') + (status ? __sys(', kod ') + status[1] : ''))); return c.close(); }
       open(); open = null;
     }
     while (buf.length >= 2) {

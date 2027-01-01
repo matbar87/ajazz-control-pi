@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/matbar87/ajazz-control-pi/internal/config"
-	"github.com/matbar87/ajazz-control-pi/internal/core"
+	"github.com/matbar87/klikaros/internal/config"
+	"github.com/matbar87/klikaros/internal/core"
 )
 
 // Moduły ze sklepu instalują się w testach z paczki, tak jak u użytkownika.

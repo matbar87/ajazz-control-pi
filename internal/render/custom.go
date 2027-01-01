@@ -17,6 +17,8 @@ import (
 	"sync"
 
 	xdraw "golang.org/x/image/draw"
+
+	"github.com/matbar87/klikaros/internal/lang"
 )
 
 // Własne ikony mają nazwy „u:<skrót treści>”. Leżą na karcie jako pliki PNG.
@@ -82,7 +84,7 @@ func (p *pictures) List() []string {
 // File zwraca treść pliku ikony, np. do kopii ustawień.
 func (p *pictures) File(name string) ([]byte, error) {
 	if _, ok := p.get(name); !ok {
-		return nil, errors.New("nie ma takiej ikony")
+		return nil, errors.New(lang.T("nie ma takiej ikony"))
 	}
 	return os.ReadFile(filepath.Join(p.dir, name[2:]+".png"))
 }
@@ -90,14 +92,14 @@ func (p *pictures) File(name string) ([]byte, error) {
 func decode(b []byte) (picture, error) {
 	c, err := png.DecodeConfig(bytes.NewReader(b))
 	if err != nil {
-		return picture{}, errors.New("to nie jest obrazek PNG")
+		return picture{}, errors.New(lang.T("to nie jest obrazek PNG"))
 	}
 	if c.Width < 8 || c.Height < 8 || c.Width > 1024 || c.Height > 1024 {
-		return picture{}, errors.New("obrazek musi mieć od 8 do 1024 pikseli")
+		return picture{}, errors.New(lang.T("obrazek musi mieć od 8 do 1024 pikseli"))
 	}
 	src, err := png.Decode(bytes.NewReader(b))
 	if err != nil {
-		return picture{}, errors.New("obrazek PNG jest uszkodzony")
+		return picture{}, errors.New(lang.T("obrazek PNG jest uszkodzony"))
 	}
 	im := image.NewRGBA(image.Rect(0, 0, customSize, customSize))
 	if src.Bounds() == im.Bounds() {
@@ -145,7 +147,7 @@ func (p *pictures) Add(b []byte) (string, error) { return p.save("", b) }
 func (p *pictures) Restore(name string, b []byte) error {
 	id := strings.TrimPrefix(name, "u:")
 	if !iconID.MatchString(id) {
-		return errors.New("kopia zawiera niedozwoloną nazwę ikony")
+		return errors.New(lang.T("kopia zawiera niedozwoloną nazwę ikony"))
 	}
 	_, err := p.save(id, b)
 	return err
@@ -171,7 +173,7 @@ func (p *pictures) save(id string, b []byte) (string, error) {
 		return "u:" + id, nil
 	}
 	if fresh && len(p.m) >= customMax {
-		return "", errors.New("możesz mieć najwyżej 100 własnych ikon")
+		return "", errors.New(lang.T("możesz mieć najwyżej 100 własnych ikon"))
 	}
 	if err := os.MkdirAll(p.dir, 0o700); err != nil {
 		return "", err
@@ -190,7 +192,7 @@ func (p *pictures) Fits(n int) bool { return n <= customMax }
 // Remove usuwa ikonę.
 func (p *pictures) Remove(name string) error {
 	if _, ok := p.get(name); !ok {
-		return errors.New("nie ma takiej ikony")
+		return errors.New(lang.T("nie ma takiej ikony"))
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()

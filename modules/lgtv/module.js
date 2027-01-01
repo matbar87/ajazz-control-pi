@@ -20,17 +20,17 @@ async function open(ip) {
   };
   // Wysyła wiadomość i czeka na pierwszą odpowiedź, którą przyjmie test.
   l.send = (msg, limit, test) => new Promise((ok, no) => {
-    const id = msg.id = msg.id || 'a' + ++n, t = setTimeout(() => { delete wait[id]; no(new Error('Telewizor nie odpowiada')); }, limit || 5000);
+    const id = msg.id = msg.id || 'a' + ++n, t = setTimeout(() => { delete wait[id]; no(new Error(tr('Telewizor nie odpowiada'))); }, limit || 5000);
     wait[id] = m => {
       if (m && test && !test(m)) return;
       clearTimeout(t); delete wait[id];
-      if (!m) no(new Error('Telewizor zerwał połączenie')); else ok(m);
+      if (!m) no(new Error(tr('Telewizor zerwał połączenie'))); else ok(m);
     };
     c.send(JSON.stringify(msg));
   });
   l.ask = async (uri, payload) => {
     const m = await l.send({ type: 'request', uri: 'ssap://' + uri, payload: payload || {} });
-    if (m.type === 'error' || (m.payload || {}).returnValue === false) throw new Error('Telewizor odmówił: ' + (m.error || (m.payload || {}).errorText || uri));
+    if (m.type === 'error' || (m.payload || {}).returnValue === false) throw new Error(tr('Telewizor odmówił: ') + (m.error || (m.payload || {}).errorText || uri));
     return m.payload || {};
   };
   l.subscribe = (uri, fn) => { const id = 's' + ++n; l.subs[id] = fn; c.send(JSON.stringify({ id, type: 'subscribe', uri: 'ssap://' + uri, payload: {} })); };
@@ -52,7 +52,7 @@ async function register(l, key, mayAsk) {
   let m = await go(true);
   if (m.type === 'error' && !/reject|cancel|denied/i.test(m.error || '')) m = await go(false);
   if (m.type === 'response') return '';
-  if (m.type === 'error') throw new Error(/reject|cancel|denied/i.test(m.error || '') ? 'Połączenie zostało odrzucone na telewizorze' : 'Telewizor odmówił: ' + m.error);
+  if (m.type === 'error') throw new Error(/reject|cancel|denied/i.test(m.error || '') ? tr('Połączenie zostało odrzucone na telewizorze') : tr('Telewizor odmówił: ') + m.error);
   return (m.payload || {})['client-key'] || key;
 }
 
@@ -65,8 +65,8 @@ function run(t) {
         let l;
         try {
           l = await open(t.ip);
-          if (l.hello.deviceUUID && l.hello.deviceUUID !== t.id) throw new Error('Pod tym adresem jest inny telewizor');
-          if (!await register(l, t.key, false)) { t.key = ''; save(); throw new Error('Telewizor nie pamięta panelu'); }
+          if (l.hello.deviceUUID && l.hello.deviceUUID !== t.id) throw new Error(tr('Pod tym adresem jest inny telewizor'));
+          if (!await register(l, t.key, false)) { t.key = ''; save(); throw new Error(tr('Telewizor nie pamięta panelu')); }
           await live(t, l);
         } catch (e) { t.why = String(e.message || e); } finally { if (l) l.close(); t.link = null; publish(); }
       }
@@ -97,14 +97,14 @@ function publish() {
   entities.set(tvs.map(t => {
     const app = (t.apps || []).find(a => a.id === t.app), input = (t.inputs || []).find(i => i.app === t.app), is = on(t), waking = !is && Date.now() < t.wake;
     return {
-      id: t.id, name: t.name, kind: 'screen', icon: t.muted && is ? 'mute' : 'tv', detail: 'telewizor LG', link: t.link ? 'Lokalnie' : '', state: is ? 'on' : t.key ? 'off' : 'offline', big: waking ? '…' : '',
-      status: !t.key ? 'Połącz telewizor ponownie' : waking ? 'Włącza się' : !is ? 'Wyłączony' : [input ? input.title : app ? app.title : 'Włączony', t.muted ? 'wyciszony' : ''].filter(Boolean).join(', '),
-      actions: [{ id: 'power', label: 'Włącz lub wyłącz' }, { id: 'on', label: 'Włącz' }, { id: 'off', label: 'Wyłącz' }, { id: 'mute', label: 'Wycisz' }, { id: 'toggle', label: 'Odtwarzaj lub wstrzymaj' }, { id: 'next', label: 'Następny kanał' }, { id: 'prev', label: 'Poprzedni kanał' }]
-        .concat((t.inputs || []).map(i => ({ id: 'input:' + i.id, label: 'Źródło: ' + i.title })), (t.apps || []).map(a => ({ id: 'app:' + a.id, label: 'Włącz: ' + a.title }))),
-      levels: is && t.volume >= 0 ? [{ id: 'volume', label: 'Głośność', value: t.volume }] : []
+      id: t.id, name: t.name, kind: 'screen', icon: t.muted && is ? 'mute' : 'tv', detail: tr('telewizor LG'), link: t.link ? tr('Lokalnie') : '', state: is ? 'on' : t.key ? 'off' : 'offline', big: waking ? '…' : '',
+      status: !t.key ? tr('Połącz telewizor ponownie') : waking ? tr('Włącza się') : !is ? tr('Wyłączony') : [input ? input.title : app ? app.title : tr('Włączony'), t.muted ? tr('wyciszony') : ''].filter(Boolean).join(', '),
+      actions: [{ id: 'power', label: tr('Włącz lub wyłącz') }, { id: 'on', label: tr('Włącz') }, { id: 'off', label: tr('Wyłącz') }, { id: 'mute', label: tr('Wycisz') }, { id: 'toggle', label: tr('Odtwarzaj lub wstrzymaj') }, { id: 'next', label: tr('Następny kanał') }, { id: 'prev', label: tr('Poprzedni kanał') }]
+        .concat((t.inputs || []).map(i => ({ id: 'input:' + i.id, label: tr('Źródło: ') + i.title })), (t.apps || []).map(a => ({ id: 'app:' + a.id, label: tr('Włącz: ') + a.title }))),
+      levels: is && t.volume >= 0 ? [{ id: 'volume', label: tr('Głośność'), value: t.volume }] : []
     };
   }));
-  status(!tvs.length ? (Object.keys(seen).length ? 'Znaleziono telewizor. Naciśnij „Połącz telewizor”' : 'Naciśnij „Połącz telewizor”') : tvs.some(t => !t.key) ? 'Telewizor nie pamięta panelu. Połącz go ponownie' : 'Telewizory: ' + tvs.length, tvs.length > 0 && tvs.every(t => t.key));
+  status(!tvs.length ? (Object.keys(seen).length ? tr('Znaleziono telewizor. Naciśnij „Połącz telewizor”') : tr('Naciśnij „Połącz telewizor”')) : tvs.some(t => !t.key) ? tr('Telewizor nie pamięta panelu. Połącz go ponownie') : tr('Telewizory: ') + tvs.length, tvs.length > 0 && tvs.every(t => t.key));
 }
 
 let udp;
@@ -130,27 +130,27 @@ module.exports = {
     if (!ip) {
       look(); await sleep(2500);
       const free = Object.keys(seen).filter(x => !tvs.some(t => t.ip === x && t.key));
-      if (!free.length) throw new Error('Nie widzę telewizora. Włącz go albo wpisz jego adres IP');
-      if (free.length > 1) throw new Error('Jest kilka telewizorów. Wpisz adres jednego z nich: ' + free.join(', '));
+      if (!free.length) throw new Error(tr('Nie widzę telewizora. Włącz go albo wpisz jego adres IP'));
+      if (free.length > 1) throw new Error(tr('Jest kilka telewizorów. Wpisz adres jednego z nich: ') + free.join(', '));
       ip = free[0];
     }
     const l = await open(ip);
     try {
       const id = l.hello.deviceUUID || ip, old = tvs.find(t => t.id === id), key = await register(l, old ? old.key : '', true);
-      const t = old || { id, wake: 0, name: 'Telewizor LG' + (l.info.modelName ? ' ' + l.info.modelName : '') };
+      const t = old || { id, wake: 0, name: tr('Telewizor LG') + (l.info.modelName ? ' ' + l.info.modelName : '') };
       t.key = key; t.ip = ip;
       if (!old) tvs.push(t);
       save(); publish(); run(t);
-      return { message: 'Połączono: ' + t.name };
+      return { message: tr('Połączono: ') + t.name };
     } finally { l.close(); }
   },
   async action(id, what) {
     const t = tvs.find(x => x.id === id);
-    if (!t) throw new Error('Nie ma już tego telewizora');
+    if (!t) throw new Error(tr('Nie ma już tego telewizora'));
     if (what === 'power') what = on(t) ? 'off' : 'on';
     if (what === 'on') {
       if (on(t)) return;
-      if (!(t.macs || []).length) throw new Error('Nie znam jeszcze adresu MAC. Włącz telewizor raz pilotem');
+      if (!(t.macs || []).length) throw new Error(tr('Nie znam jeszcze adresu MAC. Włącz telewizor raz pilotem'));
       for (let i = 0; i < 3; i++) {
         for (const m of t.macs) for (const to of ['255.255.255.255', t.ip.replace(/\d+$/, '255'), t.ip]) udp.send(bytes.concat(bytes.fromHex('ffffffffffff'), ...Array(16).fill(bytes.fromHex(m.replace(/:/g, '')))), to, 9);
         await sleep(100);
@@ -160,7 +160,7 @@ module.exports = {
       setTimeout(publish, 40500);
       return publish();
     }
-    if (!on(t)) throw new Error('Telewizor jest wyłączony');
+    if (!on(t)) throw new Error(tr('Telewizor jest wyłączony'));
     if (what === 'off') {
       await t.link.ask('system/turnOff');
       t.power = 'Suspend'; t.off = Date.now() + 5000; t.wake = 0; // przez chwilę telewizor podaje jeszcze stary stan
@@ -174,7 +174,7 @@ module.exports = {
   },
   async level(id, what, v) {
     const t = tvs.find(x => x.id === id);
-    if (!t || !on(t)) throw new Error('Telewizor jest wyłączony');
+    if (!t || !on(t)) throw new Error(tr('Telewizor jest wyłączony'));
     await t.link.ask('audio/setVolume', { volume: Math.round(v) });
     t.volume = Math.round(v); publish();
   }

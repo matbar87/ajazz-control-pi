@@ -1,9 +1,9 @@
 const API = 'https://api.gios.gov.pl/pjp-api/v1/rest', LIST = 'Lista stacji pomiarowych';
 const COLORS = { 'Bardzo dobry': '#1f9d55', Dobry: '#7ab317', Umiarkowany: '#e6b800', Dostateczny: '#e67e00', 'Zły': '#c62828', 'Bardzo zły': '#7b1fa2' };
-const SHORT = { 'Bardzo dobry': 'B. dobre', Dobry: 'Dobre', Umiarkowany: 'Średnie', Dostateczny: 'Takie sobie', 'Zły': 'Złe', 'Bardzo zły': 'B. złe' };
+const SHORT = { 'Bardzo dobry': tr('B. dobre'), Dobry: tr('Dobre'), Umiarkowany: tr('Średnie'), Dostateczny: tr('Takie sobie'), 'Zły': tr('Złe'), 'Bardzo zły': tr('B. złe') };
 const get = async url => {
   const r = await http({ url, timeout: 20000 });
-  if (r.status !== 200) throw new Error((url.startsWith(API) ? 'GIOŚ' : 'Wyszukiwarka miejscowości') + ' nie odpowiada, kod ' + r.status);
+  if (r.status !== 200) throw new Error((url.startsWith(API) ? 'GIOŚ' : tr('Wyszukiwarka miejscowości')) + tr(' nie odpowiada, kod ') + r.status);
   return JSON.parse(r.body);
 };
 const far = (a, b) => { const r = Math.PI / 180, x = (b.lon - a.lon) * r * Math.cos((a.lat + b.lat) / 2 * r), y = (b.lat - a.lat) * r; return Math.sqrt(x * x + y * y) * 6371; };
@@ -13,13 +13,17 @@ const low = s => String(s || '').toLowerCase(), split = s => String(s || '').spl
 async function places(text) {
   const [name, ...rest] = split(text);
   if (!name || name.length < 2) return [];
-  const list = (await get('https://geocoding-api.open-meteo.com/v1/search?count=50&language=pl&name=' + encodeURIComponent(name))).results || [];
-  return list.filter(g => g.country_code === 'PL' && rest.every(p => [g.admin1, g.admin2, g.admin3, g.admin4].some(a => low(a).startsWith(low(p)))));
+  for (const l of lang === 'pl' ? ['pl', 'en'] : ['en', 'pl']) { // miejscowość mogła zostać zapisana w drugim języku
+    const list = ((await get(`https://geocoding-api.open-meteo.com/v1/search?count=50&language=${l}&name=` + encodeURIComponent(name))).results || [])
+      .filter(g => g.country_code === 'PL' && rest.every(p => [g.admin1, g.admin2, g.admin3, g.admin4].some(a => low(a).startsWith(low(p)))));
+    if (list.length || !rest.length) return list;
+  }
+  return [];
 }
 let known = null; // wszystkie stacje; lista zmienia się bardzo rzadko
 async function near(city) {
   const p = (await places(city))[0];
-  if (!p) throw Object.assign(new Error('Nie znam takiej miejscowości w Polsce'), { final: true });
+  if (!p) throw Object.assign(new Error(tr('Nie znam takiej miejscowości w Polsce')), { final: true });
   const here = { lat: p.latitude, lon: p.longitude };
   if (!known) {
     let all = [], pages = 1;
@@ -32,7 +36,7 @@ async function nearest() {
   const want = low(settings.station).trim(), all = await near(settings.city);
   if (want) {
     const s = all.find(x => x.name.toLowerCase().includes(want));
-    if (!s) throw Object.assign(new Error('Nie ma stacji o takiej nazwie. Najbliższe: ' + all.slice(0, 3).map(x => x.name).join('; ')), { final: true });
+    if (!s) throw Object.assign(new Error(tr('Nie ma stacji o takiej nazwie. Najbliższe: ') + all.slice(0, 3).map(x => x.name).join('; ')), { final: true });
     return [s];
   }
   return all.slice(0, 6);
@@ -51,8 +55,8 @@ async function read(s) {
   return out;
 }
 function publish(s, d) {
-  const rows = [{ id: 'index', name: 'Jakość powietrza', label: SHORT[d.index] || 'Powietrze', kind: 'value', icon: 'leaf', detail: s.name, state: 'info', color: COLORS[d.index] || '', status: d.index ? d.index.toLowerCase() : 'Stacja nie podaje indeksu' }];
-  for (const k in d.values) { const x = d.values[k], v = String(Math.round(x.v)); rows.push({ id: k.toLowerCase().replace('.', ''), name: 'Pył ' + k.replace('.', ','), label: k.replace('.', ','), kind: 'value', icon: 'leaf', detail: s.name, state: 'info', color: COLORS[x.index] || '', big: v, status: `${v} µg/m³${x.index ? ', ' + x.index.toLowerCase() : ''}` }); }
+  const rows = [{ id: 'index', name: tr('Jakość powietrza'), label: SHORT[d.index] || tr('Powietrze'), kind: 'value', icon: 'leaf', detail: s.name, state: 'info', color: COLORS[d.index] || '', status: d.index ? d.index.toLowerCase() : tr('Stacja nie podaje indeksu') }];
+  for (const k in d.values) { const x = d.values[k], v = String(Math.round(x.v)); rows.push({ id: k.toLowerCase().replace('.', ''), name: tr('Pył ') + k.replace('.', ','), label: k.replace('.', ','), kind: 'value', icon: 'leaf', detail: s.name, state: 'info', color: COLORS[x.index] || '', big: v, status: `${v} µg/m³${x.index ? ', ' + x.index.toLowerCase() : ''}` }); }
   entities.set(rows);
 }
 
@@ -67,7 +71,7 @@ module.exports = {
     return [...new Set((await places(text)).map(g => [g.name].concat([g.admin2, g.admin1].filter(Boolean)).join(', ')))].slice(0, 12).map(v => { const [name, ...rest] = split(v); return { value: v, label: name, note: rest.join(', ') }; });
   },
   async start() {
-    if (!settings.city) return status('Wpisz miejscowość', false);
+    if (!settings.city) return status(tr('Wpisz miejscowość'), false);
     let list = null, good = 0;
     for (;;) {
       let wait = 30;
@@ -77,14 +81,14 @@ module.exports = {
         for (const s of list) { // najbliższa stacja może mierzyć tylko jeden składnik albo mieć awarię
           const d = await read(s);
           if (!d.index && !Object.keys(d.values).length) continue;
-          publish(s, d); status(`Stacja: ${s.name}, ${Math.round(s.km)} km`); good = time.mono(); done = true; list = [s].concat(list.filter(x => x !== s));
+          publish(s, d); status(tr`Stacja: ${s.name}, ${Math.round(s.km)} km`); good = time.mono(); done = true; list = [s].concat(list.filter(x => x !== s));
           break;
         }
-        if (!done) throw new Error('Stacje w pobliżu nie podają teraz danych');
+        if (!done) throw new Error(tr('Stacje w pobliżu nie podają teraz danych'));
       } catch (e) {
         status(String(e.message || e), false);
         if (e.final) return;
-        if (!good || time.mono() - good > 3 * 3600000) entities.set([{ id: 'index', name: 'Jakość powietrza', kind: 'value', icon: 'leaf', state: 'offline', status: 'Brak danych' }]);
+        if (!good || time.mono() - good > 3 * 3600000) entities.set([{ id: 'index', name: tr('Jakość powietrza'), kind: 'value', icon: 'leaf', state: 'offline', status: tr('Brak danych') }]);
         wait = good ? 5 : 0.5; // po włączeniu panelu sieć i zegar dopiero wstają
       }
       await sleep(wait * 60000);

@@ -20,11 +20,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/matbar87/ajazz-control-pi/internal/config"
-	"github.com/matbar87/ajazz-control-pi/internal/core"
-	"github.com/matbar87/ajazz-control-pi/internal/mdns"
-	"github.com/matbar87/ajazz-control-pi/internal/panel"
-	builtin "github.com/matbar87/ajazz-control-pi/modules"
+	"github.com/matbar87/klikaros/internal/config"
+	"github.com/matbar87/klikaros/internal/core"
+	"github.com/matbar87/klikaros/internal/mdns"
+	"github.com/matbar87/klikaros/internal/panel"
+	builtin "github.com/matbar87/klikaros/modules"
 )
 
 // Testy modułów rozmawiają z atrapami z test/fakes.py. Zmienna FAKES_PYTHON wskazuje interpreter
@@ -77,7 +77,7 @@ func newRig(t *testing.T) *rig {
 		},
 	}}
 	e := core.New(cfg)
-	m := &Manager{Cfg: cfg, Engine: e, Dir: dir + "/modules", Host: &Host{Client: client, MDNS: mdns.New(ctx, "ajazz-test", 80), Boards: boards}}
+	m := &Manager{Cfg: cfg, Engine: e, Dir: dir + "/modules", Host: &Host{Client: client, MDNS: mdns.New(ctx, 80, "ajazz-test"), Boards: boards}}
 	pkgs, err := LoadDir(builtin.FS)
 	if err != nil {
 		t.Fatal(err)
@@ -408,6 +408,17 @@ func TestSonosCovers(t *testing.T) {
 	if called(t, "sonos RINCON_A Pause") {
 		t.Error("naciśnięcie wykonało też zwykłe polecenie")
 	}
+	// Albumy i playlisty z ulubionych, także klawiszem. Po ostatnim jest znowu pierwszy.
+	r.until("playlista gra", func() bool { return r.ent("sonos:RINCON_A").Lists[2].At == 0 })
+	r.do("sonos:RINCON_B.cover", "@next:albums", "")
+	r.do("sonos:RINCON_B.cover", "@next:albums", "")
+	r.until("podgląd albumu", func() bool { return r.covers("Płyta B") })
+	r.until("drugi album", func() bool { return called(t, "cpcontainer:album4") })
+	r.do("sonos:RINCON_A", "@next:albums", "")
+	r.until("znowu pierwszy", func() bool { return called(t, "cpcontainer:album3") })
+	fake(t, obj{"calls": nil})
+	r.do("core:playing", "@prev:playlists", "")
+	r.until("jedyna playlista", func() bool { return called(t, "playlist") })
 }
 
 func TestSpotifyCovers(t *testing.T) {
@@ -450,6 +461,10 @@ func TestSpotifyCovers(t *testing.T) {
 	turn(1) // teraz gra drugi album, więc następny jest trzeci
 	r.until("podgląd albumu", func() bool { return r.covers("Płyta 3") })
 	r.until("album włączony", func() bool { return called(t, `{"context_uri":"spotify:album:a3"}`) })
+	r.do("spotify:cover", "@next:albums", "") // po trzecim jest pierwszy
+	r.until("pierwszy album", func() bool { return called(t, `{"context_uri":"spotify:album:a1"}`) })
+	r.do("spotify:player", "@prev:playlists", "")
+	r.until("ostatnia playlista", func() bool { return called(t, `{"context_uri":"spotify:playlist:p`) })
 	r.do("spotify:cover", "@cover", "")
 	if v := r.e.View().Looks; v[2].Text != "Czwarty" || v[5].Text != "Zespół" {
 		t.Errorf("duża okładka: %+v", v)

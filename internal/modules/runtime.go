@@ -31,10 +31,11 @@ import (
 
 	"github.com/dop251/goja"
 
-	"github.com/matbar87/ajazz-control-pi/internal/ble"
-	"github.com/matbar87/ajazz-control-pi/internal/core"
-	"github.com/matbar87/ajazz-control-pi/internal/mdns"
-	"github.com/matbar87/ajazz-control-pi/internal/render"
+	"github.com/matbar87/klikaros/internal/ble"
+	"github.com/matbar87/klikaros/internal/core"
+	"github.com/matbar87/klikaros/internal/lang"
+	"github.com/matbar87/klikaros/internal/mdns"
+	"github.com/matbar87/klikaros/internal/render"
 )
 
 //go:embed prelude.js
@@ -42,8 +43,11 @@ var preludeJS string
 
 var prelude = sync.OnceValue(func() *goja.Program { return goja.MustCompile("prelude.js", preludeJS, false) })
 
+// jobLimit to najdłuższy nieprzerwany czas pracy kodu modułu. Zero W jest wolny, a obok pracują inne moduły.
+var jobLimit = 30 * time.Second
+
 const (
-	jobLimit  = 10 * time.Second // najdłuższy nieprzerwany czas pracy kodu modułu
+	jobSlow   = 3 * time.Second // o dłuższej pracy jest wpis w dzienniku
 	bodyLimit = 12 << 20
 	maxConns  = 64
 )
@@ -79,7 +83,7 @@ type Runtime struct {
 	own    map[string]bool // serwery, które wpisał użytkownik
 }
 
-var errStopped = errors.New("moduł został zatrzymany")
+var errStopped error = lang.Err("moduł został zatrzymany")
 
 // Start uruchamia moduł. Błąd zwraca tylko wtedy, gdy kod w ogóle się nie wczyta.
 func Start(pkg Package, settings map[string]any, host *Host) (*Runtime, error) {
@@ -105,19 +109,35 @@ func Start(pkg Package, settings map[string]any, host *Host) (*Runtime, error) {
 	go r.loop()
 	go func() {
 		if _, err := r.call(r.ctx, "start"); err != nil && r.ctx.Err() == nil {
-			host.Status(pkg.Manifest.ID, State{Status: "Błąd: " + err.Error()})
-			log.Printf("moduł %s: %v", pkg.Manifest.ID, err)
+			host.Status(pkg.Manifest.ID, State{Status: lang.T("Błąd: ") + err.Error()})
+			log.Printf(lang.T("moduł %s: %v"), pkg.Manifest.ID, err)
 		}
 	}()
 	return r, nil
 }
 
+// turns pozwala pracować naraz tylko dwóm modułom. Zero W ma jeden rdzeń: gdy po włączeniu panelu wszystkie ruszały razem,
+// praca na dwie sekundy trwała kilkanaście i wyglądała na zawieszenie.
+var turns = make(chan struct{}, 2)
+
 // guard przerywa kod, który zajął procesor na zbyt długo.
 func (r *Runtime) guard(f func() error) error {
-	t := time.AfterFunc(jobLimit, func() { r.vm.Interrupt("moduł zawiesił się") })
+	select {
+	case turns <- struct{}{}:
+	case <-r.ctx.Done():
+		return context.Cause(r.ctx)
+	}
+	defer func() { <-turns }()
+	from := time.Now()
+	defer func() {
+		if d := time.Since(from); d > jobSlow {
+			log.Printf(lang.T("moduł %s: pracował bez przerwy %s"), r.pkg.Manifest.ID, d.Round(100*time.Millisecond))
+		}
+	}()
+	t := time.AfterFunc(jobLimit, func() { r.vm.Interrupt(lang.T("moduł zawiesił się")) })
 	err := f()
 	if !t.Stop() {
-		return errors.New("moduł zawiesił się")
+		return errors.New(lang.T("moduł zawiesił się"))
 	}
 	return err
 }
@@ -133,7 +153,7 @@ func (r *Runtime) loop() {
 					if p := recover(); p != nil {
 						err = fmt.Errorf("%v", p)
 						if _, bad := p.(*goja.InterruptedError); !bad {
-							log.Printf("moduł %s: %v", r.pkg.Manifest.ID, p)
+							log.Printf(lang.T("moduł %s: %v"), r.pkg.Manifest.ID, p)
 							err = nil
 						}
 					}
@@ -141,8 +161,11 @@ func (r *Runtime) loop() {
 				f()
 				return nil
 			}); err != nil {
-				log.Printf("moduł %s: %v", r.pkg.Manifest.ID, err)
-				r.host.Status(r.pkg.Manifest.ID, State{Status: "Moduł się zawiesił i został zatrzymany"})
+				if r.ctx.Err() != nil { // zatrzymany z zewnątrz
+					return
+				}
+				log.Printf(lang.T("moduł %s: %v"), r.pkg.Manifest.ID, err)
+				r.host.Status(r.pkg.Manifest.ID, State{Status: lang.T("Moduł się zawiesił i został zatrzymany")})
 				r.cancel(err)
 				r.closeAll()
 				return
@@ -199,7 +222,7 @@ func (r *Runtime) call(ctx context.Context, name string, args ...any) (any, erro
 	case x := <-ch:
 		return x.v, x.err
 	case <-ctx.Done():
-		return nil, errors.New("urządzenie nie odpowiedziało na czas")
+		return nil, errors.New(lang.T("urządzenie nie odpowiedziało na czas"))
 	case <-r.ctx.Done():
 		return nil, context.Cause(r.ctx)
 	}
@@ -241,7 +264,7 @@ func (r *Runtime) raw(v goja.Value) []byte {
 	case string:
 		return []byte(x)
 	}
-	panic(r.vm.NewTypeError("oczekiwano danych binarnych"))
+	panic(r.vm.NewTypeError(lang.T("oczekiwano danych binarnych")))
 }
 
 // async wykonuje f poza pętlą modułu i zwraca obietnicę.
@@ -284,7 +307,7 @@ func (r *Runtime) emit(f goja.Callable, args ...any) {
 		if _, bad := err.(*goja.InterruptedError); bad {
 			panic(err)
 		}
-		log.Printf("moduł %s: %v", r.pkg.Manifest.ID, err)
+		log.Printf(lang.T("moduł %s: %v"), r.pkg.Manifest.ID, err)
 	}
 }
 
@@ -294,19 +317,26 @@ func (r *Runtime) bind(settings map[string]any) {
 	if settings == nil {
 		settings = map[string]any{}
 	}
-	for _, f := range r.pkg.Manifest.Settings {
+	for _, f := range r.pkg.Manifest.In(r.pkg.English).Settings {
 		if _, ok := settings[f.ID]; !ok && f.Default != nil {
 			settings[f.ID] = f.Default
 		}
 	}
 	set("settings", settings)
+	set("lang", lang.Get())
+	dict := r.pkg.English
+	if lang.Get() != lang.EN {
+		dict = nil
+	}
+	set("__words", func(s string) string { return lang.From(dict, s) })
+	set("__sys", func(s string) string { return lang.T(s) })
 	r.own = ownHosts(settings)
 	set("log", func(c goja.FunctionCall) goja.Value {
 		var s []string
 		for _, a := range c.Arguments {
 			s = append(s, a.String())
 		}
-		log.Printf("moduł %s: %s", id, strings.Join(s, " "))
+		log.Printf(lang.T("moduł %s: %s"), id, strings.Join(s, " "))
 		return nil
 	})
 	set("status", func(text string, ok goja.Value) {
@@ -387,6 +417,7 @@ func (r *Runtime) bind(settings map[string]any) {
 		Headers map[string]string `json:"headers"`
 		Body    string            `json:"body"`
 		Timeout int               `json:"timeout"`
+		Only    map[string]any    `json:"only"` // pola odpowiedzi JSON, które mają zostać
 	}) goja.Value {
 		return r.async(func() (func() any, error) {
 			u, err := url.Parse(req.URL)
@@ -416,6 +447,9 @@ func (r *Runtime) bind(settings map[string]any) {
 			if err != nil {
 				return nil, err
 			}
+			if req.Only != nil && resp.StatusCode < 300 {
+				b = pick(b, req.Only)
+			}
 			h := map[string]string{}
 			for k := range resp.Header {
 				h[strings.ToLower(k)] = resp.Header.Get(k)
@@ -431,7 +465,7 @@ func (r *Runtime) bind(settings map[string]any) {
 	})
 	set("ble", map[string]any{"listen": func(uuid int, fn goja.Callable) func() {
 		if !r.pkg.Manifest.Permissions.BLE {
-			r.throw(errors.New("moduł nie ma zgody na odbiór Bluetooth"))
+			r.throw(errors.New(lang.T("moduł nie ma zgody na odbiór Bluetooth")))
 		}
 		stop := r.host.BLE.Listen(func(a ble.Advert) {
 			if int(a.UUID) == uuid {
@@ -455,7 +489,7 @@ func (r *Runtime) fetch(q *http.Request, limit int64) (*http.Response, []byte, e
 	c.Transport = router{c.Transport}
 	c.CheckRedirect = func(n *http.Request, via []*http.Request) error {
 		if len(via) > 5 {
-			return errors.New("za dużo przekierowań")
+			return errors.New(lang.T("za dużo przekierowań"))
 		}
 		return r.allowURL(n.URL)
 	}
@@ -469,7 +503,7 @@ func (r *Runtime) fetch(q *http.Request, limit int64) (*http.Response, []byte, e
 		return nil, nil, simplify(err)
 	}
 	if int64(len(b)) > limit {
-		return nil, nil, errors.New("odpowiedź serwera jest za duża")
+		return nil, nil, errors.New(lang.T("odpowiedź serwera jest za duża"))
 	}
 	return resp, b, nil
 }
@@ -479,11 +513,11 @@ func simplify(err error) error {
 	var dns *net.DNSError
 	switch {
 	case errors.Is(err, context.DeadlineExceeded) || errors.Is(err, syscall.EHOSTUNREACH) || errors.Is(err, syscall.ENETUNREACH):
-		return errors.New("brak odpowiedzi")
+		return errors.New(lang.T("brak odpowiedzi"))
 	case errors.Is(err, syscall.ECONNREFUSED):
-		return errors.New("urządzenie odrzuciło połączenie")
+		return errors.New(lang.T("urządzenie odrzuciło połączenie"))
 	case errors.As(err, &dns):
-		return fmt.Errorf("nie znaleziono adresu %s", dns.Name)
+		return fmt.Errorf(lang.T("nie znaleziono adresu %s"), dns.Name)
 	}
 	var ue *url.Error
 	if errors.As(err, &ue) { // adres zapytania może zawierać hasło albo klucz
@@ -501,7 +535,7 @@ func (r *Runtime) bindTime() {
 		}
 		l, err := time.LoadLocation(name)
 		if err != nil || name == "Local" {
-			r.throw(fmt.Errorf("nieznana strefa czasowa %s", name))
+			r.throw(fmt.Errorf(lang.T("nieznana strefa czasowa %s"), name))
 		}
 		return l
 	}
@@ -567,7 +601,7 @@ func (r *Runtime) bindCrypto() {
 	}
 	full := func(b []byte) []byte {
 		if len(b) == 0 || len(b)%16 != 0 {
-			r.throw(errors.New("zaszyfrowane dane mają złą długość"))
+			r.throw(errors.New(lang.T("zaszyfrowane dane mają złą długość")))
 		}
 		return b
 	}
@@ -578,7 +612,7 @@ func (r *Runtime) bindCrypto() {
 	unpad := func(b []byte) []byte {
 		n := int(b[len(b)-1])
 		if n < 1 || n > 16 || !bytes.Equal(b[len(b)-n:], bytes.Repeat([]byte{byte(n)}, n)) {
-			r.throw(errors.New("nie udało się odszyfrować danych, klucz jest zły"))
+			r.throw(errors.New(lang.T("nie udało się odszyfrować danych, klucz jest zły")))
 		}
 		return b[:len(b)-n]
 	}
@@ -648,7 +682,7 @@ func (r *Runtime) bindCrypto() {
 			r.throw(err)
 			n := r.raw(iv)
 			if len(n) != 12 {
-				r.throw(errors.New("zła długość wektora"))
+				r.throw(errors.New(lang.T("zła długość wektora")))
 			}
 			return r.u8(g.Seal(nil, n, r.raw(d), r.raw(aad)))
 		},
@@ -657,11 +691,11 @@ func (r *Runtime) bindCrypto() {
 			r.throw(err)
 			n := r.raw(iv)
 			if len(n) != 12 {
-				r.throw(errors.New("zła długość wektora"))
+				r.throw(errors.New(lang.T("zła długość wektora")))
 			}
 			b, err := g.Open(nil, n, r.raw(d), r.raw(aad))
 			if err != nil {
-				r.throw(errors.New("nie udało się odszyfrować danych, klucz jest zły"))
+				r.throw(errors.New(lang.T("nie udało się odszyfrować danych, klucz jest zły")))
 			}
 			return r.u8(b)
 		},
@@ -670,7 +704,7 @@ func (r *Runtime) bindCrypto() {
 
 func (r *Runtime) needLAN() error {
 	if !r.pkg.Manifest.Permissions.LAN {
-		return errors.New("moduł nie ma zgody na łączenie się z siecią domową")
+		return errors.New(lang.T("moduł nie ma zgody na łączenie się z siecią domową"))
 	}
 	return nil
 }
@@ -682,12 +716,12 @@ func (r *Runtime) allowLAN(host string) error {
 	}
 	ip, err := netip.ParseAddr(host)
 	if err != nil {
-		return fmt.Errorf("%q nie jest adresem IP", host)
+		return fmt.Errorf(lang.T("%q nie jest adresem IP"), host)
 	}
 	if atHome(ip) {
 		return nil
 	}
-	return fmt.Errorf("adres %s nie należy do sieci domowej", host)
+	return fmt.Errorf(lang.T("adres %s nie należy do sieci domowej"), host)
 }
 
 func (r *Runtime) allowURL(u *url.URL) error {
@@ -703,13 +737,13 @@ func (r *Runtime) allowURL(u *url.URL) error {
 	if _, err := netip.ParseAddr(h); err == nil && (u.Scheme == "http" || u.Scheme == "https") {
 		return r.allowLAN(h)
 	}
-	return fmt.Errorf("moduł nie ma zgody na łączenie się z %s", h)
+	return fmt.Errorf(lang.T("moduł nie ma zgody na łączenie się z %s"), h)
 }
 
 func (r *Runtime) track(c io.Closer) error {
 	if r.nconn >= maxConns {
 		c.Close()
-		return errors.New("moduł otworzył za dużo połączeń")
+		return errors.New(lang.T("moduł otworzył za dużo połączeń"))
 	}
 	r.nconn++
 	r.conns.Store(c, true)
@@ -774,7 +808,7 @@ func (r *Runtime) tcp(o struct {
 				case out <- r.raw(v):
 				default:
 					c.Close()
-					r.throw(errors.New("urządzenie nie odbiera danych"))
+					r.throw(errors.New(lang.T("urządzenie nie odbiera danych")))
 				}
 			})
 			_ = obj.Set("close", func() { c.Close() })

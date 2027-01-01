@@ -23,16 +23,17 @@ import (
 
 	_ "golang.org/x/crypto/x509roots/fallback"
 
-	"github.com/matbar87/ajazz-control-pi/internal/config"
-	"github.com/matbar87/ajazz-control-pi/internal/core"
-	"github.com/matbar87/ajazz-control-pi/internal/mdns"
-	"github.com/matbar87/ajazz-control-pi/internal/modules"
-	"github.com/matbar87/ajazz-control-pi/internal/netcfg"
-	"github.com/matbar87/ajazz-control-pi/internal/panel"
-	"github.com/matbar87/ajazz-control-pi/internal/render"
-	"github.com/matbar87/ajazz-control-pi/internal/update"
-	"github.com/matbar87/ajazz-control-pi/internal/web"
-	builtin "github.com/matbar87/ajazz-control-pi/modules"
+	"github.com/matbar87/klikaros/internal/config"
+	"github.com/matbar87/klikaros/internal/core"
+	"github.com/matbar87/klikaros/internal/lang"
+	"github.com/matbar87/klikaros/internal/mdns"
+	"github.com/matbar87/klikaros/internal/modules"
+	"github.com/matbar87/klikaros/internal/netcfg"
+	"github.com/matbar87/klikaros/internal/panel"
+	"github.com/matbar87/klikaros/internal/render"
+	"github.com/matbar87/klikaros/internal/update"
+	"github.com/matbar87/klikaros/internal/web"
+	builtin "github.com/matbar87/klikaros/modules"
 )
 
 // Ustawiane przy budowaniu.
@@ -41,23 +42,24 @@ var (
 	built   = "0" // sekundy od 1970, najwcześniejsza możliwa data
 )
 
-const hostname = "ajazz"
+// hostname daje adres klikaros.local; do wersji 1.5 był to ajazz.local i też dalej działa.
+const hostname, oldHostname = "klikaros", "ajazz"
 
 func main() {
-	data := flag.String("dane", "dane", "katalog ustawień")
-	boot := flag.String("boot", "/boot", "partycja startowa")
-	port := flag.Int("port", 80, "port konfiguratora")
-	pi := flag.Bool("pi", false, "zarządzaj siecią, zegarem i watchdogiem (tylko w obrazie systemu)")
+	data := flag.String("dane", "dane", "settings directory")
+	boot := flag.String("boot", "/boot", "boot partition")
+	port := flag.Int("port", 80, "configurator port")
+	pi := flag.Bool("pi", false, "manage the network, clock and watchdog (only in the system image)")
 	flag.Parse()
 
 	logs := &ring{}
 	log.SetFlags(log.Ltime)
 	log.SetOutput(io.MultiWriter(os.Stdout, logs))
-	log.Printf("Ajazz Control Pi %s", version)
+	log.Printf("KlikarOS %s", version)
 	if t, err := strconv.ParseInt(built, 10, 64); err == nil && *pi && time.Now().Unix() < t {
 		// Raspberry Pi nie ma zegara z baterią i zaczyna od 1970 roku.
 		if err := syscall.Settimeofday(&syscall.Timeval{Sec: seconds(t)}); err != nil {
-			log.Printf("zegar: %v", err)
+			log.Printf(lang.T("zegar: %v"), err)
 		}
 	}
 	if err := run(*data, *boot, *port, *pi, logs); err != nil {
@@ -71,12 +73,14 @@ func run(data, bootDir string, port int, pi bool, logs *ring) error {
 	if err := os.MkdirAll(data, 0o700); err != nil {
 		return err
 	}
+	lang.Set(lang.EN) // dla nowych ustawień; zapisane mają swój język
 	cfg, err := config.Open(data)
 	if cfg == nil {
 		return err
 	} else if err != nil {
-		log.Printf("ustawienia: %v", err)
+		log.Printf(lang.T("ustawienia: %v"), err)
 	}
+	lang.Set(cfg.Get().Lang)
 	render.Custom.Load(filepath.Join(data, "ikony"))
 	engine := core.New(cfg)
 	take := &takeovers{engine: engine, looks: map[string]*core.Looks{}}
@@ -91,11 +95,11 @@ func run(data, bootDir string, port int, pi bool, logs *ring) error {
 	}
 	boot := update.NewBoot(bootDir)
 	if err := boot.Clean(); err != nil {
-		log.Printf("sprzątanie po przerwanej aktualizacji: %v", err)
+		log.Printf(lang.T("sprzątanie po przerwanej aktualizacji: %v"), err)
 	}
 	boards := modules.NewBoards(port)
 	mgr := &modules.Manager{Cfg: cfg, Engine: engine, Dir: filepath.Join(data, "moduly"),
-		Host: &modules.Host{Client: client, MDNS: mdns.New(ctx, hostname, port), Boards: boards}}
+		Host: &modules.Host{Client: client, MDNS: mdns.New(ctx, port, hostname, oldHostname), Boards: boards}}
 
 	console := func(s string) {
 		if f, err := os.OpenFile("/dev/tty1", os.O_WRONLY, 0); pi && err == nil {
@@ -106,7 +110,7 @@ func run(data, bootDir string, port int, pi bool, logs *ring) error {
 		}
 	}
 	h := &health{data: data, boot: boot, engine: engine, port: port}
-	srv := &web.Server{Version: version, Hostname: hostname, Cfg: cfg, Engine: engine, Modules: mgr, Boards: boards, Client: upd, Boot: boot,
+	srv := &web.Server{Version: version, Hostname: hostname, Alias: oldHostname, Cfg: cfg, Engine: engine, Modules: mgr, Boards: boards, Client: upd, Boot: boot,
 		Backup: &web.Backup{Cfg: cfg, Modules: mgr}, Log: logs.String, Takeover: take.set, Console: console, Prepare: h.remember, Failed: h.failed(),
 		Restart: func() {
 			mgr.StopAll()
@@ -129,17 +133,17 @@ func run(data, bootDir string, port int, pi bool, logs *ring) error {
 		var ip atomic.Value
 		n := netcfg.Init(&netcfg.Manager{Dir: data, Boot: bootDir, Hostname: hostname})
 		n.OnChange = func(s netcfg.Status) {
-			log.Printf("sieć: %s %s %s %s", s.Mode, s.SSID, s.IP, s.Error)
+			log.Printf(lang.T("sieć: %s %s %s %s"), s.Mode, s.SSID, s.IP, s.Error)
 			if s.Mode == "setup" {
 				p := s.Password
-				take.set("sieć", &core.Looks{{State: "nav", Icon: "wifi", Label: netcfg.APName}, {State: "info", Icon: "key", Label: "Hasło:"},
+				take.set("sieć", &core.Looks{{State: "nav", Icon: "wifi", Label: netcfg.APName}, {State: "info", Icon: "key", Label: lang.T("Hasło:")},
 					{State: "info", Big: p[:2]}, {State: "info", Big: p[2:4]}, {State: "info", Big: p[4:6]}, {State: "info", Big: p[6:]}})
-				console("Połącz telefon z siecią " + netcfg.APName + ", hasło " + p + ", potem otwórz http://" + netcfg.APIP)
+				console(lang.T("Połącz telefon z siecią ") + netcfg.APName + lang.T(", hasło ") + p + lang.T(", potem otwórz http://") + netcfg.APIP)
 			} else {
 				take.set("sieć", nil)
 			}
 			if s.Mode == "online" {
-				console("Konfiguracja: http://" + hostname + ".local albo http://" + s.IP)
+				console(lang.T("Konfiguracja: http://") + hostname + lang.T(".local albo http://") + s.IP)
 				if old := ip.Swap(s.IP); old == nil {
 					time.AfterFunc(20*time.Second, start)
 				} else if old != s.IP {
@@ -155,7 +159,7 @@ func run(data, bootDir string, port int, pi bool, logs *ring) error {
 		go c.run(ctx)
 		go n.Run(ctx)
 		// Klawisze z godziną i datą od razu pokazują dobry czas.
-		go netcfg.SyncTime(ctx, func() { log.Print("zegar ustawiony"); engine.Reload(); start(); mgr.Kick() })
+		go netcfg.SyncTime(ctx, func() { log.Print(lang.T("zegar ustawiony")); engine.Reload(); start(); mgr.Kick() })
 		go watchdog(ctx, engine)
 		go h.confirm(ctx)
 		go srv.AutoUpdate(ctx)
@@ -187,9 +191,9 @@ func panels(ctx context.Context, e *core.Engine) {
 	for ctx.Err() == nil {
 		found, err := panel.Find()
 		if err != nil || len(found) == 0 {
-			s := "panel: nie jest podłączony"
+			s := lang.T("panel: nie jest podłączony")
 			if d := panel.Devices(); len(d) > 0 {
-				s = "panel: nie rozpoznaję go wśród urządzeń USB: " + strings.Join(d, "; ")
+				s = lang.T("panel: nie rozpoznaję go wśród urządzeń USB: ") + strings.Join(d, "; ")
 			}
 			say(s)
 			time.Sleep(time.Second)
@@ -209,9 +213,9 @@ func panels(ctx context.Context, e *core.Engine) {
 			continue
 		}
 		said = ""
-		log.Printf("panel: podłączony, %04x:%04x, %s, wersja %q, pakiet %d B, pobór do %s", f.Rev.VID, f.Rev.PID, f.Rev.Name, p.Firmware(), f.Rev.Packet, f.MaxPower)
+		log.Printf(lang.T("panel: podłączony, %04x:%04x, %s, wersja %q, pakiet %d B, pobór do %s"), f.Rev.VID, f.Rev.PID, f.Rev.Name, p.Firmware(), f.Rev.Packet, f.MaxPower)
 		e.Attach(p)
-		log.Print("panel: odłączony")
+		log.Print(lang.T("panel: odłączony"))
 	}
 }
 

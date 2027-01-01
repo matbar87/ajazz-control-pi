@@ -4,6 +4,9 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"slices"
+
+	"github.com/matbar87/klikaros/internal/lang"
 )
 
 // Theme to motyw: kolory stanów i sposób rysowania ikon.
@@ -33,6 +36,15 @@ var Themes = []Theme{
 		"on": {"#FFC933", "#231A00"}, "off": {"#F1F3F5", "#39434B"}, "info": {"#FFFFFF", "#14181B"}, "nav": {"#CFE0FF", "#0F2F66"}, "offline": {"#E4E8EB", "#5D6870"}}},
 	{ID: "piksele", Name: "Piksele", stripe: "#1B3A1B", width: 1, pixel: true, colors: map[string][2]string{
 		"on": {"#9BBC0F", "#0F380F"}, "off": {"#0F380F", "#8BAC0F"}, "info": {"#0F2A0F", "#C5E04A"}, "nav": {"#306230", "#D7EE7A"}, "offline": {"#0B240B", "#5E8B2E"}}},
+}
+
+// ThemeList podaje motywy z nazwami w wybranym języku.
+func ThemeList() []Theme {
+	out := slices.Clone(Themes)
+	for i := range out {
+		out[i].Name = lang.T(out[i].Name)
+	}
+	return out
 }
 
 // ThemeOK mówi, czy motyw istnieje.

@@ -11,6 +11,8 @@ import (
 	"io"
 	"sync"
 	"time"
+
+	"github.com/matbar87/klikaros/internal/lang"
 )
 
 const (
@@ -35,7 +37,7 @@ type Revision struct {
 // RevisionFor dobiera ustawienia po identyfikatorze USB. Nowsza, nieznana odmiana dostaje ustawienia
 // rewizji 2; rozmiar i obrót obrazków można poprawić w konfiguratorze.
 func RevisionFor(vid, pid uint16) (Revision, bool) {
-	r := Revision{VID: vid, PID: pid, Name: fmt.Sprintf("nieznana rewizja %04x:%04x", vid, pid), Format: ImageFormat{Size: 64, Rotate: 90}}
+	r := Revision{VID: vid, PID: pid, Name: fmt.Sprintf(lang.T("nieznana rewizja %04x:%04x"), vid, pid), Format: ImageFormat{Size: 64, Rotate: 90}}
 	switch uint32(vid)<<16 | uint32(pid) {
 	case 0x0300_1001, 0x0300_1002, 0x0300_1003, 0x6602_1000, 0x6602_1002, 0x0B00_1001:
 		r.Name, r.Format = "rewizja 1", ImageFormat{Size: 60, Rotate: 0}
@@ -141,7 +143,7 @@ func (p *Panel) Close() error {
 // writePacket wysyła jeden pakiet; pierwszy bajt to numer raportu HID (0).
 func (p *Panel) writePacket(data []byte) error {
 	if len(data) > p.Rev.Packet {
-		return fmt.Errorf("pakiet ma %d bajtów, limit to %d", len(data), p.Rev.Packet)
+		return fmt.Errorf(lang.T("pakiet ma %d bajtów, limit to %d"), len(data), p.Rev.Packet)
 	}
 	buf := make([]byte, 1+p.Rev.Packet)
 	copy(buf[1:], data)
@@ -189,10 +191,10 @@ func (p *Panel) Show(images map[int][]byte) error {
 	defer p.mu.Unlock()
 	for key, jpg := range images {
 		if key < 0 || key >= KeyCount {
-			return fmt.Errorf("nie ma klawisza LCD nr %d", key)
+			return fmt.Errorf(lang.T("nie ma klawisza LCD nr %d"), key)
 		}
 		if len(jpg) == 0 || len(jpg) > MaxImage {
-			return fmt.Errorf("obrazek klawisza %d ma niedozwolony rozmiar %d B", key, len(jpg))
+			return fmt.Errorf(lang.T("obrazek klawisza %d ma niedozwolony rozmiar %d B"), key, len(jpg))
 		}
 		if err := p.commandLocked("BAT", 0, 0, byte(len(jpg)>>8), byte(len(jpg)), byte(key+1)); err != nil {
 			return err

@@ -75,16 +75,16 @@ for f in bootcode.bin start.elf fixup.dat LICENCE.broadcom COPYING.linux; do fw 
 mkdir "$F/licencje"
 git -C "$WF" show "$WIFI_FIRMWARE_REV:debian/copyright" >"$F/licencje/wifi.txt"
 for l in broadcom/LICENSE.cypress synaptics/LICENSE.synaptics; do git -C "$BF" show "$BT_FIRMWARE_REV:debian/firmware/$l" >"$F/licencje/bluetooth-${l##*.}.txt"; done
-cp os/regdb/LICENSE "$F/licencje/wireless-regdb.txt"; cp docs/LICENCJE.md "$F/licencje/LICENCJE.md"
+cp os/regdb/LICENSE "$F/licencje/wireless-regdb.txt"; cp docs/LICENSES.md LICENSE NOTICE "$F/licencje/"; cp docs/pl/LICENCJE.md "$F/licencje/"
 cp os/boot/* "$F/"; cp "$P"/* "$F/a/"
 echo "$(cat "$P/cmdline.txt") ajazz.slot=a" >"$F/a/cmdline.txt"
 BOOT_MB=256 DATA_MB=64
 rm -f "$B/fat.img" "$B/ext4.img"
 truncate -s ${BOOT_MB}M "$B/fat.img"; truncate -s ${DATA_MB}M "$B/ext4.img"
-mkfs.vfat -F 32 -h 8192 -n AJAZZ -i 414A415A "$B/fat.img" >/dev/null
+mkfs.vfat -F 32 -h 8192 -n KLIKAROS -i 414A415A "$B/fat.img" >/dev/null
 MTOOLS_SKIP_CHECK=1 mcopy -s -m -i "$B/fat.img" "$F"/* ::/
-mke2fs -q -t ext4 -L ajazz-dane -m 0 -E root_owner=0:0 -d "$B/dane" "$B/ext4.img"
-I=$D/ajazz-control-pi-$VERSION.img
+mke2fs -q -t ext4 -L klikaros-dane -m 0 -E root_owner=0:0 -d "$B/dane" "$B/ext4.img"
+I=$D/klikaros-$VERSION.img
 python3 -I os/karta.py "$I" "$B/fat.img" "$B/ext4.img"
 (cd "$D" && rm -f "$(basename "$I").zip" && zip -q "$(basename "$I").zip" "$(basename "$I")" && rm "$I")
 ls -la "$D"

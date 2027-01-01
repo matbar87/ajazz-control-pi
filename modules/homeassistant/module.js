@@ -6,13 +6,13 @@ let last = [], misses = 0;
 
 async function call(method, path, body) {
   const r = await http({ method, url: base + path, headers: { Authorization: 'Bearer ' + settings.token, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : '' });
-  if (r.status === 401) throw new Error('Token dostępu jest nieprawidłowy');
-  if (r.status >= 400) throw new Error('Home Assistant odpowiedział błędem ' + r.status);
+  if (r.status === 401) throw new Error(tr('Token dostępu jest nieprawidłowy'));
+  if (r.status >= 400) throw new Error(tr('Home Assistant odpowiedział błędem ') + r.status);
   return JSON.parse(r.body);
 }
 
 async function poll() {
-  if (!base || !settings.token) return status('Wpisz adres serwera i token', false);
+  if (!base || !settings.token) return status(tr('Wpisz adres serwera i token'), false);
   try {
     const out = [];
     for (const s of await call('GET', '/api/states')) {
@@ -23,17 +23,17 @@ async function poll() {
       const e = {
         id: s.entity_id, name: a.friendly_name || s.entity_id, kind: dom === 'light' ? 'light' : run ? 'button' : dom === 'sensor' ? 'value' : 'switch', detail: dom, icon: ICONS[dom] || 'puzzle', link: 'Home Assistant',
         state: s.state === 'unavailable' ? 'offline' : run || dom === 'sensor' ? 'info' : on ? 'on' : 'off', status: s.state, levels: [],
-        actions: run ? [{ id: 'turn_on', label: 'Uruchom' }] : dom === 'media_player' ? [{ id: 'toggle', label: 'Odtwórz lub wstrzymaj' }, { id: 'next', label: 'Następny utwór' }, { id: 'prev', label: 'Poprzedni utwór' }, { id: 'mute', label: 'Wycisz lub przywróć' }]
-          : dom === 'sensor' ? [] : [{ id: 'toggle', label: 'Przełącz' }, dom === 'cover' ? { id: 'open_cover', label: 'Otwórz' } : { id: 'on', label: 'Włącz' }, dom === 'cover' ? { id: 'close_cover', label: 'Zamknij' } : { id: 'off', label: 'Wyłącz' }]
+        actions: run ? [{ id: 'turn_on', label: tr('Uruchom') }] : dom === 'media_player' ? [{ id: 'toggle', label: tr('Odtwórz lub wstrzymaj') }, { id: 'next', label: tr('Następny utwór') }, { id: 'prev', label: tr('Poprzedni utwór') }, { id: 'mute', label: tr('Wycisz lub przywróć') }]
+          : dom === 'sensor' ? [] : [{ id: 'toggle', label: tr('Przełącz') }, dom === 'cover' ? { id: 'open_cover', label: tr('Otwórz') } : { id: 'on', label: tr('Włącz') }, dom === 'cover' ? { id: 'close_cover', label: tr('Zamknij') } : { id: 'off', label: tr('Wyłącz') }]
       };
       if (dom === 'sensor') e.big = s.state + (a.unit_of_measurement || '').slice(0, 2);
-      if (dom === 'light' && (a.supported_color_modes || []).some(m => m !== 'onoff')) e.levels.push({ id: 'brightness', label: 'Jasność', value: Math.round((a.brightness || 0) / 2.55) });
-      if (dom === 'media_player') e.levels.push({ id: 'volume', label: 'Głośność', value: Math.round((a.volume_level || 0) * 100) }, { id: 'position', label: 'Przewijanie', unit: 'time', value: a.media_position || 0, max: a.media_duration || 0, at: s.state === 'playing' ? Date.parse(a.media_position_updated_at) || 0 : 0 });
+      if (dom === 'light' && (a.supported_color_modes || []).some(m => m !== 'onoff')) e.levels.push({ id: 'brightness', label: tr('Jasność'), value: Math.round((a.brightness || 0) / 2.55) });
+      if (dom === 'media_player') e.levels.push({ id: 'volume', label: tr('Głośność'), value: Math.round((a.volume_level || 0) * 100) }, { id: 'position', label: tr('Przewijanie'), unit: 'time', value: a.media_position || 0, max: a.media_duration || 0, at: s.state === 'playing' ? Date.parse(a.media_position_updated_at) || 0 : 0 });
       out.push(e);
     }
     last = out; misses = 0;
     entities.set(out);
-    status(`Połączono, urządzenia: ${out.length}`);
+    status(tr`Połączono, urządzenia: ${out.length}`);
   } catch (e) {
     status(String(e.message || e), false);
     // Po kilku nieudanych próbach nie wiadomo już, co jest włączone.

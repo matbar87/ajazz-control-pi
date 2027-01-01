@@ -1,7 +1,7 @@
 // Trzy rodzaje urządzeń: Shelly pierwszej generacji, nowsze Shelly (RPC) i Tasmota. Wszystkie mówią po HTTP.
 const user = settings.user || 'admin', pass = settings.password || '';
 const devs = {}; // ip → {ip, id, type, name, parts, ok, fails}
-const round = n => Math.round(n * 10) / 10, comma = n => String(round(n)).replace('.', ',').replace('-', '−');
+const round = n => Math.round(n * 10) / 10, comma = n => num(round(n)).replace('-', '−');
 const params = o => Object.keys(o).map(k => `${k}=${encodeURIComponent(o[k])}`).join('&');
 
 async function get(ip, path, timeout) {
@@ -12,8 +12,8 @@ async function get(ip, path, timeout) {
     o.headers = { Authorization: /^digest/i.test(w) ? digest(w, path) : 'Basic ' + bytes.b64(bytes.from(`${user}:${pass}`)) };
     r = await http(o);
   }
-  if (r.status === 401) throw new Error(pass ? 'Hasło jest nieprawidłowe' : 'Urządzenie wymaga hasła');
-  if (r.status !== 200) throw new Error('Urządzenie odpowiedziało błędem ' + r.status);
+  if (r.status === 401) throw new Error(pass ? tr('Hasło jest nieprawidłowe') : tr('Urządzenie wymaga hasła'));
+  if (r.status !== 200) throw new Error(tr('Urządzenie odpowiedziało błędem ') + r.status);
   return JSON.parse(r.body);
 }
 function digest(w, uri) {
@@ -25,12 +25,12 @@ const tasmota = (ip, cmd, timeout) => get(ip, '/cm?' + params(Object.assign(pass
 
 async function identify(ip) {
   let s = null;
-  try { s = await get(ip, '/shelly'); } catch (e) { if (/brak odpowiedzi|odrzuciło|hasł/i.test(e.message)) throw e; }
+  try { s = await get(ip, '/shelly'); } catch (e) { if (/brak odpowiedzi|odrzuciło|hasł|no response|refused|password/i.test(e.message)) throw e; }
   if (s && s.mac && s.gen) return { type: 'rpc', id: s.mac, name: s.name || s.id };
   if (s && s.mac && s.type) return { type: 'gen1', id: s.mac, name: '' };
   const t = await tasmota(ip, 'Status 0');
-  if (t && t.WARNING) throw new Error('Hasło jest nieprawidłowe');
-  if (!t || !t.StatusNET) throw new Error('To nie jest Shelly ani Tasmota');
+  if (t && t.WARNING) throw new Error(tr('Hasło jest nieprawidłowe'));
+  if (!t || !t.StatusNET) throw new Error(tr('To nie jest Shelly ani Tasmota'));
   return { type: 'tasmota', id: t.StatusNET.Mac.replace(/:/g, ''), name: (t.Status || {}).DeviceName || '' };
 }
 
@@ -44,7 +44,7 @@ const READ = {
     else (s.relays || []).forEach((r, i) => out.push({ ch: 's' + i, kind: 'switch', name: nm((c.relays || [])[i], i), on: r.ison, power: (meters[i] || {}).power }));
     (s.lights || []).forEach((l, i) => out.push({ ch: 'l' + i, kind: 'light', name: nm((c.lights || [])[i], i), on: l.ison, level: l.mode === 'color' ? l.gain : l.brightness, power: (meters[i] || {}).power, gain: l.mode === 'color', path: c.mode === 'color' || c.mode === 'white' ? c.mode : 'light' }));
     const t = s.ext_temperature || {};
-    Object.keys(t).forEach(k => out.push({ ch: 't' + k, kind: 'value', name: name + ': temperatura', icon: 'thermometer', big: comma(t[k].tC) + '°' }));
+    Object.keys(t).forEach(k => out.push({ ch: 't' + k, kind: 'value', name: name + tr(': temperatura'), icon: 'thermometer', big: comma(t[k].tC) + '°' }));
     return out;
   },
   async rpc(d) {
@@ -58,9 +58,9 @@ const READ = {
       if (t === 'switch') out.push({ ch: k, kind: 'switch', name: nm, on: x.output, power: x.apower });
       else if (t === 'cover') out.push({ ch: k, kind: 'cover', name: nm, pos: x.pos_control ? x.current_pos : undefined, moving: /ing$/.test(x.state) });
       else if (/^(light|rgb|rgbw|cct|rgbcct)$/.test(t)) out.push({ ch: k, kind: 'light', name: nm, on: x.output, level: x.brightness, power: x.apower });
-      else if (t === 'temperature' && x.tC != null) out.push({ ch: k, kind: 'value', name: (c[k] || {}).name || name + ': temperatura', icon: 'thermometer', big: comma(x.tC) + '°' });
-      else if (t === 'humidity' && x.rh != null) out.push({ ch: k, kind: 'value', name: (c[k] || {}).name || name + ': wilgotność', icon: 'drop', big: Math.round(x.rh) + '%' });
-      else if (t === 'pm1' || t === 'em' || t === 'em1') { const w = x.apower !== undefined ? x.apower : x.total_act_power !== undefined ? x.total_act_power : x.act_power; if (w != null) out.push({ ch: k, kind: 'value', name: (c[k] || {}).name || name + ': pobór mocy', icon: 'plug', big: Math.round(w) + ' W' }); }
+      else if (t === 'temperature' && x.tC != null) out.push({ ch: k, kind: 'value', name: (c[k] || {}).name || name + tr(': temperatura'), icon: 'thermometer', big: comma(x.tC) + '°' });
+      else if (t === 'humidity' && x.rh != null) out.push({ ch: k, kind: 'value', name: (c[k] || {}).name || name + tr(': wilgotność'), icon: 'drop', big: Math.round(x.rh) + '%' });
+      else if (t === 'pm1' || t === 'em' || t === 'em1') { const w = x.apower !== undefined ? x.apower : x.total_act_power !== undefined ? x.total_act_power : x.act_power; if (w != null) out.push({ ch: k, kind: 'value', name: (c[k] || {}).name || name + tr(': pobór mocy'), icon: 'plug', big: Math.round(w) + ' W' }); }
     }
     return out;
   },
@@ -73,8 +73,8 @@ const READ = {
       out.push({ ch: k, kind: light ? 'light' : 'switch', name: keys.length > 1 ? names[i] || `${name} ${i + 1}` : name, on: sts[k] === 'ON', level: light ? sts.Dimmer : undefined, power: keys.length === 1 && sns.ENERGY ? [].concat(sns.ENERGY.Power).reduce((a, b) => a + b, 0) : undefined });
     });
     for (const k in sns) if (sns[k] && typeof sns[k] === 'object') {
-      if (typeof sns[k].Temperature === 'number' && k !== 'ESP32') out.push({ ch: k + '.t', kind: 'value', name: name + ': temperatura', icon: 'thermometer', big: comma(sns[k].Temperature) + '°' });
-      if (typeof sns[k].Humidity === 'number') out.push({ ch: k + '.h', kind: 'value', name: name + ': wilgotność', icon: 'drop', big: Math.round(sns[k].Humidity) + '%' });
+      if (typeof sns[k].Temperature === 'number' && k !== 'ESP32') out.push({ ch: k + '.t', kind: 'value', name: name + tr(': temperatura'), icon: 'thermometer', big: comma(sns[k].Temperature) + '°' });
+      if (typeof sns[k].Humidity === 'number') out.push({ ch: k + '.h', kind: 'value', name: name + tr(': wilgotność'), icon: 'drop', big: Math.round(sns[k].Humidity) + '%' });
     }
     return out;
   }
@@ -104,23 +104,23 @@ function publishNow() {
     if (seen[id]) continue;
     seen[id] = true;
     const w = p.power > 0 && p.on ? `, ${Math.round(p.power)} W` : '';
-    const e = { id, name: p.name, icon: p.icon || { light: 'lamp', cover: 'gate' }[p.kind] || 'plug', link: gone ? 'Brak połączenia' : 'Lokalnie', kind: p.kind === 'cover' ? 'switch' : p.kind, detail: { switch: 'gniazdko lub przekaźnik', light: 'lampa', cover: 'roleta', value: 'czujnik' }[p.kind], levels: [],
+    const e = { id, name: p.name, icon: p.icon || { light: 'lamp', cover: 'gate' }[p.kind] || 'plug', link: gone ? tr('Brak połączenia') : tr('Lokalnie'), kind: p.kind === 'cover' ? 'switch' : p.kind, detail: { switch: tr('gniazdko lub przekaźnik'), light: tr('lampa'), cover: tr('roleta'), value: tr('czujnik') }[p.kind], levels: [],
       state: gone ? 'offline' : p.kind === 'value' ? 'info' : on ? 'on' : 'off' };
     if (p.kind === 'value') { e.big = p.big; e.status = gone ? d.why : p.big; }
     else if (p.kind === 'cover') {
-      e.status = gone ? d.why : p.moving ? 'W ruchu' : p.pos === undefined ? 'Zatrzymana' : p.pos === 0 ? 'Zamknięta' : p.pos === 100 ? 'Otwarta' : `Otwarta na ${p.pos}%`;
-      e.actions = [{ id: 'toggle', label: 'Otwórz, zatrzymaj lub zamknij' }, { id: 'open', label: 'Otwórz' }, { id: 'close', label: 'Zamknij' }, { id: 'stop', label: 'Zatrzymaj' }];
-      if (p.pos !== undefined) e.levels.push({ id: 'position', label: 'Otwarcie', value: Math.max(0, p.pos) });
+      e.status = gone ? d.why : p.moving ? tr('W ruchu') : p.pos === undefined ? tr('Zatrzymana') : p.pos === 0 ? tr('Zamknięta') : p.pos === 100 ? tr('Otwarta') : tr`Otwarta na ${p.pos}%`;
+      e.actions = [{ id: 'toggle', label: tr('Otwórz, zatrzymaj lub zamknij') }, { id: 'open', label: tr('Otwórz') }, { id: 'close', label: tr('Zamknij') }, { id: 'stop', label: tr('Zatrzymaj') }];
+      if (p.pos !== undefined) e.levels.push({ id: 'position', label: tr('Otwarcie'), value: Math.max(0, p.pos) });
     } else {
-      e.status = gone ? d.why : p.on ? `${p.kind === 'light' ? 'Świeci' : 'Włączone'}${p.level !== undefined ? ` ${p.level}%` : ''}${w}` : 'Wyłączone';
-      e.actions = [{ id: 'toggle', label: 'Przełącz' }, { id: 'on', label: 'Włącz' }, { id: 'off', label: 'Wyłącz' }];
-      if (p.level !== undefined) { e.big = p.level + '%'; e.levels.push({ id: 'brightness', label: 'Jasność', value: p.on ? p.level : 0 }); }
+      e.status = gone ? d.why : p.on ? `${p.kind === 'light' ? tr('Świeci') : tr('Włączone')}${p.level !== undefined ? ` ${p.level}%` : ''}${w}` : tr('Wyłączone');
+      e.actions = [{ id: 'toggle', label: tr('Przełącz') }, { id: 'on', label: tr('Włącz') }, { id: 'off', label: tr('Wyłącz') }];
+      if (p.level !== undefined) { e.big = p.level + '%'; e.levels.push({ id: 'brightness', label: tr('Jasność'), value: p.on ? p.level : 0 }); }
     }
     out.push(e);
   }
   entities.set(out);
   const ok = all.filter(d => d.ok).length, bad = Object.values(devs).find(d => !d.ok && d.why && /has/i.test(d.why));
-  status(bad ? `${bad.ip}: ${bad.why}` : all.length ? `Połączone urządzenia: ${ok} z ${all.length}` : 'Nie widzę urządzeń. Użyj przycisku „Szukaj w sieci”', !bad && ok > 0);
+  status(bad ? `${bad.ip}: ${bad.why}` : all.length ? tr`Połączone urządzenia: ${ok} z ${all.length}` : tr('Nie widzę urządzeń. Użyj przycisku „Szukaj w sieci”'), !bad && ok > 0);
 }
 
 async function read(d) {
@@ -131,7 +131,7 @@ async function read(d) {
 }
 function add(ip) {
   if (!/^\d+\.\d+\.\d+\.\d+$/.test(ip) || devs[ip]) return;
-  const d = devs[ip] = { ip, n: 0, fails: 0, why: 'Łączę' };
+  const d = devs[ip] = { ip, n: 0, fails: 0, why: tr('Łączę') };
   (async () => {
     while (devs[ip] === d) {
       try {
@@ -153,7 +153,7 @@ function add(ip) {
 
 module.exports = {
   start() {
-    status('Szukam urządzeń', 'busy');
+    status(tr('Szukam urządzeń'), 'busy');
     String(settings.ips || '').split(/[\s,;]+/).filter(Boolean).forEach(add);
     (store.get('found') || []).forEach(add);
     net.mdns('_shelly._tcp', s => add(s.ip));
@@ -174,7 +174,7 @@ module.exports = {
     }));
     store.set('found', [...new Set((store.get('found') || []).concat(hits))]);
     hits.forEach(add);
-    return { message: hits.length ? `Znalezione urządzenia: ${hits.length}` : 'Nie znalazłem żadnego urządzenia Shelly ani Tasmota' };
+    return { message: hits.length ? tr`Znalezione urządzenia: ${hits.length}` : tr('Nie znalazłem żadnego urządzenia Shelly ani Tasmota') };
   },
   async action(id, what) {
     const [d, p] = find(id);
@@ -199,5 +199,5 @@ function find(id) {
     const p = (d.parts || []).find(x => d.id + '.' + x.ch === id);
     if (p && d.ok) return [d, p];
   }
-  throw new Error('Urządzenie jest niedostępne');
+  throw new Error(tr('Urządzenie jest niedostępne'));
 }

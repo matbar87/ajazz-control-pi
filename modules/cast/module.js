@@ -32,7 +32,7 @@ class Screen {
     for (;;) {
       try { await this.session(() => fails = 0); } catch (e) { this.why = String(e.message || e); }
       this.online = false; this.conn = null; this.app = null; this.media = null; this.joined = null;
-      for (const k in this.wait) this.wait[k].reject(new Error('Ekran się rozłączył'));
+      for (const k in this.wait) this.wait[k].reject(new Error(tr('Ekran się rozłączył')));
       this.wait = {};
       publish();
       this.poke = false;
@@ -50,7 +50,7 @@ class Screen {
       this.online = true; ready(); publish();
       for (;;) {
         if (await Promise.race([gone, sleep(5000)]) === 'gone') return;
-        if (Date.now() - this.last > 20000) throw new Error('Ekran przestał odpowiadać');
+        if (Date.now() - this.last > 20000) throw new Error(tr('Ekran przestał odpowiadać'));
         this.send('receiver-0', 'tp.heartbeat', { type: 'PING' });
         // Plansza zmienia się w tle, więc co kwadrans wysyłamy ją od nowa.
         if (this.board && this.app && this.app.appId !== MEDIA) this.board = null;
@@ -85,7 +85,7 @@ class Screen {
     const w = j.requestId && this.wait[j.requestId];
     if (w) {
       delete this.wait[j.requestId];
-      if (/ERROR|FAILED|CANCELLED|INVALID/.test(j.type)) w.reject(new Error('Telewizor odmówił: ' + (j.reason || j.type))); else w.resolve(j);
+      if (/ERROR|FAILED|CANCELLED|INVALID/.test(j.type)) w.reject(new Error(tr('Telewizor odmówił: ') + (j.reason || j.type))); else w.resolve(j);
     }
   }
   status(j) {
@@ -102,19 +102,19 @@ class Screen {
     publish();
   }
   send(dst, ns, obj) {
-    if (!this.conn) throw new Error('Ekran jest niedostępny');
+    if (!this.conn) throw new Error(tr('Ekran jest niedostępny'));
     this.conn.write(encode('sender-ajazz', dst, NS + ns, JSON.stringify(obj)));
   }
   ask(dst, ns, obj) {
     const id = this.req++;
     return new Promise((resolve, reject) => {
       this.wait[id] = { resolve, reject };
-      setTimeout(() => { if (this.wait[id]) { delete this.wait[id]; reject(new Error('Ekran nie odpowiada')); } }, 8000);
+      setTimeout(() => { if (this.wait[id]) { delete this.wait[id]; reject(new Error(tr('Ekran nie odpowiada'))); } }, 8000);
       this.send(dst, ns, Object.assign({ requestId: id }, obj));
     });
   }
   mediaCmd(type, extra) {
-    if (!this.media || !this.joined) throw new Error('Na tym ekranie nic teraz nie gra');
+    if (!this.media || !this.joined) throw new Error(tr('Na tym ekranie nic teraz nie gra'));
     return this.ask(this.joined, 'media', Object.assign({ type, mediaSessionId: this.media.mediaSessionId }, extra));
   }
   async launch(appId) {
@@ -123,7 +123,7 @@ class Screen {
   async load(url, type, title, live) {
     await this.launch(MEDIA);
     for (let i = 0; i < 20 && !(this.app && this.app.appId === MEDIA && this.joined); i++) await sleep(250);
-    if (!this.joined) throw new Error('Telewizor nie otworzył odtwarzacza');
+    if (!this.joined) throw new Error(tr('Telewizor nie otworzył odtwarzacza'));
     await this.ask(this.joined, 'media', {
       type: 'LOAD', autoplay: true,
       media: { contentId: url, contentType: type, streamType: type.startsWith('image/') ? 'NONE' : live ? 'LIVE' : 'BUFFERED', metadata: { metadataType: type.startsWith('image/') ? 4 : 0, title } }
@@ -131,7 +131,7 @@ class Screen {
   }
   async show(id) {
     const b = boards.list().find(x => x.id === id);
-    if (!b) throw new Error('Ta plansza nie jest teraz dostępna');
+    if (!b) throw new Error(tr('Ta plansza nie jest teraz dostępna'));
     this.showing = true;
     try { await this.load(boards.url(id, this.ip) + '?t=' + Date.now(), 'image/png', b.name); } finally { this.showing = false; }
     this.board = id; this.boardAt = Date.now();
@@ -141,29 +141,29 @@ class Screen {
 let timer = null;
 const publish = () => { if (!timer) timer = setTimeout(() => { timer = null; publishNow(); }, 50); };
 function publishNow() {
-  const list = Object.values(devs), extra = boards.list().map(b => ({ id: 'board:' + b.id, label: 'Pokaż: ' + b.name }));
+  const list = Object.values(devs), extra = boards.list().map(b => ({ id: 'board:' + b.id, label: tr('Pokaż: ') + b.name }));
   entities.set(list.map(d => {
     const v = Math.round(((d.volume || {}).level || 0) * 100), app = d.app && d.app.displayName;
     const title = d.media && d.media.media && d.media.media.metadata && d.media.media.metadata.title;
     const m = d.media || {}, len = m.media && m.media.streamType !== 'LIVE' && m.media.duration > 0 ? m.media.duration : 0;
     const paused = d.media && d.media.playerState === 'PAUSED';
     return {
-      id: d.id, name: d.name, kind: 'screen', detail: d.model || 'ekran', link: d.online ? 'Lokalnie' : 'Brak połączenia', icon: 'cast',
+      id: d.id, name: d.name, kind: 'screen', detail: d.model || tr('ekran'), link: d.online ? tr('Lokalnie') : tr('Brak połączenia'), icon: 'cast',
       state: !d.online ? 'offline' : app ? 'on' : 'off', plays: d.online, media: (m.media || {}).contentId || '',
-      status: !d.online ? d.why || 'Łączę' : !app ? 'Nic nie wyświetla' : (paused ? 'Pauza: ' : '') + app + (title && title !== app ? `, ${title}` : ''),
-      actions: [{ id: 'toggle', label: 'Odtwórz lub wstrzymaj' }, { id: 'stop', label: 'Zakończ wyświetlanie' }, { id: 'mute', label: 'Wycisz lub przywróć' },
-        { id: 'next', label: 'Następny' }, { id: 'prev', label: 'Poprzedni' }]
-        .concat(Object.keys(APPS).map(k => ({ id: 'app:' + k, label: 'Uruchom ' + APPS[k][0] })), extra, links.map((l, i) => ({ id: 'link:' + linkId(l, i), label: 'Pokaż: ' + l[0] }))),
-      levels: [{ id: 'volume', label: 'Głośność', value: v }, { id: 'position', label: 'Przewijanie', unit: 'time', value: m.currentTime || 0, max: len, at: m.playerState === 'PLAYING' ? m.at : 0 }]
+      status: !d.online ? d.why || tr('Łączę') : !app ? tr('Nic nie wyświetla') : (paused ? tr('Pauza: ') : '') + app + (title && title !== app ? `, ${title}` : ''),
+      actions: [{ id: 'toggle', label: tr('Odtwórz lub wstrzymaj') }, { id: 'stop', label: tr('Zakończ wyświetlanie') }, { id: 'mute', label: tr('Wycisz lub przywróć') },
+        { id: 'next', label: tr('Następny') }, { id: 'prev', label: tr('Poprzedni') }]
+        .concat(Object.keys(APPS).map(k => ({ id: 'app:' + k, label: tr('Uruchom ') + APPS[k][0] })), extra, links.map((l, i) => ({ id: 'link:' + linkId(l, i), label: tr('Pokaż: ') + l[0] }))),
+      levels: [{ id: 'volume', label: tr('Głośność'), value: v }, { id: 'position', label: tr('Przewijanie'), unit: 'time', value: m.currentTime || 0, max: len, at: m.playerState === 'PLAYING' ? m.at : 0 }]
     };
   }));
   const on = list.filter(d => d.online).length;
-  status(list.length ? `Połączone ekrany: ${on} z ${list.length}` : 'Nie widzę ekranów w sieci', on > 0);
+  status(list.length ? tr`Połączone ekrany: ${on} z ${list.length}` : tr('Nie widzę ekranów w sieci'), on > 0);
 }
 
 module.exports = {
   start() {
-    status('Szukam ekranów', 'busy');
+    status(tr('Szukam ekranów'), 'busy');
     setInterval(publish, 60000);
     net.mdns('_googlecast._tcp', s => {
       const id = s.txt.id || s.name;
@@ -176,7 +176,7 @@ module.exports = {
   },
   async action(id, what) {
     const d = devs[id];
-    if (!d || !d.online) throw new Error('Ekran jest niedostępny');
+    if (!d || !d.online) throw new Error(tr('Ekran jest niedostępny'));
     const [k, arg] = [what.split(':')[0], what.slice(what.indexOf(':') + 1)];
     if (k === 'toggle') return void await d.mediaCmd(d.media && d.media.playerState === 'PAUSED' ? 'PLAY' : 'PAUSE');
     if (k === 'next' || k === 'prev') return void await d.mediaCmd('QUEUE_UPDATE', { jump: k === 'next' ? 1 : -1 });
@@ -185,20 +185,20 @@ module.exports = {
     if (k === 'app') { d.board = null; return void await d.launch(APPS[arg][1]); }
     if (k === 'board') return d.show(arg);
     const l = links.find((x, i) => linkId(x, i) === arg);
-    if (!l) throw new Error('Nie ma już tego adresu w ustawieniach');
+    if (!l) throw new Error(tr('Nie ma już tego adresu w ustawieniach'));
     const ext = (/\.(\w+)(\?|#|$)/.exec(l[1]) || [])[1];
     d.board = null;
     await d.load(l[1], TYPES[(ext || '').toLowerCase()] || 'image/jpeg', l[0], ext === 'm3u8');
   },
   async play(id, m) {
     const d = devs[id];
-    if (!d || !d.online) throw new Error('Ekran jest niedostępny');
+    if (!d || !d.online) throw new Error(tr('Ekran jest niedostępny'));
     d.board = null;
     await d.load(m.url, m.type, m.title, true);
   },
   async level(id, what, v) {
     const d = devs[id];
-    if (!d || !d.online) throw new Error('Ekran jest niedostępny');
+    if (!d || !d.online) throw new Error(tr('Ekran jest niedostępny'));
     if (what === 'position') return void await d.mediaCmd('SEEK', { currentTime: v });
     d.hold = Date.now() + 1500; d.volume = Object.assign({}, d.volume, { level: v / 100 });
     publish();

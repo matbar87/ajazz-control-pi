@@ -9,8 +9,9 @@ import (
 	"slices"
 	"time"
 
-	"github.com/matbar87/ajazz-control-pi/internal/config"
-	"github.com/matbar87/ajazz-control-pi/internal/core"
+	"github.com/matbar87/klikaros/internal/config"
+	"github.com/matbar87/klikaros/internal/core"
+	"github.com/matbar87/klikaros/internal/lang"
 )
 
 // Żeby po włączeniu panelu wszystko wróciło samo: moduły czekają na sieć i dobrą godzinę, urządzenia znane z poprzedniego
@@ -22,6 +23,7 @@ const (
 	nurseTick  = 15 * time.Second
 	kickGrace  = 20 * time.Second // po powrocie sieci moduł ma chwilę, żeby połączyć się sam
 	maxKnown   = 200
+	maxCrashes = 3
 	notSeen    = "Nie widzę w sieci"
 )
 
@@ -53,10 +55,13 @@ func (m *Manager) loadKnown() {
 
 // ghost to urządzenie z poprzedniego razu: wiadomo, jak się nazywa i co umie, ale nie, co teraz robi.
 func ghost(x core.Entity) core.Entity {
-	g := core.Entity{ID: x.ID, Name: x.Name, Kind: x.Kind, Detail: x.Detail, Icon: x.Icon, Label: x.Label, Actions: slices.Clone(x.Actions), Dial: x.Dial, State: "offline", Status: "Łączę się"}
+	g := core.Entity{ID: x.ID, Name: x.Name, Kind: x.Kind, Detail: x.Detail, Icon: x.Icon, Label: x.Label, Actions: slices.Clone(x.Actions), Dial: x.Dial, State: "offline", Status: lang.T("Łączę się")}
 	for _, l := range x.Levels {
 		l.Value, l.At = 0, 0
 		g.Levels = append(g.Levels, l)
+	}
+	for _, l := range x.Lists {
+		g.Lists = append(g.Lists, core.List{ID: l.ID, Label: l.Label, At: -1})
 	}
 	for i := range g.Actions {
 		g.Actions[i].On = false
@@ -128,7 +133,7 @@ func (m *Manager) launch() {
 		e.setup = now.Add(-time.Hour)
 		if m.Ready != nil && e.pkg.Manifest.Permissions.wait() {
 			later = append(later, id)
-			m.setStatus(id, State{Status: "Czekam na sieć", OK: true, Busy: true})
+			m.setStatus(id, State{Status: lang.T("Czekam na sieć"), OK: true, Busy: true})
 			m.Engine.SetProvider(id, &proxy{})
 		}
 		m.haunt(id, m.known[id])
@@ -144,7 +149,7 @@ func (m *Manager) launch() {
 			select {
 			case <-m.Ready:
 			case <-time.After(readyLimit):
-				log.Print("moduły: nie ma jeszcze sieci albo godziny, uruchamiam mimo to")
+				log.Print(lang.T("moduły: nie ma jeszcze sieci albo godziny, uruchamiam mimo to"))
 			case <-m.quit:
 				return
 			}
@@ -210,7 +215,8 @@ func (m *Manager) check(now time.Time) {
 	save := false
 	m.mu.Lock()
 	for id, e := range m.mod {
-		if e.run == nil || e.busy {
+		dead := e.run == nil && e.crashes > maxCrashes
+		if e.run == nil && !dead || e.busy {
 			continue
 		}
 		if e.working() {
@@ -222,7 +228,7 @@ func (m *Manager) check(now time.Time) {
 				e.tries, e.crashes = 0, 0
 			}
 			if len(e.ghosts) > 0 && now.Sub(e.started) > ghostTime {
-				if left := lasting(id, e.ghosts, layout); len(left) != len(e.ghosts) || left[0].Status != notSeen {
+				if left := lasting(id, e.ghosts, layout); len(left) != len(e.ghosts) || left[0].Status != lang.T(notSeen) {
 					drop[id] = left
 					e.ghosts = left
 				}
@@ -234,7 +240,7 @@ func (m *Manager) check(now time.Time) {
 			continue
 		}
 		e.well = time.Time{}
-		if !e.was || e.final || now.Sub(e.setup) < ghostTime {
+		if !dead && (!e.was || e.final || now.Sub(e.setup) < ghostTime) {
 			continue
 		}
 		if e.sick.IsZero() {
@@ -267,7 +273,7 @@ func lasting(id string, ghosts []core.Entity, layout []byte) []core.Entity {
 	var out []core.Entity
 	for _, x := range ghosts {
 		if name, _ := json.Marshal(id + ":" + x.ID); bytes.Contains(layout, name) {
-			x.Status = notSeen
+			x.Status = lang.T(notSeen)
 			out = append(out, x)
 		}
 	}
@@ -280,7 +286,7 @@ func (m *Manager) writeKnown(b []byte) {
 		err = config.WriteFile(m.knownPath(), b)
 	}
 	if err != nil {
-		log.Printf("zapis listy urządzeń: %v", err)
+		log.Printf(lang.T("zapis listy urządzeń: %v"), err)
 	}
 }
 
@@ -290,16 +296,16 @@ func (m *Manager) revive(id string) {
 	defer m.op.Unlock()
 	m.mu.Lock()
 	e := m.mod[id]
-	if m.stopped() || e == nil || e.run == nil || e.working() {
+	if m.stopped() || e == nil || e.run == nil && e.crashes <= maxCrashes || e.working() {
 		m.mu.Unlock()
 		return
 	}
-	list, sick, tries := remember(e.merged()), e.sick, e.tries
-	log.Printf("moduł %s: nie działa (%s), uruchamiam ponownie", id, e.status)
+	list, sick, tries, crashes := remember(e.merged()), e.sick, e.tries, e.crashes
+	log.Printf(lang.T("moduł %s: nie działa (%s), uruchamiam ponownie"), id, e.status)
 	m.mu.Unlock()
 	m.stop(id)
 	m.mu.Lock()
-	e.ghosts, e.sick, e.tries = list, sick, tries
+	e.ghosts, e.sick, e.tries, e.crashes = list, sick, tries, min(crashes, maxCrashes) // po kolejnym zawieszeniu znowu poczeka
 	m.mu.Unlock()
 	m.start(id)
 }

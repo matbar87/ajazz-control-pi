@@ -1,10 +1,12 @@
 # Jak napisać moduł
 
-Moduł to katalog z dwoma plikami: `module.json` (opis i uprawnienia) i `module.js` (kod). Nie trzeba niczego kompilować.
+*[English version](../MODULES.md)*
+
+Moduł to katalog z plikami `module.json` (opis i uprawnienia), `module.js` (kod) i, jeśli chcesz, `en.json` (angielskie teksty). Nie trzeba niczego kompilować.
 Działa w osobnym środowisku JavaScript: bez Node.js, `require`, `fetch`, plików i dostępu do innych modułów.
 
-Najprościej zacząć od gotowego: [`weather`](../modules/weather) korzysta z internetu, [`sinclair`](../modules/sinclair)
-z sieci domowej, a [`homeassistant`](../modules/homeassistant) to krótki przykład z ustawieniami i odpytywaniem.
+Najprościej zacząć od gotowego: [`weather`](../../modules/weather) korzysta z internetu, [`sinclair`](../../modules/sinclair)
+z sieci domowej, a [`homeassistant`](../../modules/homeassistant) to krótki przykład z ustawieniami i odpytywaniem.
 
 ## Przykład
 
@@ -50,7 +52,7 @@ module.exports = {
 |---|---|
 | `id` | małe litery, cyfry i myślniki, 2–31 znaków, zaczyna się literą |
 | `version` | `1.2.3`; sklep proponuje aktualizację, gdy numer wzrośnie |
-| `api` | `1`; `2`, gdy moduł używa rzeczy oznaczonych niżej jako *api 2*, i podobnie `3`–`7`. Starszy system poprosi wtedy o aktualizację |
+| `api` | `1`; `2`, gdy moduł używa rzeczy oznaczonych niżej jako *api 2*, i podobnie `3`–`9`. Starszy system poprosi wtedy o aktualizację |
 | `description`, `about`, `needs` | krótki opis, dłuższy opis, czego potrzebuje użytkownik |
 | `permissions.http` | serwery w internecie, tylko HTTPS: `["api.example.com", "*.example.com"]` |
 | `permissions.lan` | `true`, gdy moduł łączy się z urządzeniami w domu |
@@ -64,6 +66,18 @@ Typy pól: `text`, `password`, `select`, `checkbox`, `list` (kilka wierszy; w ko
 *Api 6*: `list` z `columns` (`[{label, hint}]`) pokazuje osobne pole na każdą część wiersza, a w kodzie wiersz ma postać `pierwsza | druga | trzecia` (inny znak ustawia `sep`).
 Hasła nie wracają do przeglądarki. Zmiana ustawień uruchamia moduł od nowa.
 
+## Dwa języki
+
+*Api 9.* Teksty w `module.json` i w kodzie pisz po polsku, a w `en.json` podaj ich angielskie wersje: `{ "Połączono": "Connected" }`. Teksty z `module.json`
+tłumaczą się same. W kodzie użyj `tr('Połączono')` albo ``tr`Lampy: ${n} z ${m}` `` z kluczem `"Lampy: {1} z {2}"`. Tekst bez tłumaczenia zostaje
+bez zmian, więc moduł może też być tylko po angielsku. Zmiana języka uruchamia moduł od nowa. Nie tłumacz niczego, co trafia do `store` lub `id`.
+
+| Funkcja | Opis |
+|---|---|
+| `lang` | `'en'` albo `'pl'` |
+| `num(21.5)` | liczba ze znakiem dziesiętnym języka: `21.5` albo `21,5` |
+| `dayMonth(5, 1)` | krótka data: `5 Jan` albo `5.01` |
+
 ## Co moduł eksportuje
 
 | Funkcja | Kiedy działa |
@@ -75,7 +89,7 @@ Hasła nie wracają do przeglądarki. Zmiana ustawień uruchamia moduł od nowa.
 | `suggest(field, text, form)` | użytkownik pisze w polu z `suggest: true`; zwróć listę `{ value, label, note, row }` albo `null`, gdy tekst jest za krótki. `field` to `id` pola, a w liście z `columns` `id.numer`, wtedy `form.row` to cały wiersz, a `row` w podpowiedzi wypełnia go w całości |
 | `setup(step, input)` | użytkownik nacisnął przycisk z `setup`; zwróć `{ message: '…' }` albo `{ message, open: 'https://…' }`; *api 3*: `{ message, qr: 'tekst', then: 'krok' }` pokazuje kod QR i co 2,5 s woła `setup('krok')`, dopóki ten zwraca `{ wait: true }`; `help` dopisuje pod kodem, gdzie go zeskanować. Telefon może w tym czasie zamknąć stronę panelu, więc na zgodę czekaj w samym module, a `setup('krok')` niech tylko zwraca stan |
 
-Polecenie musi skończyć się w 10 sekund. Moduł, który zajmie procesor na dłużej niż 10 sekund, zostanie zatrzymany
+Polecenie musi skończyć się w 10 sekund. Moduł, który zajmie procesor na dłużej niż 30 sekund, zostanie zatrzymany
 i uruchomiony ponownie.
 
 ## Urządzenia
@@ -96,9 +110,11 @@ i uruchomiony ponownie.
 | `levels` | `[{ id: 'volume', label: 'Głośność', value: 32 }]`; inny zakres: `min`, `max`, `unit`, np. `16`, `30`, `'°'`. Miejsce w utworze ma `id: 'position'`, `unit: 'time'`, `value` i `max` w sekundach (`max: 0`, gdy nie da się przewijać) oraz `at`: chwilę odczytu w ms, jeśli utwór gra. *Api 3*: `step` to stała zmiana na jeden ząbek; taki poziom ustawia się tylko pokrętłem, bo może zmieniać znaczenie |
 | `card` | *api 4*: co teraz gra: `{ name, detail, art }`, czyli tytuł, wykonawca i adres okładki. Obrazek pobiera panel, więc jego adres musi być objęty zgodą `http` |
 | `dial` | *api 5*: ustawiony czas minutnika w sekundach. Polecenie `step` otwiera wtedy na panelu ustawianie minut i sekund pokrętłem, a wybrany czas przychodzi jako `action(id, 'start', '150')`. Gdy `state` to `on`, `step` trafia do modułu |
-| `lists` | *api 4*: listy do przeglądania pokrętłem: `[{ id: 'albums', label: 'Wybór albumu', at: 3, items: [{ id, name, detail, art }] }]`. `at` to numer bieżącej pozycji (`-1`, gdy żadna), najwyżej 100 pozycji. Wybór wywołuje `action(id, 'pick:albums', <id pozycji>)` |
+| `lists` | *api 4*: listy do przeglądania pokrętłem: `[{ id: 'albums', label: 'Wybór albumu', at: 3, items: [{ id, name, detail, art }] }]`. `at` to numer bieżącej pozycji (`-1`, gdy żadna), najwyżej 100 pozycji. Wybór wywołuje `action(id, 'pick:albums', <id pozycji>)`. *api 9*: `empty` to napis, gdy lista jest pusta |
 
 Pierwsze polecenie z `actions` trafia na klawisz jako domyślne. Co gra, niech ma polecenia `toggle`, `next`, `prev` i `mute` oraz poziomy `volume` i `position`. Z nich konfigurator układa gotowe zestawy dla pokręteł. *Api 4*: polecenie `@cover` pokazuje dużą okładkę z `card` i nie trafia do modułu.
+
+**Polecenia dla klawiszy.** Każdy poziom i każda lista dostają też polecenia, które robią to samo co obrót pokrętła: `@up:<poziom>`, `@down:<poziom>`, `@next:<lista>` i `@prev:<lista>`. Moduł nie musi ich obsługiwać: przychodzą do niego jako `level` i `pick:<lista>`. Nie ma ich, gdy moduł ma własne `volup`, `warmer` albo `next`.
 
 **Ekran sterowania** (przytrzymanie klawisza) powstaje sam z `levels`, `lists` i `actions`. Pierwszy poziom trafia na duże pokrętło, drugi na lewe, trzeci na prawe. Polecenia o znanych nazwach dostają ikonę i krótki napis: `toggle power open stop close start pause dock fan find mode:next prev next mute like motion led quiet turbo eco sleep swing light`. Pozostałe widać pod ich `label`, a gdy zawiera dwukropek, pod tym, co jest po nim. „Wyłącz za” pojawia się przy włączonych urządzeniach, które mają `toggle` lub `power` oraz `off`, `pause` albo `stop`.
 
@@ -117,7 +133,7 @@ heart scene clock key puzzle check alert`, a w *api 2* także `trash bus compute
 | `log(…)` | wpis w dzienniku; nie zapisuj tu kluczy ani haseł |
 | `store.get(k)`, `store.set(k, v)` | trwały zapis; trafia na kartę SD, więc nie rób tego co chwilę |
 | `sleep(ms)`, `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval` | czas |
-| `http({ url, method, headers, body, timeout })` | obietnica `{ status, headers, cookies, body }`; odpowiedź do 12 MB |
+| `http({ url, method, headers, body, timeout, only })` | obietnica `{ status, headers, cookies, body }`; odpowiedź do 12 MB. *api 9*: `only` to drzewo potrzebnych pól JSON, np. `{ items: { name: 1, images: 1 } }`; listy przechodzą w całości, a reszta odpada, zanim trafi do modułu. Używaj przy dużych odpowiedziach: odczytanie 1 MB w JavaScripcie zajmuje Zero W kilka sekund |
 | `net.tcp({ host, port, tls, timeout })` | obietnica połączenia: `write(dane)`, `close()`, `localIP`, `onData = b => …`, `onClose = () => …` |
 | `net.udp(port, (dane, ip, port) => …)` | gniazdo z `send(dane, ip, port)` i `close()`; port `0` wybiera system |
 | `net.alive(ip)` | *api 2*: obietnica `{ state, mac }`; `up` odpowiada, `silent` jest w sieci, ale zapora milczy, `down` nie ma go |

@@ -19,7 +19,8 @@ import (
 
 	"github.com/dop251/goja"
 
-	"github.com/matbar87/ajazz-control-pi/internal/core"
+	"github.com/matbar87/klikaros/internal/core"
+	"github.com/matbar87/klikaros/internal/lang"
 )
 
 // lanTLS obsługuje urządzenia domowe: mają własne certyfikaty, a starsze telewizory i mostki także stare szyfry.
@@ -199,7 +200,7 @@ type Players interface {
 func (r *Runtime) bindPlayers() {
 	check := func() {
 		if !r.pkg.Manifest.Permissions.Players {
-			r.throw(errors.New("moduł nie ma zgody na sterowanie głośnikami"))
+			r.throw(errors.New(lang.T("moduł nie ma zgody na sterowanie głośnikami")))
 		}
 	}
 	run := func(f func(context.Context) error) goja.Value {
@@ -249,7 +250,7 @@ func (m *Manager) player(id string) (*Runtime, string, error) {
 			return e.run, name, nil
 		}
 	}
-	return nil, "", errors.New("głośnik jest niedostępny")
+	return nil, "", errors.New(lang.T("głośnik jest niedostępny"))
 }
 
 func (m *Manager) Play(ctx context.Context, id string, x Media) error {

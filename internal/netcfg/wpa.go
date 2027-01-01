@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/matbar87/klikaros/internal/lang"
 )
 
 const ctrlDir = "/run/wpa"
@@ -144,12 +146,12 @@ func scan(ctx context.Context, iface string) ([]Network, error) {
 // więc znaki specjalne nie mogą dopisać własnych linii.
 func clientConf(c Creds) (string, error) {
 	if len(c.SSID) == 0 || len(c.SSID) > 32 {
-		return "", errors.New("nazwa sieci musi mieć od 1 do 32 znaków")
+		return "", errors.New(lang.T("nazwa sieci musi mieć od 1 do 32 znaków"))
 	}
 	auth := "key_mgmt=NONE"
 	if c.Password != "" {
 		if len(c.Password) < 8 || len(c.Password) > 63 || strings.ContainsFunc(c.Password, func(r rune) bool { return r < 0x20 || r == 0x7F }) {
-			return "", errors.New("hasło Wi-Fi musi mieć od 8 do 63 znaków")
+			return "", errors.New(lang.T("hasło Wi-Fi musi mieć od 8 do 63 znaków"))
 		}
 		auth = "key_mgmt=WPA-PSK WPA-PSK-SHA256\n psk=" + psk(c.SSID, c.Password)
 	}

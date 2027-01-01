@@ -1,8 +1,8 @@
 {
   "id": "webhook",
   "name": "Własne adresy",
-  "version": "1.0.1",
-  "api": 6,
+  "version": "1.1.0",
+  "api": 9,
   "icon": "send",
   "description": "Klawisz wywołuje dowolny adres w sieci.",
   "about": "Przydaje się do rzeczy, które nie mają własnego modułu: skryptów, bramek i automatyzacji z adresem do wywołania (webhook).",

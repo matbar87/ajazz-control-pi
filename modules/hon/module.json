@@ -1,8 +1,8 @@
 {
   "id": "hon",
   "name": "Pralka hOn",
-  "version": "1.0.1",
-  "api": 8,
+  "version": "1.1.0",
+  "api": 9,
   "icon": "washer",
   "description": "Haier, Candy i Hoover z aplikacji hOn.",
   "about": "Pokazuje na klawiszu, co robi pralka, ile czasu zostało i o której skończy, a na koniec miga na całym panelu. Działa też z pralko-suszarką, suszarką i zmywarką. Tylko odczytuje stan, nie uruchamia programów. Korzysta z tego samego serwera co aplikacja hOn. Producent nie opisuje go publicznie, więc po jego zmianie moduł może wymagać poprawki.",

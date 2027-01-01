@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/matbar87/ajazz-control-pi/internal/ble"
-	"github.com/matbar87/ajazz-control-pi/internal/core"
-	"github.com/matbar87/ajazz-control-pi/internal/mdns"
+	"github.com/matbar87/klikaros/internal/ble"
+	"github.com/matbar87/klikaros/internal/core"
+	"github.com/matbar87/klikaros/internal/mdns"
 )
 
 func script(t *testing.T, p Permissions, code string) (*Runtime, chan string) {
@@ -109,6 +109,9 @@ func TestHang(t *testing.T) {
 	if testing.Short() {
 		t.Skip()
 	}
+	old := jobLimit
+	jobLimit = 2 * time.Second
+	defer func() { jobLimit = old }()
 	r, out := script(t, Permissions{}, "module.exports={start(){for(;;){}}}")
 	select {
 	case s := <-out:

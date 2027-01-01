@@ -54,12 +54,12 @@ let nomap = false; // nie udało się pobrać opisu któregoś modelu, więc war
 async function mapFor(d) {
   if (MAPS[d.model]) return MAPS[d.model];
   if (maps[d.model]) return maps[d.model];
-  const get = async u => { const r = await http({ url: 'https://miot-spec.org/miot-spec-v2/' + u, timeout: 40000 }); if (r.status !== 200) throw new Error('Serwer opisów odpowiedział ' + r.status); return r.body; };
+  const get = async u => { const r = await http({ url: 'https://miot-spec.org/miot-spec-v2/' + u, timeout: 40000 }); if (r.status !== 200) throw new Error(tr('Serwer opisów odpowiedział ') + r.status); return r.body; };
   try {
     let urn = d.urn;
     if (!urn) { // spis wszystkich modeli jest duży, więc szukamy w tekście
       const s = await get('instances?status=released'), at = s.indexOf(`"model":"${d.model}"`);
-      if (at < 0) throw Object.assign(new Error('nieznany model'), { final: true });
+      if (at < 0) throw Object.assign(new Error(tr('nieznany model')), { final: true });
       urn = (/"type":"([^"]+)"/.exec(s.slice(s.lastIndexOf('{', at), s.indexOf('}', at))) || [])[1];
     }
     maps[d.model] = readSpec(JSON.parse(await get('instance?type=' + encodeURIComponent(urn))));
@@ -70,7 +70,7 @@ async function mapFor(d) {
 
 // ---- chmura ----
 async function cloud(region, path, data, again) {
-  if (!auth) throw new Error('Najpierw zaloguj się do Xiaomi');
+  if (!auth) throw new Error(tr('Najpierw zaloguj się do Xiaomi'));
   const api = path.startsWith('/') ? path : '/' + path, sec = bytes.fromB64(auth.ssecurity);
   const nonce = bytes.concat(crypto.random(8), bytes.u32(Math.floor(now() / 60000)));
   const key = crypto.sha256(bytes.concat(sec, nonce)), signed = bytes.b64(key);
@@ -82,21 +82,21 @@ async function cloud(region, path, data, again) {
   const r = await http({
     method: 'POST', url: `https://${region === 'cn' ? '' : region + '.'}api.io.mi.com/app${api}`, body: query(p), timeout: 20000,
     headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'Android-7.1.1-1.0.0-ONEPLUS A3010-136-ABCDEFABCDEF APP/xiaomi.smarthome APPV/62830', 'x-xiaomi-protocal-flag-cli': 'PROTOCAL-HTTP2', 'MIOT-ENCRYPT-ALGORITHM': 'ENCRYPT-RC4', 'Accept-Encoding': 'identity',
-      Cookie: `userId=${auth.userId}; yetAnotherServiceToken=${auth.token}; serviceToken=${auth.token}; locale=pl_PL; timezone=GMT+01:00; is_daylight=0; dst_offset=0; channel=MI_APP_STORE` }
+      Cookie: `userId=${auth.userId}; yetAnotherServiceToken=${auth.token}; serviceToken=${auth.token}; locale=${lang === 'pl' ? 'pl_PL' : 'en_US'}; timezone=GMT+01:00; is_daylight=0; dst_offset=0; channel=MI_APP_STORE` }
   });
   let j;
-  try { j = JSON.parse(r.body); } catch (e) { try { j = JSON.parse(bytes.text(crypto.rc4(key, bytes.fromB64(r.body.trim()), 1024))); } catch (x) { throw new Error('Chmura Xiaomi odpowiedziała błędem ' + r.status); } }
+  try { j = JSON.parse(r.body); } catch (e) { try { j = JSON.parse(bytes.text(crypto.rc4(key, bytes.fromB64(r.body.trim()), 1024))); } catch (x) { throw new Error(tr('Chmura Xiaomi odpowiedziała błędem ') + r.status); } }
   if (r.status === 401 || j.code === 2 || j.code === 3 || /auth err|invalid signature|SERVICETOKEN_EXPIRED/i.test(j.message || '')) {
-    if (again) throw new Error('Logowanie wygasło. Zaloguj się ponownie');
+    if (again) throw new Error(tr('Logowanie wygasło. Zaloguj się ponownie'));
     await renew();
     return cloud(region, path, data, true);
   }
-  if (j.code) throw new Error('Chmura Xiaomi: ' + (j.message || j.code));
+  if (j.code) throw new Error(tr('Chmura Xiaomi: ') + (j.message || j.code));
   return j.result;
 }
 async function finish(j) { // wynik logowania → klucz dostępu do urządzeń
   const r = await http({ url: j.location, timeout: 20000 });
-  if (r.status !== 200 || !r.cookies.serviceToken) throw new Error('Xiaomi nie wydało klucza dostępu');
+  if (r.status !== 200 || !r.cookies.serviceToken) throw new Error(tr('Xiaomi nie wydało klucza dostępu'));
   auth = { userId: j.userId, cUserId: j.cUserId, passToken: j.passToken, ssecurity: j.ssecurity, token: r.cookies.serviceToken };
   store.set('auth', auth);
 }
@@ -104,7 +104,7 @@ let renewing = null;
 const renew = () => renewing = renewing || (async () => {
   const r = await http({ url: ACCOUNT + '/pass/serviceLogin?sid=xiaomiio&_json=true', headers: { Cookie: `userId=${auth.userId}; passToken=${auth.passToken}` } });
   const j = unwrap(r.body);
-  if (!j.ssecurity || !j.location) { auth = null; store.set('auth', null); throw new Error('Logowanie wygasło. Zaloguj się ponownie'); }
+  if (!j.ssecurity || !j.location) { auth = null; store.set('auth', null); throw new Error(tr('Logowanie wygasło. Zaloguj się ponownie')); }
   await finish(Object.assign({ userId: auth.userId, cUserId: auth.cUserId, passToken: auth.passToken }, j));
 })().finally(() => { renewing = null; });
 
@@ -121,14 +121,14 @@ async function loadDevices() {
       for (const h of homes.homelist || []) ((await cloud(region, 'v2/home/home_device_list', { home_owner: h.uid || +auth.userId, home_id: +h.id, limit: 200, get_split_device: true, support_smart_home: true })).device_info || []).forEach(add);
     } catch (e) { error = e; silent[region] = true; if (region === 'de' || region === 'cn') log(region + ':', e.message); }
   }));
-  if (!answered) throw error || new Error('Chmura Xiaomi nie odpowiada');
+  if (!answered) throw error || new Error(tr('Chmura Xiaomi nie odpowiada'));
   for (const d of devices) if (silent[d.region] && !found[d.did]) found[d.did] = d;
   const out = Object.values(found);
   nomap = false;
   for (const d of out) {
     const old = devices.find(x => x.did === d.did) || {};
     d.key = old.key; d.map = await mapFor(d);
-    if (/^blt\./.test(d.did) && !d.key) try { d.key = (await cloud(d.region, 'v2/device/blt_get_beaconkey', { did: d.did, pdid: 1 })).beaconkey; } catch (e) { log('klucz czujnika:', e.message); }
+    if (/^blt\./.test(d.did) && !d.key) try { d.key = (await cloud(d.region, 'v2/device/blt_get_beaconkey', { did: d.did, pdid: 1 })).beaconkey; } catch (e) { log(tr('klucz czujnika:'), e.message); }
   }
   devices = out.filter(d => d.map && Object.keys(d.map.prop).length);
   store.set('devices', devices);
@@ -152,10 +152,10 @@ function onUDP(b, ip) {
     if (calls[j.id]) calls[j.id](j);
   } catch (e) { log('miIO:', e.message); }
 }
-const waitFor = (ms, arm) => new Promise((ok, no) => { const t = setTimeout(() => no(new Error('brak odpowiedzi')), ms); arm(x => { clearTimeout(t); ok(x); }); });
+const waitFor = (ms, arm) => new Promise((ok, no) => { const t = setTimeout(() => no(new Error(tr('brak odpowiedzi'))), ms); arm(x => { clearTimeout(t); ok(x); }); });
 async function lan(d, method, params) {
   const l = local[d.did] = local[d.did] || {};
-  if (!sock || !d.ip || !/^[0-9a-f]{32}$/i.test(d.token || '') || l.dead > now()) throw new Error('niedostępne lokalnie');
+  if (!sock || !d.ip || !/^[0-9a-f]{32}$/i.test(d.token || '') || l.dead > now()) throw new Error(tr('niedostępne lokalnie'));
   try {
     if (!l.id || now() - l.at > 60000) await waitFor(1500, ok => { l.hello = ok; sock.send(HELLO, d.ip, 54321); });
     const token = bytes.fromHex(d.token), key = crypto.md5(token), iv = crypto.md5(bytes.concat(key, token));
@@ -166,7 +166,7 @@ async function lan(d, method, params) {
       try {
         const j = await waitFor(1500, ok => { calls[id] = ok; sock.send(bytes.concat(head, crypto.md5(bytes.concat(head, token, body)), body), d.ip, 54321); });
         l.fails = 0;
-        if (j.error) throw Object.assign(new Error('Urządzenie odmówiło: ' + (j.error.message || j.error.code)), { said: true });
+        if (j.error) throw Object.assign(new Error(tr('Urządzenie odmówiło: ') + (j.error.message || j.error.code)), { said: true });
         return j.result;
       } catch (e) { if (e.said || n) throw e; } finally { delete calls[id]; }
     }
@@ -217,7 +217,7 @@ async function either(d, method, path, one, params) { // jedno polecenie dwiema 
   try { r = await lan(d, method, one); } catch (e) { said = e.said ? e : null; }
   if (r === undefined) { if (said && !auth) throw said; r = await cloud(d.region, 'miotspec/' + path, { params }); }
   const x = Array.isArray(r) ? r[0] : r;
-  if (x && x.code < 0) throw new Error(x.code === -704042011 || x.code === -9999 ? 'Urządzenie jest niedostępne' : 'Urządzenie odmówiło, błąd ' + x.code);
+  if (x && x.code < 0) throw new Error(x.code === -704042011 || x.code === -9999 ? tr('Urządzenie jest niedostępne') : tr('Urządzenie odmówiło, błąd ') + x.code);
 }
 async function set(d, name, value) {
   const [siid, piid] = d.map.prop[name], p = [{ did: d.did, siid, piid, value }];
@@ -226,7 +226,7 @@ async function set(d, name, value) {
 }
 async function act(d, name) {
   const a = d.map.act[name];
-  if (!a) throw new Error('To urządzenie tego nie potrafi');
+  if (!a) throw new Error(tr('To urządzenie tego nie potrafi'));
   const p = { did: d.did, siid: a[0], aiid: a[1], in: [] };
   await either(d, 'action', 'action', p, p);
 }
@@ -264,46 +264,46 @@ let ears = null;
 function listen() { if (!ears && settings.ble !== false && devices.some(d => d.key)) ears = ble.listen(0xFE95, onBeacon); }
 
 // ---- co widać na panelu ----
-const FAULTS = { 501: 'zablokowane koła', 502: 'słaba bateria', 503: 'brak pojemnika na kurz', 508: 'nierówna podłoga', 509: 'czujnik krawędzi', 510: 'czujnik zderzenia', 511: 'nie wrócił do stacji', 512: 'nie wrócił do stacji', 513: 'nie może przejechać', 514: 'utknął', 515: 'błąd ładowania', 521: 'brak zbiornika wody', 522: 'brak mopa', 525: 'mało wody', 528: 'brak pojemnika na kurz' };
-const VACUUM = [[/sweep.*mop/i, 'Sprząta i mopuje', 'on'], [/pause/i, 'Pauza', 'info'], [/go ?charging|back|return/i, 'Wraca do stacji', 'info'], [/charg/i, 'Ładuje się', 'off'], [/mopping/i, 'Mopuje', 'on'], [/sweep|clean/i, 'Sprząta', 'on'], [/error|fault/i, 'Błąd', 'info']];
-const FANS = [[/silent|quiet/i, 'cicha'], [/basic|standard/i, 'zwykła'], [/medium/i, 'średnia'], [/strong|turbo|max/i, 'mocna']];
+const FAULTS = { 501: tr('zablokowane koła'), 502: tr('słaba bateria'), 503: tr('brak pojemnika na kurz'), 508: tr('nierówna podłoga'), 509: tr('czujnik krawędzi'), 510: tr('czujnik zderzenia'), 511: tr('nie wrócił do stacji'), 512: tr('nie wrócił do stacji'), 513: tr('nie może przejechać'), 514: tr('utknął'), 515: tr('błąd ładowania'), 521: tr('brak zbiornika wody'), 522: tr('brak mopa'), 525: tr('mało wody'), 528: tr('brak pojemnika na kurz') };
+const VACUUM = [[/sweep.*mop/i, tr('Sprząta i mopuje'), 'on'], [/pause/i, tr('Pauza'), 'info'], [/go ?charging|back|return/i, tr('Wraca do stacji'), 'info'], [/charg/i, tr('Ładuje się'), 'off'], [/mopping/i, tr('Mopuje'), 'on'], [/sweep|clean/i, tr('Sprząta'), 'on'], [/error|fault/i, tr('Błąd'), 'info']];
+const FANS = [[/silent|quiet/i, tr('cicha')], [/basic|standard/i, tr('zwykła')], [/medium/i, tr('średnia')], [/strong|turbo|max/i, tr('mocna')]];
 const word = (d, name) => ((d.map.list[name] || []).find(x => x[0] === st(d.did).v[name]) || [])[1] || '';
-const vacState = d => { const w = word(d, 'status'); return w ? VACUUM.find(x => x[0].test(w)) || [0, 'Czeka', 'off'] : [0, 'Czeka', 'off']; };
-const shown = v => String(Math.round(v * 10) / 10).replace('.', ',').replace('-', '−');
+const vacState = d => { const w = word(d, 'status'); return w ? VACUUM.find(x => x[0].test(w)) || [0, tr('Czeka'), 'off'] : [0, tr('Czeka'), 'off']; };
+const shown = v => num(Math.round(v * 10) / 10).replace('-', '−');
 const sensor = d => !!d.map.prop.temperature && !d.map.prop.on && !isVac(d); // rzadko się odzywa, bo oszczędza baterię
 const alive = (d, s) => s.seen > now() - (sensor(d) ? 5400000 : 300000);
 
 const pct = (m, v) => { const [lo, hi] = m.list.brightnessRange || [1, 100]; return Math.round(Math.max(0, (v || 0) - lo) * 100 / (hi - lo)); };
 function publish() {
-  const out = [], TG = [{ id: 'toggle', label: 'Przełącz' }, { id: 'on', label: 'Włącz' }, { id: 'off', label: 'Wyłącz' }];
+  const out = [], TG = [{ id: 'toggle', label: tr('Przełącz') }, { id: 'on', label: tr('Włącz') }, { id: 'off', label: tr('Wyłącz') }];
   let ok = 0;
   for (const d of devices) {
     const s = st(d.did), v = s.v, up = alive(d, s), m = d.map;
     if (up) ok++;
-    const base = { name: d.name, link: up ? { lan: 'Lokalnie', ble: 'Bluetooth', cloud: 'Przez internet' }[s.via] : 'Brak połączenia' }, off = { state: 'offline', status: 'Brak odpowiedzi', big: '' };
+    const base = { name: d.name, link: up ? { lan: tr('Lokalnie'), ble: 'Bluetooth', cloud: tr('Przez internet') }[s.via] : tr('Brak połączenia') }, off = { state: 'offline', status: tr('Brak odpowiedzi'), big: '' };
     const add = (id, x) => out.push(Object.assign({ id }, base, x, up ? {} : off));
-    const bat = v.battery !== undefined ? `bateria ${v.battery}%` : '';
+    const bat = v.battery !== undefined ? tr`bateria ${v.battery}%` : '';
     if (isVac(d)) {
-      const [, text, on] = vacState(d), bad = v.fault >= 500 && v.fault < 600 && on !== 'on' ? FAULTS[v.fault] || 'błąd ' + v.fault : '', fan = (FANS.find(x => x[0].test(word(d, 'fan'))) || [])[1];
-      add(d.did, { kind: 'vacuum', detail: 'odkurzacz', icon: 'vacuum', state: on, status: [bad ? 'Uwaga: ' + bad : text, bat, on === 'on' && fan ? 'moc ' + fan : ''].filter(Boolean).join(', '),
-        actions: [{ id: 'toggle', label: 'Sprzątaj lub wstrzymaj' }, { id: 'start', label: 'Sprzątaj' }, { id: 'pause', label: 'Wstrzymaj' }, { id: 'dock', label: 'Wróć do stacji' }].concat(m.act.find ? [{ id: 'find', label: 'Odezwij się' }] : [], m.prop.fan ? [{ id: 'fan', label: 'Następna moc ssania' }] : []) });
-      if (v.battery !== undefined) add(d.did + '.b', { name: d.name + ': bateria', label: d.name, kind: 'value', icon: 'power', detail: 'odczyt', state: 'info', big: v.battery + '%', status: `Bateria ${v.battery}%` });
+      const [, text, on] = vacState(d), bad = v.fault >= 500 && v.fault < 600 && on !== 'on' ? FAULTS[v.fault] || tr('błąd ') + v.fault : '', fan = (FANS.find(x => x[0].test(word(d, 'fan'))) || [])[1];
+      add(d.did, { kind: 'vacuum', detail: tr('odkurzacz'), icon: 'vacuum', state: on, status: [bad ? tr('Uwaga: ') + bad : text, bat, on === 'on' && fan ? tr('moc ') + fan : ''].filter(Boolean).join(', '),
+        actions: [{ id: 'toggle', label: tr('Sprzątaj lub wstrzymaj') }, { id: 'start', label: tr('Sprzątaj') }, { id: 'pause', label: tr('Wstrzymaj') }, { id: 'dock', label: tr('Wróć do stacji') }].concat(m.act.find ? [{ id: 'find', label: tr('Odezwij się') }] : [], m.prop.fan ? [{ id: 'fan', label: tr('Następna moc ssania') }] : []) });
+      if (v.battery !== undefined) add(d.did + '.b', { name: d.name + tr(': bateria'), label: d.name, kind: 'value', icon: 'power', detail: tr('odczyt'), state: 'info', big: v.battery + '%', status: tr`Bateria ${v.battery}%` });
       continue;
     }
     if (m.prop.on) {
       const cam = /\.camera\./.test(d.model), on = !!v.on;
-      add(d.did, { kind: cam ? 'camera' : m.prop.brightness ? 'light' : 'switch', detail: cam ? 'kamera' : m.prop.brightness ? 'lampa' : 'urządzenie', icon: cam ? 'camera' : m.prop.brightness ? 'lamp' : 'power', state: on ? 'on' : 'off', status: cam ? on ? 'Nagrywa i czuwa' : 'Uśpiona' : on ? 'Włączone' : 'Wyłączone',
-        actions: (cam ? [{ id: 'toggle', label: 'Obudź lub uśpij' }, { id: 'on', label: 'Obudź' }, { id: 'off', label: 'Uśpij' }] : TG).concat(m.prop.motion ? [{ id: 'motion', label: 'Włącz lub wyłącz monitoring', on: !!v.motion }] : [], m.prop.led ? [{ id: 'led', label: 'Włącz lub wyłącz diodę', on: !!v.led }] : []),
-        levels: m.prop.brightness ? [{ id: 'brightness', label: 'Jasność', value: pct(m, v.brightness) }] : [] });
+      add(d.did, { kind: cam ? 'camera' : m.prop.brightness ? 'light' : 'switch', detail: cam ? tr('kamera') : m.prop.brightness ? tr('lampa') : tr('urządzenie'), icon: cam ? 'camera' : m.prop.brightness ? 'lamp' : 'power', state: on ? 'on' : 'off', status: cam ? on ? tr('Nagrywa i czuwa') : tr('Uśpiona') : on ? tr('Włączone') : tr('Wyłączone'),
+        actions: (cam ? [{ id: 'toggle', label: tr('Obudź lub uśpij') }, { id: 'on', label: tr('Obudź') }, { id: 'off', label: tr('Uśpij') }] : TG).concat(m.prop.motion ? [{ id: 'motion', label: tr('Włącz lub wyłącz monitoring'), on: !!v.motion }] : [], m.prop.led ? [{ id: 'led', label: tr('Włącz lub wyłącz diodę'), on: !!v.led }] : []),
+        levels: m.prop.brightness ? [{ id: 'brightness', label: tr('Jasność'), value: pct(m, v.brightness) }] : [] });
     }
-    if (m.prop.motion) add(d.did + '.m', { name: d.name + ': monitoring', label: 'Monitoring', kind: 'camera', detail: 'monitoring', icon: 'shield', state: v.motion ? 'on' : 'off', status: v.motion ? 'Monitoring włączony' : 'Monitoring wyłączony', actions: TG });
-    if (m.prop.temperature) add(d.did + '.t', { name: d.name + ': temperatura', label: d.name, kind: 'value', icon: 'thermometer', detail: 'odczyt', state: 'info', big: v.temperature === undefined ? '' : shown(v.temperature) + '°', status: v.temperature === undefined ? 'Czeka na odczyt' : [shown(v.temperature) + '°C', bat].filter(Boolean).join(', ') });
-    if (m.prop.humidity) add(d.did + '.h', { name: d.name + ': wilgotność', label: d.name, kind: 'value', icon: 'drop', detail: 'odczyt', state: 'info', big: v.humidity === undefined ? '' : Math.round(v.humidity) + '%', status: v.humidity === undefined ? 'Czeka na odczyt' : [shown(v.humidity) + '% wilgotności', bat].filter(Boolean).join(', ') });
+    if (m.prop.motion) add(d.did + '.m', { name: d.name + tr(': monitoring'), label: 'Monitoring', kind: 'camera', detail: 'monitoring', icon: 'shield', state: v.motion ? 'on' : 'off', status: v.motion ? tr('Monitoring włączony') : tr('Monitoring wyłączony'), actions: TG });
+    if (m.prop.temperature) add(d.did + '.t', { name: d.name + tr(': temperatura'), label: d.name, kind: 'value', icon: 'thermometer', detail: tr('odczyt'), state: 'info', big: v.temperature === undefined ? '' : shown(v.temperature) + '°', status: v.temperature === undefined ? tr('Czeka na odczyt') : [shown(v.temperature) + '°C', bat].filter(Boolean).join(', ') });
+    if (m.prop.humidity) add(d.did + '.h', { name: d.name + tr(': wilgotność'), label: d.name, kind: 'value', icon: 'drop', detail: tr('odczyt'), state: 'info', big: v.humidity === undefined ? '' : Math.round(v.humidity) + '%', status: v.humidity === undefined ? tr('Czeka na odczyt') : [shown(v.humidity) + tr('% wilgotności'), bat].filter(Boolean).join(', ') });
   }
   entities.set(out);
-  if (login > now()) return status('Czekam, aż zalogujesz się na stronie Xiaomi', 'busy');
-  if (!auth) return status(failed || 'Zaloguj się do Xiaomi', false);
-  status(failed || (devices.length ? `Połączone urządzenia: ${ok} z ${devices.length}` : 'Na koncie nie ma urządzeń, które potrafię obsłużyć'), !failed && ok > 0);
+  if (login > now()) return status(tr('Czekam, aż zalogujesz się na stronie Xiaomi'), 'busy');
+  if (!auth) return status(failed || tr('Zaloguj się do Xiaomi'), false);
+  status(failed || (devices.length ? tr`Połączone urządzenia: ${ok} z ${devices.length}` : tr('Na koncie nie ma urządzeń, które potrafię obsłużyć')), !failed && ok > 0);
 }
 
 let again = false; // lista się nie pobrała, np. tuż po starcie, gdy nie ma jeszcze sieci
@@ -321,7 +321,7 @@ async function awaitLogin(j, mine) {
     try { await finish(unwrap(r.body)); failed = ''; } catch (e) { failed = String(e.message || e); return publish(); }
     return refresh();
   }
-  if (login === mine) { login = 0; failed = 'Logowanie nie zostało dokończone'; publish(); }
+  if (login === mine) { login = 0; failed = tr('Logowanie nie zostało dokończone'); publish(); }
 }
 
 module.exports = {
@@ -335,13 +335,13 @@ module.exports = {
   },
   async action(eid, what) {
     const watch = /\.m$/.test(eid), d = devices.find(x => x.did === eid.replace(/\.m$/, ''));
-    if (!d) throw new Error('Urządzenie jest niedostępne');
+    if (!d) throw new Error(tr('Urządzenie jest niedostępne'));
     const v = st(d.did).v;
     if (isVac(d)) {
       const on = vacState(d)[2] === 'on';
       if (what === 'fan') {
         const l = d.map.list.fan || [];
-        if (!l.length) throw new Error('To urządzenie tego nie potrafi');
+        if (!l.length) throw new Error(tr('To urządzenie tego nie potrafi'));
         await set(d, 'fan', l[(l.findIndex(x => x[0] === v.fan) + 1) % l.length][0]);
       } else await act(d, what === 'toggle' ? on ? d.map.act.pause ? 'pause' : 'stop' : 'start' : what);
       if (what !== 'find') for (const t of [1500, 5000]) setTimeout(() => poll(x => x === d), t);
@@ -349,23 +349,23 @@ module.exports = {
     }
     if (watch) return set(d, 'motion', what === 'toggle' ? !v.motion : what === 'on');
     if (what === 'motion' || what === 'led') return set(d, what, !v[what]);
-    if (!d.map.prop.on) throw new Error('To urządzenie tylko podaje odczyt');
+    if (!d.map.prop.on) throw new Error(tr('To urządzenie tylko podaje odczyt'));
     await set(d, 'on', what === 'toggle' ? !v.on : what === 'on');
   },
   level(eid, id, value) {
     const d = devices.find(x => x.did === eid);
-    if (!d || !d.map.prop[id]) throw new Error('Urządzenie jest niedostępne');
+    if (!d || !d.map.prop[id]) throw new Error(tr('Urządzenie jest niedostępne'));
     const [lo, hi] = d.map.list[id + 'Range'] || [1, 100];
     return set(d, id, Math.max(lo, Math.round(lo + (hi - lo) * value / 100)));
   },
   async setup(step) {
-    if (step === 'logout') { auth = null; devices = []; login = 0; failed = ''; for (const k of ['auth', 'devices']) store.set(k, null); publish(); return { message: 'Wylogowano. Klucze zostały usunięte z panelu.' }; }
-    if (step === 'refresh') { if (!auth) throw new Error('Najpierw zaloguj się do Xiaomi'); await loadDevices(); poll(() => true); return { message: `Znalezione urządzenia: ${devices.length}` }; }
+    if (step === 'logout') { auth = null; devices = []; login = 0; failed = ''; for (const k of ['auth', 'devices']) store.set(k, null); publish(); return { message: tr('Wylogowano. Klucze zostały usunięte z panelu.') }; }
+    if (step === 'refresh') { if (!auth) throw new Error(tr('Najpierw zaloguj się do Xiaomi')); await loadDevices(); poll(() => true); return { message: tr`Znalezione urządzenia: ${devices.length}` }; }
     const r = await http({ url: ACCOUNT + '/longPolling/loginUrl?' + query({ _qrsize: 480, qs: '%3Fsid%3Dxiaomiio%26_json%3Dtrue', callback: 'https://sts.api.io.mi.com/sts', _hasLogo: 'false', sid: 'xiaomiio', serviceParam: '', _locale: 'pl_PL', _dc: now() }) });
     const j = r.status === 200 ? unwrap(r.body) : {};
-    if (!j.loginUrl || !j.lp) throw new Error('Xiaomi nie otworzyło logowania, spróbuj za chwilę');
+    if (!j.loginUrl || !j.lp) throw new Error(tr('Xiaomi nie otworzyło logowania, spróbuj za chwilę'));
     login = now() + Math.min(j.timeout || 300, 600) * 1000;
     awaitLogin(j, login); publish();
-    return { open: j.loginUrl, message: 'Zaloguj się w nowej karcie. Po zalogowaniu urządzenia pojawią się tu same.' };
+    return { open: j.loginUrl, message: tr('Zaloguj się w nowej karcie. Po zalogowaniu urządzenia pojawią się tu same.') };
   }
 };

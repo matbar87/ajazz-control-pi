@@ -177,7 +177,7 @@ func TestWeatherIcons(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := regexp.MustCompile(`\[\d+, '([a-z-]+)', '[^']+'(?:, '([a-z-]+)')?\]`).FindAllStringSubmatch(string(b), -1)
+	m := regexp.MustCompile(`\[\d+, '([a-z-]+)', (?:tr\()?'[^']+'\)?(?:, '([a-z-]+)')?\]`).FindAllStringSubmatch(string(b), -1)
 	if len(m) != 15 {
 		t.Fatalf("ikon nieba: %d", len(m))
 	}

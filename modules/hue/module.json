@@ -1,8 +1,8 @@
 {
   "id": "hue",
   "name": "Philips Hue",
-  "version": "1.0.1",
-  "api": 2,
+  "version": "1.1.0",
+  "api": 9,
   "icon": "lamp",
   "description": "Lampy, pokoje i sceny Philips Hue.",
   "about": "Łączy się z mostkiem Hue w domowej sieci. Steruje pokojami, pojedynczymi lampami i scenami, pokazuje temperaturę z czujników ruchu.",

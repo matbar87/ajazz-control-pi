@@ -11,7 +11,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"github.com/matbar87/ajazz-control-pi/internal/render"
 	"image"
 	"image/color"
 	"image/png"
@@ -29,13 +28,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/matbar87/ajazz-control-pi/internal/config"
-	"github.com/matbar87/ajazz-control-pi/internal/core"
-	"github.com/matbar87/ajazz-control-pi/internal/mdns"
-	"github.com/matbar87/ajazz-control-pi/internal/modules"
-	"github.com/matbar87/ajazz-control-pi/internal/panel"
-	"github.com/matbar87/ajazz-control-pi/internal/update"
-	builtin "github.com/matbar87/ajazz-control-pi/modules"
+	"github.com/matbar87/klikaros/internal/render"
+
+	"github.com/matbar87/klikaros/internal/config"
+	"github.com/matbar87/klikaros/internal/core"
+	"github.com/matbar87/klikaros/internal/mdns"
+	"github.com/matbar87/klikaros/internal/modules"
+	"github.com/matbar87/klikaros/internal/panel"
+	"github.com/matbar87/klikaros/internal/update"
+	builtin "github.com/matbar87/klikaros/modules"
 )
 
 type rig struct {
@@ -95,7 +96,7 @@ func newRig(t *testing.T, addr string) *rig {
 	e := core.New(cfg)
 	go e.Run(ctx)
 	boards := modules.NewBoards(18081)
-	m := &modules.Manager{Cfg: cfg, Engine: e, Dir: r.dir + "/moduly", Host: &modules.Host{Client: client, MDNS: mdns.New(ctx, "ajazz-www", 80), Boards: boards}}
+	m := &modules.Manager{Cfg: cfg, Engine: e, Dir: r.dir + "/moduly", Host: &modules.Host{Client: client, MDNS: mdns.New(ctx, 80, "ajazz-www"), Boards: boards}}
 	pkgs, err := modules.LoadDir(builtin.FS)
 	if err != nil {
 		t.Fatal(err)

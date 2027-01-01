@@ -18,7 +18,9 @@ OFF = 4 << 20  # początek partycji startowej
 KVER = re.search(r"KERNEL_VERSION=(\S+)", open(ROOT + "/os/versions.sh").read())[1]
 FWREV = re.search(r"RPI_FIRMWARE_REV=(\S+)", open(ROOT + "/os/versions.sh").read())[1]
 T0 = time.time()
-REPO = "matbar87/ajazz-control-pi"
+REPO = "matbar87/klikaros"
+EN = json.load(open(f"{ROOT}/internal/lang/en.json"))
+def said(text, where): return text in where or EN[text] in where  # świeży system mówi po angielsku, po zalogowaniu test włącza polski
 
 
 def say(*a): print(f"[{time.time() - T0:5.1f}s]", *a, flush=True)
@@ -71,7 +73,7 @@ class Pi:
         self.name, self.pid, self.eth, self.zero2 = name, pid, eth, zero2
         self.tty = "ttyAMA0" if zero2 else "ttyAMA1"; self.dir = f"{WORK}/{name}"; shutil.rmtree(self.dir, ignore_errors=True); os.makedirs(self.dir)
         self.card, self.q, self.tryboot = self.dir + "/karta.img", None, False
-        with zipfile.ZipFile(f"{ROOT}/dist/ajazz-control-pi-{version}.img.zip") as z: z.extract(z.namelist()[0], self.dir); os.rename(f"{self.dir}/{z.namelist()[0]}", self.card)
+        with zipfile.ZipFile(f"{ROOT}/dist/klikaros-{version}.img.zip") as z: z.extract(z.namelist()[0], self.dir); os.rename(f"{self.dir}/{z.namelist()[0]}", self.card)
         os.truncate(self.card, 512 << 20)
         n = 1 + sum(map(ord, name)) % 60
         self.web, self.panel, self.log = 20000 + n * 10, 20001 + n * 10, ""
@@ -152,11 +154,11 @@ class Pi:
         m = re.search(r"^(\d{3}) ?(.*)$", out, re.M)
         if not m or int(m[1]) != want: raise ValueError(out)
         return json.loads(m[2] or "null")
-    def up(self, limit=100): return self.wait("konfigurator odpowiada", lambda: self.api("GET", "/api/session", limit=2), limit) and self.wait("zegar ustawiony", lambda: "zegar ustawiony" in self.log, 40)
+    def up(self, limit=100): return self.wait("konfigurator odpowiada", lambda: self.api("GET", "/api/session", limit=2), limit) and self.wait("zegar ustawiony", lambda: said("zegar ustawiony", self.log), 40)
     def login(self):
         self.api("POST", "/api/code")
-        code = self.wait("kod na ekranie", lambda: re.search(r"Kod dost\S+ do konfiguracji: (\d{6})", self.sh("cat /dev/vcs1").replace("\n", " ")), 15)[1]
-        self.api("POST", "/api/password", {"code": code, "password": "haslo-testowe", "timeZone": "Europe/Warsaw"})
+        code = self.wait("kod na ekranie", lambda: re.search(r"configuration access code: +(\d{6})", self.sh("cat /dev/vcs1").replace("\n", " "), re.I), 15)[1]
+        self.api("POST", "/api/password", {"code": code, "password": "haslo-testowe", "timeZone": "Europe/Warsaw"}); self.api("PUT", "/api/lang", {"lang": "pl"})
 
 
 # ---- GitHub i serwer czasu ----
@@ -311,39 +313,39 @@ def zasilanie():
 def wifi():
     """Bez kabla: własna sieć panelu, telefon, złe hasło, dobre hasło, ponowny start, wifi.txt."""
     p = Pi("wifi", eth=False); p.boot()
-    m = p.wait("własna sieć", lambda: re.search(r"w sieci (\S+), hasło (\d+)", p.log), 90)
+    m = p.wait("własna sieć", lambda: re.search(r"on network (\S+), password (\d+)", p.log), 90)
     assert not p.inner("GET", "/api/session")["wifiSetup"]; p.inner("POST", "/api/wifi", {"ssid": "Obca", "password": "12345678"}, want=401)  # spoza własnej sieci panelu
     s = p.inner("GET", "/api/session", host="192.168.4.1"); say(s); assert s["wifiSetup"] and any(x["ssid"] == "Dom" for x in s["networks"])
     p.serial(wpa("wlan2", f'ssid="{m[1]}"\\nkey_mgmt=WPA-PSK\\npsk="{m[2]}"\\n').strip())
     out = p.wait("telefon ma adres", lambda: (o := p.serial("udhcpc -i wlan2 -n -q -t 3 -s /bin/true")) and "lease of 192.168.4." in o and o, 40); p.serial("killall -q nic")
     p.inner("POST", "/api/wifi", {"ssid": "Dom", "password": "zle-haslo-1"}, host="192.168.4.1")
-    p.wait("komunikat o złym haśle", lambda: "nieprawidłowe" in p.inner("GET", "/api/session", host="192.168.4.1").get("error", ""), 90)
+    p.wait("komunikat o złym haśle", lambda: said("nieprawidłowe", p.inner("GET", "/api/session", host="192.168.4.1").get("error", "")), 90)
     p.inner("POST", "/api/wifi", {"ssid": "Dom", "password": "tajne-haslo"}, host="192.168.4.1")
-    p.wait("połączenie z siecią Dom", lambda: re.search(r"sieć: online Dom 192\.168\.50\.\d+", p.log), 60); time.sleep(1); p.off()
-    p.boot(); p.wait("samodzielne połączenie", lambda: re.search(r"sieć: online Dom 192\.168\.50\.\d+", p.log), 60); p.off()
+    p.wait("połączenie z siecią Dom", lambda: re.search(r"(?:sieć|network): online Dom 192\.168\.50\.\d+", p.log), 60); time.sleep(1); p.off()
+    p.boot(); p.wait("samodzielne połączenie", lambda: re.search(r"(?:sieć|network): online Dom 192\.168\.50\.\d+", p.log), 60); p.off()
 def slepawifi():
     """Własna sieć, gdy nie ma panelu: jawne hasło i opis problemu na stronie."""
-    p = Pi("slepawifi", eth=False, pid=""); p.boot(); m = p.wait("własna sieć", lambda: re.search(r"w sieci (\S+), hasło (\d+)", p.log), 90); assert m[2] == "12345678", m[2]
+    p = Pi("slepawifi", eth=False, pid=""); p.boot(); m = p.wait("własna sieć", lambda: re.search(r"on network (\S+), password (\d+)", p.log), 90); assert m[2] == "12345678", m[2]
     p.serial(wpa("wlan2", f'ssid="{m[1]}"\\nkey_mgmt=WPA-PSK\\npsk="{m[2]}"\\n').strip())
     p.wait("telefon ma adres", lambda: "lease of 192.168.4." in (p.serial("udhcpc -i wlan2 -n -q -t 3 -s /bin/true") or ""), 40); p.serial("killall -q nic")
-    s = p.inner("GET", "/api/session", host="192.168.4.1"); say(s["why"]); assert s["wifiSetup"] and "nie widzi żadnego" in s["why"]; p.off()
+    s = p.inner("GET", "/api/session", host="192.168.4.1"); say(s["why"]); assert s["wifiSetup"] and "sees no USB" in s["why"]; p.off()
 
 
 def wifitxt():
     """Sieć podana w pliku wifi.txt na karcie."""
     p = Pi("wifitxt", eth=False); p.write("wifi.txt", "\ufeffsiec=Dom\r\nhaslo=tajne-haslo\r\n".encode()); p.boot()
-    p.wait("połączenie z siecią Dom", lambda: re.search(r"sieć: online Dom 192\.168\.50\.\d+", p.log), 60); p.serial("sync"); p.off(); assert "::/wifi.txt" not in p.ls(), p.ls()
+    p.wait("połączenie z siecią Dom", lambda: re.search(r"(?:sieć|network): online Dom 192\.168\.50\.\d+", p.log), 60); p.serial("sync"); p.off(); assert "::/wifi.txt" not in p.ls(), p.ls()
 
 
 def bezpanelu():
     """Panel się nie odzywa: hasło i diagnoza w pliku na karcie, wejście do konfiguratora tym hasłem, zniknięcie pliku."""
     p = Pi("bezpanelu", pid=""); p.boot(); p.up(); time.sleep(50); p.off()
-    t = p.read("HASLO.txt").decode("utf-8-sig"); code = re.search(r"Hasło: (\d{8})", t)[1]; print(t[:1800]); assert t.count(code) == 1 and "== System ==" in t
+    t = p.read("PASSWORD.txt").decode("utf-8-sig"); code = re.search(r"Password: (\d{8})", t)[1]; print(t[:1800]); assert t.count(code) == 1 and "== System ==" in t
     p.boot(); p.up(); s = p.api("GET", "/api/session"); assert not s["panel"] and "USB" in s["why"] and code not in s["report"] and code == "12345678"; time.sleep(12)  # jawne hasło działa dopiero, gdy panel miał czas się zgłosić
     p.api("POST", "/api/password", {"code": "00000000", "password": "haslo-testowe"}, want=400)
     p.api("POST", "/api/password", {"code": code, "password": "haslo-testowe", "timeZone": "Europe/Warsaw"}); assert "why" not in p.api("GET", "/api/session"); time.sleep(50); p.off()
-    code = re.search(r"Hasło: (\d{8})", p.read("HASLO.txt").decode("utf-8-sig"))[1]; assert code != "12345678"
-    p.pid = "3002"; p.boot(); p.up(); p.wait("panel", lambda: p.api("GET", "/api/session")["panel"], 30); time.sleep(50); p.off(); assert "::/HASLO.txt" not in p.ls(), p.ls()
+    code = re.search(r"Password: (\d{8})", p.read("PASSWORD.txt").decode("utf-8-sig"))[1]; assert code != "12345678"
+    p.pid = "3002"; p.boot(); p.up(); p.wait("panel", lambda: p.api("GET", "/api/session")["panel"], 30); time.sleep(50); p.off(); assert "::/PASSWORD.txt" not in p.ls(), p.ls()
 
 
 def bluetooth():

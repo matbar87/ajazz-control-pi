@@ -5,7 +5,7 @@
 // bez klucza (cloud) obsługujemy tą drogą: ramka jest ta sama, zmienia się tylko opakowanie.
 const SIGN = 'xhdiwjnchekd4d512chdjx5d8e4c394D2D7S', ENC = crypto.md5(SIGN), ZERO = new Uint8Array(16);
 const HELLO = bytes.fromHex('5a5a01114800920000000000000000000000000000000000000000000000000000000000000000007f75bd6b3e4f8b762e849c6e578d6590036e9d4342a50f1f569eb8ec918e92e5');
-const MODES = { 1: 'Automatycznie', 2: 'Chłodzi', 3: 'Osusza', 4: 'Grzeje', 5: 'Wentyluje', 6: 'Osusza' }, MODE_IDS = { auto: 1, cool: 2, dry: 3, heat: 4, fan: 5 };
+const MODES = { 1: tr('Automatycznie'), 2: tr('Chłodzi'), 3: tr('Osusza'), 4: tr('Grzeje'), 5: tr('Wentyluje'), 6: tr('Osusza') }, MODE_IDS = { auto: 1, cool: 2, dry: 3, heat: 4, fan: 5 };
 const FANS = [102, 20, 40, 60, 80, 100];
 const saved = store.get('devices') || {}; // id → {token, key, name, v, ip, port, cloud}
 const devs = {};                          // id → {link, st, seen, busy, bad, why}
@@ -43,7 +43,7 @@ async function connect(id, s) {
   const c = await net.tcp({ host: s.ip, port: s.port, timeout: 4000 });
   let buf = new Uint8Array(0), secret = null, count = 0, hear = null;
   const it = { dead: false, since: Date.now(), close: () => { it.dead = true; c.close(); } };
-  const wait = ms => new Promise((ok, no) => { const t = setTimeout(() => { hear = null; no(new Error('Klimatyzator nie odpowiada')); }, ms); hear = (e, v) => { hear = null; clearTimeout(t); e ? no(e) : ok(v); }; });
+  const wait = ms => new Promise((ok, no) => { const t = setTimeout(() => { hear = null; no(new Error(tr('Klimatyzator nie odpowiada'))); }, ms); hear = (e, v) => { hear = null; clearTimeout(t); e ? no(e) : ok(v); }; });
   const wrap = (type, d) => {
     const pad = type === 6 ? -(d.length + 2) & 15 : 0, n = d.length + pad + (type === 6 ? 32 : 0);
     const head = [0x83, 0x70, n >> 8, n & 255, 0x20, pad << 4 | type], body = bytes.concat([count >> 8, count & 255], d, crypto.random(pad));
@@ -54,7 +54,7 @@ async function connect(id, s) {
     const f = unpack(p);
     if (f && f[0] === 0xAA && f[2] === 0xAC && f[10] === 0xC0 && f.length > 28 && hear) hear(null, f.slice(10, -2));
   };
-  c.onClose = () => { it.dead = true; if (hear) hear(new Error('Klimatyzator zerwał połączenie')); };
+  c.onClose = () => { it.dead = true; if (hear) hear(new Error(tr('Klimatyzator zerwał połączenie'))); };
   c.onData = d => {
     buf = buf.length ? bytes.concat(buf, d) : d;
     for (;;) {
@@ -68,7 +68,7 @@ async function connect(id, s) {
       if (!v3) { got(p); continue; }
       const type = p[5] & 15;
       if (type === 1 && hear) hear(null, p.slice(8));
-      else if (type === 15 && hear) hear(Object.assign(new Error('Klucz jest nieważny'), { bad: !secret }));
+      else if (type === 15 && hear) hear(Object.assign(new Error(tr('Klucz jest nieważny')), { bad: !secret }));
       else if (type === 3 && secret) {
         const body = cbcOpen(secret, p.slice(6, -32));
         if (bytes.equal(crypto.sha256(bytes.concat(p.slice(0, 6), body)), p.slice(-32))) got(body.slice(2, body.length - (p[5] >> 4)));
@@ -80,7 +80,7 @@ async function connect(id, s) {
       const key = bytes.fromHex(s.key), answer = wait(4000);
       c.write(wrap(0, bytes.fromHex(s.token)));
       const a = await answer, plain = a.length === 64 && cbcOpen(key, a.slice(0, 32));
-      if (!plain || !bytes.equal(crypto.sha256(plain), a.slice(32))) throw Object.assign(new Error('Klucz jest nieważny'), { bad: true });
+      if (!plain || !bytes.equal(crypto.sha256(plain), a.slice(32))) throw Object.assign(new Error(tr('Klucz jest nieważny')), { bad: true });
       secret = xor(plain, key);
     } catch (e) { it.close(); throw e; }
     await pause(1000); // zaraz po zalogowaniu urządzenie gubi polecenia
@@ -115,10 +115,10 @@ function command(s) {
 // Polecenia do jednego urządzenia idą po kolei, przez jedno połączenie.
 function run(id, work) {
   const d = devs[id];
-  if (!d) return Promise.reject(new Error('Klimatyzator jest niedostępny'));
+  if (!d) return Promise.reject(new Error(tr('Klimatyzator jest niedostępny')));
   const next = (d.busy || Promise.resolve()).catch(() => 0).then(async () => {
     const s = saved[id];
-    if (locked(s, {})) throw new Error('Zaloguj się najpierw do NetHome Plus');
+    if (locked(s, {})) throw new Error(tr('Zaloguj się najpierw do NetHome Plus'));
     if (d.link && !d.link.dead && Date.now() - d.link.since > 6 * 3600000) d.link.close();
     try {
       if (!d.link || d.link.dead) d.link = s.cloud ? relay(id) : await connect(id, s);
@@ -146,7 +146,7 @@ function onPacket(b, ip) {
   if (!/^\w+_ac_/i.test(ssid) || !port) return; // tylko klimatyzatory pokojowe
   const s = saved[id] || {};
   if (s.ip !== ip || s.port !== port || s.v !== v) {
-    saved[id] = Object.assign(s, { ip, port, v, cloud: v === 3 && !!s.cloud, name: s.name || 'Klimatyzator ' + ssid.split('_')[2] }); store.set('devices', saved);
+    saved[id] = Object.assign(s, { ip, port, v, cloud: v === 3 && !!s.cloud, name: s.name || tr('Klimatyzator ') + ssid.split('_')[2] }); store.set('devices', saved);
     if (devs[id] && devs[id].link) devs[id].link.close();
   }
   if (!devs[id]) { devs[id] = {}; ask(id); publish(); }
@@ -154,46 +154,46 @@ function onPacket(b, ip) {
 const scan = () => { for (const ip of ['255.255.255.255'].concat(manual)) for (const port of [6445, 20086]) sock.send(HELLO, ip, port); };
 
 const online = d => !!d.st && (d.miss || 0) < 3, setTemp = t => ({ set: Math.min(Math.max(Math.round(t * 2) / 2, 16), 30), fahr: 0 });
-const deg = t => String(t).replace('.', ',').replace('-', '−') + '°';
+const deg = t => num(t).replace('-', '−') + '°';
 const born = time.mono(), early = () => time.mono() - born < 12000; // tuż po starcie urządzenia dopiero się zgłaszają
 function publish() {
   const out = [], ids = Object.keys(devs);
   for (const id of ids) {
     const d = devs[id], s = saved[id], st = d.st || {}, up = online(d), heat = st.mode !== 5, name = s.name, needs = locked(s, d);
     out.push({
-      id, name, kind: 'climate', detail: 'klimatyzator', icon: 'ac', link: up ? s.cloud ? 'Przez internet' : 'Lokalnie' : 'Brak połączenia', state: up ? st.on ? 'on' : 'off' : 'offline',
+      id, name, kind: 'climate', detail: tr('klimatyzator'), icon: 'ac', link: up ? s.cloud ? tr('Przez internet') : tr('Lokalnie') : tr('Brak połączenia'), state: up ? st.on ? 'on' : 'off' : 'offline',
       big: up && st.on && heat ? deg(st.set) : '',
-      status: needs ? 'Czeka na logowanie' : !up ? 'Brak odpowiedzi' : [st.on ? (MODES[st.mode] || 'Włączony') + (heat ? ' do ' + deg(st.set) : '') : 'Wyłączony', st.room !== null ? 'w pokoju ' + deg(st.room) : '', st.error ? 'błąd ' + st.error : ''].filter(Boolean).join(', '),
-      actions: [{ id: 'toggle', label: 'Przełącz' }, { id: 'on', label: 'Włącz' }, { id: 'off', label: 'Wyłącz' }, { id: 'warmer', label: 'Cieplej o 1°' }, { id: 'cooler', label: 'Chłodniej o 1°' },
-        { id: 'mode:cool', label: 'Chłodzenie' }, { id: 'mode:heat', label: 'Grzanie' }, { id: 'mode:dry', label: 'Osuszanie' }, { id: 'mode:fan', label: 'Tylko nawiew' }, { id: 'mode:auto', label: 'Tryb automatyczny' }, { id: 'mode:next', label: 'Następny tryb' },
-        { id: 'fan:next', label: 'Siła nawiewu: następna' }, { id: 'fan:auto', label: 'Nawiew automatyczny' }, { id: 'quiet', label: 'Tryb cichy', on: st.fan === 20 }, { id: 'turbo', label: 'Turbo', on: st.turbo }, { id: 'eco', label: 'Tryb Eco', on: st.eco }, { id: 'swing', label: 'Ruch żaluzji', on: !!st.swing }, { id: 'sleep', label: 'Tryb nocny', on: st.sleep }, { id: 'light', label: 'Wyświetlacz' }].map(a => a.id.startsWith('mode:') && MODE_IDS[a.id.slice(5)] === st.mode ? Object.assign(a, { on: true }) : a),
-      levels: [{ id: 'temp', label: 'Temperatura', value: st.set || 22, min: 16, max: 30, unit: '°' }, { id: 'fan', label: 'Nawiew', value: st.fan > 100 ? 0 : st.fan || 0 }]
+      status: needs ? tr('Czeka na logowanie') : !up ? tr('Brak odpowiedzi') : [st.on ? (MODES[st.mode] || tr('Włączony')) + (heat ? tr(' do ') + deg(st.set) : '') : tr('Wyłączony'), st.room !== null ? tr('w pokoju ') + deg(st.room) : '', st.error ? tr('błąd ') + st.error : ''].filter(Boolean).join(', '),
+      actions: [{ id: 'toggle', label: tr('Przełącz') }, { id: 'on', label: tr('Włącz') }, { id: 'off', label: tr('Wyłącz') }, { id: 'warmer', label: tr('Cieplej o 1°') }, { id: 'cooler', label: tr('Chłodniej o 1°') },
+        { id: 'mode:cool', label: tr('Chłodzenie') }, { id: 'mode:heat', label: tr('Grzanie') }, { id: 'mode:dry', label: tr('Osuszanie') }, { id: 'mode:fan', label: tr('Tylko nawiew') }, { id: 'mode:auto', label: tr('Tryb automatyczny') }, { id: 'mode:next', label: tr('Następny tryb') },
+        { id: 'fan:next', label: tr('Siła nawiewu: następna') }, { id: 'fan:auto', label: tr('Nawiew automatyczny') }, { id: 'quiet', label: tr('Tryb cichy'), on: st.fan === 20 }, { id: 'turbo', label: tr('Turbo'), on: st.turbo }, { id: 'eco', label: tr('Tryb Eco'), on: st.eco }, { id: 'swing', label: tr('Ruch żaluzji'), on: !!st.swing }, { id: 'sleep', label: tr('Tryb nocny'), on: st.sleep }, { id: 'light', label: tr('Wyświetlacz') }].map(a => a.id.startsWith('mode:') && MODE_IDS[a.id.slice(5)] === st.mode ? Object.assign(a, { on: true }) : a),
+      levels: [{ id: 'temp', label: tr('Temperatura'), value: st.set || 22, min: 16, max: 30, unit: '°' }, { id: 'fan', label: tr('Nawiew'), value: st.fan > 100 ? 0 : st.fan || 0 }]
     });
-    for (const [k, label, t] of [['room', 'temperatura', st.room], ['out', 'na zewnątrz', st.out]])
-      if (t !== null && t !== undefined) out.push({ id: id + '.' + k, name: name + ': ' + label, kind: 'value', icon: 'thermometer', state: up ? 'info' : 'offline', big: deg(t), label: k === 'out' ? 'Na dworze' : name, status: deg(t), detail: 'odczyt' });
+    for (const [k, label, t] of [['room', tr('temperatura'), st.room], ['out', tr('na zewnątrz'), st.out]])
+      if (t !== null && t !== undefined) out.push({ id: id + '.' + k, name: name + ': ' + label, kind: 'value', icon: 'thermometer', state: up ? 'info' : 'offline', big: deg(t), label: k === 'out' ? tr('Na dworze') : name, status: deg(t), detail: tr('odczyt') });
   }
   entities.set(out);
   const ok = ids.filter(id => online(devs[id])).length, needs = ids.some(id => locked(saved[id], devs[id])), lost = ids.find(id => saved[id].cloud && devs[id].why && !online(devs[id]));
-  if (ids.length && !needs && !lost && ok < ids.length && early()) return status('Łączę się z klimatyzatorem', 'busy');
+  if (ids.length && !needs && !lost && ok < ids.length && early()) return status(tr('Łączę się z klimatyzatorem'), 'busy');
   if (lost && refused && refused.until === Infinity) return status(`${saved[lost].name}: ${devs[lost].why}`, 'stop');
-  status(!ids.length || needs ? 'Zaloguj się do NetHome Plus' : lost ? `${saved[lost].name}: ${devs[lost].why}` : `Połączone klimatyzatory: ${ok} z ${ids.length}`, ids.length > 0 && ok === ids.length);
+  status(!ids.length || needs ? tr('Zaloguj się do NetHome Plus') : lost ? `${saved[lost].name}: ${devs[lost].why}` : tr`Połączone klimatyzatory: ${ok} z ${ids.length}`, ids.length > 0 && ok === ids.length);
 }
 
 // ---- chmura ----
 // Dla chmury panel jest jednym telefonem. Stały numer nie mnoży sesji na koncie, a ich liczba jest ograniczona.
 const DEVICE = store.get('device') || bytes.hex(crypto.random(8));
 const BUSY = 9999, EXPIRED = [3106, 3144], REFUSED = [3101, 3102], SILENT = [1306, 3176], WHY = {
-  3101: 'zły e-mail albo hasło', 3102: 'zły e-mail albo hasło', 7610: 'za dużo nieudanych logowań, spróbuj za kilka minut',
-  65027: 'za dużo zalogowanych urządzeń', 1306: 'klimatyzator nie odpowiada', 3176: 'klimatyzator nie odpowiada', 9999: 'serwer chwilowo nie działa' };
+  3101: tr('zły e-mail albo hasło'), 3102: tr('zły e-mail albo hasło'), 7610: tr('za dużo nieudanych logowań, spróbuj za kilka minut'),
+  65027: tr('za dużo zalogowanych urządzeń'), 1306: tr('klimatyzator nie odpowiada'), 3176: tr('klimatyzator nie odpowiada'), 9999: tr('serwer chwilowo nie działa') };
 const hash = s => bytes.hex(crypto.sha256(s)), rnd = n => bytes.hex(crypto.random(n));
 const general = app => ({ appId: app, src: app, format: 2, clientType: 1, language: 'en_US', deviceId: DEVICE, stamp: new Date().toISOString().replace(/\D/g, '').slice(0, 14) });
 async function post(name, url, type, headers, body) {
   for (let n = 0; ; n++) {
     const r = await http({ method: 'POST', url, headers: Object.assign({ 'Content-Type': type }, headers), body });
-    let j; try { j = JSON.parse(r.body); } catch (e) { throw new Error(`Serwer ${name} odpowiada błędem ${r.status}`); }
+    let j; try { j = JSON.parse(r.body); } catch (e) { throw new Error(tr`Serwer ${name} odpowiada błędem ${r.status}`); }
     const code = +(j.errorCode !== undefined ? j.errorCode : j.code);
     if (code === 0) return j.result || j.data || {};
-    if (code !== BUSY || n) throw Object.assign(new Error(`${name}: ${WHY[code] || j.msg || 'błąd'} (${code})`), { code });
+    if (code !== BUSY || n) throw Object.assign(new Error(`${name}: ${WHY[code] || j.msg || tr('błąd')} (${code})`), { code });
     await pause(1000); // czasem mija samo
   }
 }
@@ -215,7 +215,7 @@ const NETHOME = {
 let account = store.get('account'), session = null, refused = null, line = Promise.resolve();
 async function enter() {
   if (session) return session;
-  if (!account) throw new Error('Zaloguj się do NetHome Plus');
+  if (!account) throw new Error(tr('Zaloguj się do NetHome Plus'));
   if (refused && Date.now() < refused.until) throw refused.e;
   try { session = await NETHOME.login(account); refused = null; return session; } catch (e) {
     if (e.code) refused = { e, until: REFUSED.includes(e.code) ? Infinity : Date.now() + (e.code === BUSY ? 60000 : 300000) }; // powtarzanie złego hasła blokuje konto
@@ -250,7 +250,7 @@ const relay = id => ({
   async ask(f) {
     let a = await this.tell(f);
     if (!a) { await pause(1500); a = await through(id, frame(3, QUERY)); }
-    if (!a) throw new Error('NetHome Plus: niezrozumiała odpowiedź klimatyzatora');
+    if (!a) throw new Error(tr('NetHome Plus: niezrozumiała odpowiedź klimatyzatora'));
     return a;
   }
 });
@@ -300,12 +300,12 @@ async function fromCloud(c, session, id) {
     got = true;
     if (await fits(id, t)) return true;
   }
-  if (got) throw new Error('Klimatyzator nie przyjął klucza z chmury. Wyłącz go na chwilę z prądu i spróbuj ponownie');
+  if (got) throw new Error(tr('Klimatyzator nie przyjął klucza z chmury. Wyłącz go na chwilę z prądu i spróbuj ponownie'));
   if (error) throw error;
   return false;
 }
 async function pair(email, password) {
-  if (!email || !password) throw new Error('Wpisz e-mail i hasło');
+  if (!email || !password) throw new Error(tr('Wpisz e-mail i hasło'));
   const near = [], far = [], errors = {}, mine = { email, pass: hash(password) }; let list = null;
   const here = id => saved[id].ip, waiting = () => Object.keys(devs).filter(id => saved[id].v === 3 && !near.includes(id) && !far.includes(id) && (saved[id].cloud || !online(devs[id])));
   const keys = async (c, s) => {
@@ -324,7 +324,7 @@ async function pair(email, password) {
       if (near.includes(id) || devs[id] && !waiting().includes(id)) continue;
       const old = saved[id], had = devs[id];
       if (had && had.link) had.link.close();
-      saved[id] = Object.assign({ v: 3, name: name || 'Klimatyzator ' + id.slice(0, 4).toUpperCase() }, old, { cloud: true }); devs[id] = had || {};
+      saved[id] = Object.assign({ v: 3, name: name || tr('Klimatyzator ') + id.slice(0, 4).toUpperCase() }, old, { cloud: true }); devs[id] = had || {};
       try { await run(id, l => l.ask(frame(3, QUERY))); far.push(id); if (name) saved[id].name = name; } catch (e) {
         errors.relay = e;
         if (old) saved[id] = old; else { delete saved[id]; delete devs[id]; }
@@ -336,12 +336,12 @@ async function pair(email, password) {
   if (!list || waiting().some(id => !list.some(x => x.id === id))) try { await keys(SMART, await SMART.login(email, password)); } catch (e) { errors[SMART.name] = errors[SMART.name] || e; }
   publish();
   const names = l => l.map(id => saved[id].name).join(', '), a = errors[NETHOME.name], b = errors[SMART.name], left = waiting();
-  if (near.length || far.length) return { message: [near.length && 'Połączono w sieci domowej: ' + names(near), far.length && 'Połączono przez internet: ' + names(far), left.length && 'Bez połączenia: ' + names(left)].filter(Boolean).join('. ') };
-  if (errors.relay) throw new Error(`Konto jest dobre, ale klimatyzator się nie odezwał. Sprawdź, czy działa w aplikacji NetHome Plus, i spróbuj ponownie. ${errors.relay.message}`);
+  if (near.length || far.length) return { message: [near.length && tr('Połączono w sieci domowej: ') + names(near), far.length && tr('Połączono przez internet: ') + names(far), left.length && tr('Bez połączenia: ') + names(left)].filter(Boolean).join('. ') };
+  if (errors.relay) throw new Error(tr`Konto jest dobre, ale klimatyzator się nie odezwał. Sprawdź, czy działa w aplikacji NetHome Plus, i spróbuj ponownie. ${errors.relay.message}`);
   for (const e of [b, a]) if (e && !e.code) throw e; // sieć albo sam klimatyzator
-  if (list && list.length) return { message: 'Klimatyzatory z tego konta są już połączone' };
-  if (list) throw new Error('Na tym koncie NetHome Plus nie ma klimatyzatora. Zaloguj się kontem, na którym działa w aplikacji');
-  throw new Error(`Logowanie się nie udało. ${a.message}`);
+  if (list && list.length) return { message: tr('Klimatyzatory z tego konta są już połączone') };
+  if (list) throw new Error(tr('Na tym koncie NetHome Plus nie ma klimatyzatora. Zaloguj się kontem, na którym działa w aplikacji'));
+  throw new Error(tr`Logowanie się nie udało. ${a.message}`);
 }
 function leave() {
   account = session = refused = null;
@@ -350,7 +350,7 @@ function leave() {
     if (saved[id].ip) { delete saved[id].cloud; devs[id] = {}; } else { delete saved[id]; delete devs[id]; }
   }
   store.set('account', null); store.set('devices', saved); publish();
-  return { message: 'Wylogowano. Dane konta zostały usunięte z panelu.' };
+  return { message: tr('Wylogowano. Dane konta zostały usunięte z panelu.') };
 }
 
 module.exports = {
@@ -380,7 +380,7 @@ module.exports = {
     if (a === 'turbo' || a === 'eco' || a === 'sleep') return send(id, st => ({ [a]: !st[a] }));
     if (a === 'swing') return send(id, st => ({ swing: st.swing ? 0 : 12 }));
     if (a === 'light') return run(id, async l => { await l.tell(frame(3, LIGHT)); return l.ask(frame(3, QUERY)); }); // przełącza, więc bez powtórki
-    throw new Error('Nieznane polecenie ' + what);
+    throw new Error(tr('Nieznane polecenie ') + what);
   },
   level(id, l, v) { return send(id, l === 'temp' ? setTemp(v) : { fan: Math.min(Math.max(Math.round(v), 1), 100), turbo: false }); }
 };

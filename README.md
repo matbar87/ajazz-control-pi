@@ -1,143 +1,155 @@
-# Ajazz Control Pi
+<img src="internal/web/ui/icon.svg" width="96" alt="">
 
-Mały system na Raspberry Pi Zero W, który steruje domem z panelu Ajazz AKP03E. Startuje do pamięci RAM,
-pokazuje na klawiszach stan urządzeń i daje się ustawić w przeglądarce, w sieci domowej.
-Oprogramowania panelu Ajazz nie trzeba zmieniać.
+# KlikarOS
 
-## Czego potrzebujesz
+*[Polska wersja](README.pl.md)*
 
-- Raspberry Pi Zero W albo Zero 2 W i karty micro SD (co najmniej 1 GB).
-- Panelu Ajazz AKP03E.
-- Adaptera micro-USB OTG i zasilacza 5 V, najlepiej 2,5 A.
-- Sieci Wi-Fi 2,4 GHz. Zero W nie widzi sieci 5 GHz.
+A small operating system for the Raspberry Pi Zero W that controls your home from an Ajazz AKP03E panel: six keys with screens,
+three buttons and three knobs. It boots into RAM, shows the state of your devices on the keys and is set up in a browser on your
+home network. The panel's own firmware does not need to be changed.
+
+KlikarOS is an independent project. It is not made or supported by Ajazz.
+
+## What you need
+
+- A Raspberry Pi Zero W or Zero 2 W and a micro SD card (1 GB or more).
+- An Ajazz AKP03E panel.
+- A micro USB OTG adapter and a 5 V power supply, ideally 2.5 A.
+- A 2.4 GHz Wi-Fi network. The Zero W can't see 5 GHz networks.
 
 ```
-zasilacz 5 V ──► port PWR  [ Raspberry Pi ]  port USB ──► adapter OTG ──► Ajazz AKP03E
+5 V power supply ──► PWR port  [ Raspberry Pi ]  USB port ──► OTG adapter ──► Ajazz AKP03E
 ```
 
-Panel musi trafić do portu `USB`. Port `PWR` tylko zasila.
+The panel has to go into the `USB` port. The `PWR` port only supplies power.
 
-## Pierwsze uruchomienie
+## First start
 
-1. Pobierz `ajazz-control-pi-….img.zip` z [najnowszego wydania](https://github.com/matbar87/ajazz-control-pi/releases/latest)
-   i zapisz na karcie programem Raspberry Pi Imager (wybierz „Use custom”, dodatkowe ustawienia pomiń).
-2. Podaj Wi-Fi na jeden z dwóch sposobów:
-   - **telefonem:** włącz panel i połącz się z siecią `Ajazz-Setup`. Hasło jest na klawiszach. Strona z wyborem sieci otworzy się
-     sama, a jeśli nie, wejdź na `http://192.168.4.1`.
-   - **na komputerze:** zanim włożysz kartę do Raspberry Pi, utwórz na niej plik `wifi.txt`:
+1. Download `klikaros-….img.zip` from the [latest release](../../releases/latest) and write it to the card with Raspberry Pi Imager
+   (choose "Use custom" and skip the extra settings).
+2. Give it your Wi-Fi details in one of two ways:
+   - **with a phone:** turn the panel on and connect to the `KlikarOS-Setup` network. The password is shown on the keys. The page
+     for choosing a network opens by itself. If it doesn't, go to `http://192.168.4.1`.
+   - **on a computer:** before putting the card into the Raspberry Pi, create a file named `wifi.txt` on it:
      ```
-     siec=NazwaTwojejSieci
-     haslo=HasloDoWifi
+     ssid=YourNetworkName
+     password=YourWifiPassword
      ```
-     Po pierwszym starcie plik zniknie z karty.
-3. Otwórz `http://ajazz.local`. Jeśli adres nie działa, sprawdź adres IP urządzenia „ajazz” w routerze.
-4. Przepisz sześć cyfr z klawiszy i ustaw własne hasło.
+     The file disappears from the card after the first start.
+3. Open `http://klikaros.local`. If the address doesn't work, look for the IP address of the "klikaros" device in your router.
+4. Choose English or Polish, enter the six digits shown on the keys and set your own password.
 
-Zamiast Wi-Fi można podłączyć kartę sieciową USB.
+Instead of Wi-Fi you can connect a USB network adapter. You can change the language later in the *System* tab.
 
-**Panel pokazuje tylko logo?** Najczęściej kable są zamienione: panel ma być w porcie `USB`, a zasilacz w `PWR`. Jeśli są
-dobrze, połącz telefon z siecią `Ajazz-Setup` hasłem `12345678` i otwórz `http://192.168.4.1`. Strona napisze, co system widzi na
-USB. Zamiast kodu z klawiszy też wpisz `12345678`. To hasło działa tylko bez panelu i do czasu ustawienia własnego. Później
-hasło awaryjne jest w pliku `HASLO.txt` na karcie.
+**The panel shows only a logo?** Most often the cables are swapped: the panel belongs in the `USB` port and the power supply in `PWR`.
+If they are right, connect your phone to the `KlikarOS-Setup` network with the password `12345678` and open `http://192.168.4.1`.
+The page tells you what the system sees on USB. Enter `12345678` instead of the code from the keys as well. This password works only without
+a panel and until you set your own. After that the emergency password is in the file `PASSWORD.txt` on the card.
 
-## Co potrafi
+## What it can do
 
-- **Klawisze** pokazują stan urządzeń. Dla każdego stanu możesz zmienić ikonę, napis i kolory, wgrać własną ikonę
-  (PNG, JPG lub SVG) i wybrać jeden z motywów ikon.
-- **Okrągłe przyciski i pokrętła** domyślnie zmieniają strony i jasność. Każdemu możesz przypisać coś innego,
-  dla jednej strony albo dla wszystkich.
-- **Pokrętła** są też przyciskami. Obrót zmienia głośność, jasność albo temperaturę, przewija utwór albo wykonuje dwa polecenia:
-  jedno w lewo, drugie w prawo, na przykład poprzedni i następny utwór. Naciśnięcie i przytrzymanie robią, co wybierzesz.
-  W „Gotowych zestawach” ustawisz jednym ruchem na przykład głośność z wyciszaniem na naciśnięcie.
-- **Okładki** z Sonos i Spotify: okładka tego, co gra, może być na klawiszu, a przy wybieraniu utworu lub albumu
-  pokrętłem zajmuje cztery klawisze, obok tytułu i wykonawcy.
-- **Wygaszacz** po minucie bez używania pokazuje datę, godzinę, pogodę i okładkę. Klawisze, czas i jasność w dzień
-  oraz w nocy zmienisz w „Układ”, „Wygaszacz”. Naciśnięcie czegokolwiek wraca na ostatnią stronę.
-- **Blokada panelu** pod klawiszem z kłódką: widać wygaszacz, a klawisze i pokrętła nic nie robią. Odblokowuje
-  naciśnięcie czterech klawiszy po kolei, według numerów pokazanych na panelu albo własnego kodu. Zapomniany kod nie
-  przeszkadza, bo panel odblokujesz też w przeglądarce.
-- **Ustawianie na samym panelu:** przytrzymaj środkowy okrągły przycisk przez 2 sekundy, a potem naciśnij klawisz.
-  Na wolnym wybierasz moduł i urządzenie, a zajęty możesz zmienić, przenieść, usunąć albo ustawić jego działanie i wygląd.
-  Każdy wybór zapisuje się od razu. Lewy dolny klawisz i lewy przycisk cofają, a pokrętła przewijają strony.
-- **Ekran sterowania:** przytrzymaj klawisz urządzenia. Pokrętła zmieniają wtedy to, co widać w górnym rzędzie, na przykład
-  nawiew, temperaturę albo głośność, a na pozostałych klawiszach są polecenia. „Wyłącz za” wyłącza urządzenie po wybranym czasie;
-  odliczanie znika po odłączeniu panelu od prądu. Jeśli przypiszesz przytrzymaniu coś innego, ten ekran też znajdziesz na liście poleceń.
-- **Własny minutnik:** naciśnij jego klawisz, pokrętłem ustaw minuty, naciśnij pokrętło, ustaw sekundy i naciśnij jeszcze raz.
-  Naciśnięcie klawisza w trakcie odliczania zatrzymuje je.
-- **Sceny** wykonują kilka poleceń naraz.
-- **Kopia ustawień** zapisuje się do pliku. Są w niej też klucze urządzeń, hasła i dostęp do kont z modułów, więc przechowuj ją jak hasło.
+- **Keys** show the state of your devices. For every state you can change the icon, text and colours, upload your own icon
+  (PNG, JPG or SVG) and choose one of the icon themes.
+- **Round buttons and knobs** change pages and brightness by default. You can assign something else to each of them,
+  for one page or for all.
+- **Knobs** are also buttons. Turning changes the volume, brightness or temperature, seeks in a track or runs two commands:
+  one to the left and one to the right, for example previous and next track. Pressing and holding do whatever you choose.
+  "Ready-made sets" configure things like volume with press-to-mute in one step.
+- **Anything a knob does** can also go on a key: volume up, dim the light, skip 15 seconds, next album, playlist or favourite.
+- **Covers** from Sonos and Spotify: the cover of what is playing can be shown on a key. When you pick a track or album
+  with a knob, it takes up four keys, next to the title and artist.
+- **Screensaver:** after a minute without use it shows the date, time, weather and cover. Change its keys, delay and the brightness by day
+  and at night in *Layout*, *Screensaver*. Pressing anything goes back to the last page.
+- **Panel lock** under a padlock key: you see the screensaver, and the keys and knobs do nothing. Press four keys in order to unlock it,
+  following numbers shown on the panel or your own code. A forgotten code is no problem, because you can also unlock the panel in the browser.
+- **Setup on the panel itself:** hold the middle round button for 2 seconds, then press a key.
+  On a free key you choose a module and a device. A used one can be changed, moved, deleted, or given another action and look.
+  Every choice is saved right away. The bottom left key and the left button go back, and the knobs scroll through pages.
+- **Control screen:** hold a device's key. The knobs then change what you see in the top row, for example
+  fan speed, temperature or volume, and the other keys hold commands. "Turn off in" turns the device off after a chosen time.
+  The countdown is lost when the panel is unplugged. If you assign something else to holding, you will also find this screen in the command list.
+- **Your own timer:** press its key, set the minutes with a knob, press the knob, set the seconds and press again.
+  Pressing the key while it runs stops it.
+- **Scenes** run several commands at once.
+- **Settings backup** is saved to a file. It also contains device keys, passwords and access to accounts from modules, so treat it like a password.
 
-| Moduł | Co obsługuje | Czego wymaga |
+| Module | What it supports | What it requires |
 |---|---|---|
-| Tuya | gniazdka, listwy, lampy przez Wi-Fi | zeskanowania raz kodu QR w aplikacji Smart Life |
-| Sonoff | gniazdka i przekaźniki w sieci domowej | trybu DIY albo jednorazowego logowania do eWeLink z kluczem z dev.ewelink.cc |
-| Sonos | Sonos i IKEA Symfonisk | niczego |
-| Chromecast | telewizory i ekrany Google Cast | niczego |
-| Spotify | sterowanie odtwarzaniem | konta Premium i własnego Client ID |
-| Pogoda | Open-Meteo | nazwy miejscowości |
-| Czas i minutniki | stoper, minutniki, data, zegary świata | niczego |
-| Kalendarz | Google i Outlook przez adres iCal | adresu iCal |
-| Klimatyzacja Sinclair | klimatyzatory z aplikacji Gree+ i EWPE Smart | klimatyzatora w domowym Wi-Fi |
-| Klimatyzacja NetHome Plus | Sinclair, Midea i inne z aplikacji NetHome Plus | konta NetHome Plus (e-mail i hasło) |
-| Pralka hON | stan i czas do końca prania w urządzeniach Haier, Candy i Hoover | konta hON (e-mail i hasło) |
-| Xiaomi | odkurzacz, kamera (usypianie, monitoring), czujniki temperatury, gniazdka | konta Xiaomi |
+| Tuya | Wi-Fi sockets, power strips, lights | scanning a QR code once in the Smart Life app |
+| Sonoff | sockets and relays on the home network | DIY mode or a one-time eWeLink sign-in with a key from dev.ewelink.cc |
+| Sonos | Sonos and IKEA Symfonisk | nothing |
+| Chromecast | Google Cast TVs and screens | nothing |
+| Spotify | playback control | a Premium account and your own Client ID |
+| Weather | Open-Meteo | the name of a town |
+| Time | stopwatch, timers, date, world clocks | nothing |
+| Calendar | Google and Outlook through an iCal address | an iCal address |
+| Sinclair air conditioning | air conditioners from the Gree+ and EWPE Smart apps | an air conditioner on your home Wi-Fi |
+| NetHome Plus air conditioning | Sinclair, Midea and others from the NetHome Plus app | a NetHome Plus account (e-mail and password) |
+| hOn washing machine | state and time left for Haier, Candy and Hoover appliances | an hOn account (e-mail and password) |
+| Xiaomi | vacuum, camera (sleep, monitoring), temperature sensors, sockets | a Xiaomi account |
 
-Ze sklepu:
+From the store:
 
-| Moduł | Co obsługuje | Czego potrzebuje |
+| Module | What it supports | What it needs |
 |---|---|---|
-| Home Assistant | to, co masz w Home Assistant | adresu i tokenu |
-| Shelly i Tasmota | przekaźniki, światła, rolety, czujniki | niczego, hasła tylko gdy je ustawiono |
-| WLED | taśmy LED, jasność i presety | niczego |
-| Philips Hue | światła, pokoje, sceny, czujniki | naciśnięcia przycisku na mostku |
-| MQTT i Zigbee2MQTT | urządzenia Zigbee i własne tematy | adresu serwera MQTT |
-| Telewizor LG, Telewizor Samsung | zasilanie, głośność, źródła, aplikacje | zgody na ekranie telewizora |
-| Radio internetowe | stacje na głośnikach Sonos i Chromecast | modułu Sonos albo Chromecast |
-| Komputer | włączanie przez sieć i sprawdzanie, czy działa | adresu MAC |
-| Pi-hole i AdGuard | blokada reklam, przerwa w blokowaniu | adresu i hasła |
-| Jakość powietrza | pomiary GIOŚ | nazwy miejscowości |
-| Wywóz śmieci | terminy z kalendarza iCal albo wpisane ręcznie | harmonogramu |
-| Odjazdy | najbliższe odjazdy z przystanku | nazwy przystanku |
-| Własne adresy | własne adresy HTTP pod klawiszem | adresu |
+| Home Assistant | whatever you have in Home Assistant | an address and a token |
+| Shelly and Tasmota | relays, lights, blinds, sensors | nothing, or a password if one is set |
+| WLED | LED strips, brightness and presets | nothing |
+| Philips Hue | lights, rooms, scenes, sensors | a press of the button on the bridge |
+| MQTT and Zigbee2MQTT | Zigbee devices and your own topics | the MQTT server's address |
+| LG TV, Samsung TV | power, volume, sources, apps | a confirmation on the TV screen |
+| Internet radio | stations on Sonos and Chromecast speakers | the Sonos or Chromecast module |
+| Computer | turning on over the network and checking if it runs | a MAC address |
+| Pi-hole and AdGuard | ad blocking and pausing it | an address and a password |
+| Air quality (Poland) | measurements from the Polish GIOŚ stations | the name of a town in Poland |
+| Waste collection | dates from an iCal calendar or entered by hand | a schedule |
+| Departures | next departures from a stop | a stop name |
+| Custom addresses | your own HTTP addresses under a key | an address |
 
-### Czego nie potrafi
+### What it can't do
 
-- Google nie udostępnia listy urządzeń z Google Home, dlatego panel łączy się z urządzeniami bezpośrednio.
-- Urządzenia Tuya, których panel nie widzi w sieci domowej, oraz gniazdka i lampy za bramką Zigbee lub Bluetooth działają przez internet, przez konto Smart Life. Czujników za bramką moduł nie pokazuje.
-- Moduł Sonoff steruje tylko w sieci domowej, więc urządzenie musi mieć w eWeLink włączone sterowanie LAN.
-- Moduł hON korzysta z nieoficjalnego połączenia z serwerem Haier, więc może przestać działać po zmianie po ich stronie.
-- Albumy Sonos to albumy z ulubionych w aplikacji Sonos, a albumy Spotify to zapisane w bibliotece.
-- Moduł Xiaomi nie pokazuje obrazu z kamery i nie wysyła odkurzacza do wybranych pokoi.
-- Starsza rewizja panelu (USB `0300:1001`–`1003`) nie zgłasza puszczenia klawisza, więc nie ma w niej akcji „po przytrzymaniu”.
+- Google does not share the device list from Google Home, so the panel connects to devices directly.
+- Tuya devices that the panel can't see on the home network, and sockets and lights behind a Zigbee or Bluetooth gateway, work over the internet through a Smart Life account. Sensors behind a gateway are not shown.
+- The Sonoff module works only on the home network, so the device needs LAN control enabled in eWeLink.
+- The hOn module uses an unofficial connection to the Haier server, so it may stop working if they change something.
+- Sonos albums are the ones in your favourites in the Sonos app, and Spotify albums are the ones saved in your library.
+- The Xiaomi module does not show the camera picture or send the vacuum to chosen rooms.
+- The older panel revision (USB `0300:1001`–`1003`) does not report key releases, so it has no "when held" action.
 
-## Aktualizacje
+## Updates
 
-Po wejściu w konfigurację panel sprawdza, czy na GitHubie jest nowsza wersja. Aktualizację uruchamiasz przyciskiem.
-Możesz też włączyć w „System” automatyczną aktualizację o wybranej godzinie (na początku 3:00). Panel czeka z nią, gdy ktoś
-go używa albo działa minutnik, i nie wraca sam do wersji, z której się wycofał.
-Nowa wersja startuje próbnie: jeśli nie widzi panelu, sieci albo w ogóle nie wstaje, wraca poprzednia. Ustawienia zostają.
+When you open the configuration, the panel checks GitHub for a newer version. You start the update with a button.
+You can also turn on automatic updates at a chosen hour in *System* (3:00 to begin with). The panel waits if someone is using it or a timer
+is running, and never returns by itself to a version it rolled back from.
+A new version starts on trial: if it can't see the panel or the network, or doesn't start at all, the previous one comes back. Your settings stay.
 
-**Repozytorium musi być publiczne**, bo panel pobiera wydania i sklep bez logowania.
+## For the repository owner
 
-## Dla właściciela repozytorium
+Once, before the first release:
 
-Raz, przed pierwszym wydaniem:
+1. *Settings → Secrets and variables → Actions → New repository secret*: name `AJAZZ_KLUCZ`, value: the private key.
+   The public key is in `internal/update/klucz-publiczny.txt`. Without the matching private key, installed panels
+   will not accept updates, so keep a copy of it outside GitHub.
+2. *Settings → General → Change visibility*: public. The panel downloads releases and the store without signing in.
 
-1. *Settings → Secrets and variables → Actions → New repository secret*: nazwa `AJAZZ_KLUCZ`, wartość to klucz prywatny.
-   Klucz publiczny jest w `internal/update/klucz-publiczny.txt`. Bez pasującego klucza prywatnego zainstalowane panele
-   nie przyjmą aktualizacji, więc zachowaj jego kopię poza GitHubem.
-2. *Settings → General → Change visibility*: publiczne.
+Then:
 
-Potem:
+- **A new system version:** add a new number and a description of the changes at the top of [`WERSJA`](WERSJA) (Polish) and [`WERSJA.en`](WERSJA.en) (English)
+  and leave older ones below. After merging into `main` the release builds and publishes itself, and the previous one disappears,
+  so GitHub always holds only the newest.
+- **Modules in the store** publish themselves after a change in `modules/` on the `main` branch. A changed module needs a higher version number.
 
-- **Nowa wersja systemu:** dopisz na początku pliku [`WERSJA`](WERSJA) nowy numer i opis zmian, a starsze zostaw niżej. Po scaleniu z `main` wydanie zbuduje się i opublikuje samo,
-  a poprzednie zniknie, więc na GitHubie leży zawsze tylko najnowsze.
-- **Moduły w sklepie:** publikują się same po zmianie w katalogu `modules/` na gałęzi `main`. Zmieniony moduł musi mieć wyższy numer wersji.
+To build it yourself (Linux), run `os/build.sh 1.0.0`. The result is in `dist/`.
 
-Budowanie u siebie (Linux): `os/build.sh 1.0.0`, wynik w `dist/`.
+## More
 
-## Więcej
+- [How the system works](docs/SYSTEM.md)
+- [How to write a module](docs/MODULES.md)
 
-- [Jak działa system](docs/SYSTEM.md)
-- [Jak napisać moduł](docs/MODULY.md)
-- [Licencje użytych składników](docs/LICENCJE.md)
+## Author and licence
+
+Created by **Mateusz Barniak** · [barniak.net](https://barniak.net/) · [mateusz@barniak.net](mailto:mateusz@barniak.net)
+
+Available under the [Apache License 2.0](LICENSE). You may use, change and share it, also commercially, as long as you keep the information about the author
+from the [`NOTICE`](NOTICE) file. The image also contains [components by other authors](docs/LICENSES.md).
+Product names belong to their owners and are used only to describe compatibility.

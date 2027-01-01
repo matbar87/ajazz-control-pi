@@ -10,6 +10,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/matbar87/klikaros/internal/lang"
 )
 
 const hciDevUp = 0x400448C9 // HCIDEVUP
@@ -40,7 +42,7 @@ func scan(stop <-chan struct{}, packet func([]byte)) error {
 			time.Sleep(200 * time.Millisecond)
 		}
 		if err != nil {
-			return errors.New("nie widzę odbiornika")
+			return errors.New(lang.T("nie widzę odbiornika"))
 		}
 	}
 	fd, err := unix.Socket(unix.AF_BLUETOOTH, unix.SOCK_RAW|unix.SOCK_CLOEXEC, unix.BTPROTO_HCI)
@@ -53,14 +55,14 @@ func scan(stop <-chan struct{}, packet func([]byte)) error {
 			break
 		}
 		if i == 5 {
-			return fmt.Errorf("nie udało się włączyć odbiornika: %w", err)
+			return fmt.Errorf(lang.T("nie udało się włączyć odbiornika: %w"), err)
 		}
 		time.Sleep(time.Second)
 	}
 	// Filtr (struct hci_ufilter, 16 bajtów z dopełnieniem; krótszy nowe jądra odrzucają): tylko zdarzenia zakończenia polecenia (0x0E) i LE (0x3E).
 	filter := [4]uint32{1 << 4, 1 << 0x0E, 1 << (0x3E - 32), 0}
 	if err := unix.SetsockoptString(fd, 0, 2, string(unsafe.Slice((*byte)(unsafe.Pointer(&filter)), 16))); err != nil {
-		return fmt.Errorf("filtr zdarzeń: %w", err)
+		return fmt.Errorf(lang.T("filtr zdarzeń: %w"), err)
 	}
 	if err := unix.Bind(fd, &unix.SockaddrHCI{Dev: 0, Channel: unix.HCI_CHANNEL_RAW}); err != nil {
 		return err
@@ -89,13 +91,13 @@ func scan(stop <-chan struct{}, packet func([]byte)) error {
 		switch {
 		case err == unix.EAGAIN || err == unix.EINTR:
 			if _, err := os.Stat("/sys/class/bluetooth/hci0"); err != nil {
-				return errors.New("odbiornik zniknął")
+				return errors.New(lang.T("odbiornik zniknął"))
 			}
 		case err != nil:
 			return err
 		case n >= 7 && buf[1] == 0x0E:
 			if buf[4] == 0x0C && buf[5] == 0x20 && buf[6] != 0 {
-				return fmt.Errorf("odbiornik odrzucił nasłuch, kod %d", buf[6])
+				return fmt.Errorf(lang.T("odbiornik odrzucił nasłuch, kod %d"), buf[6])
 			}
 		default:
 			packet(buf[:n])

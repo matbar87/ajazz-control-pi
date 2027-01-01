@@ -15,9 +15,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/matbar87/ajazz-control-pi/internal/ble"
-	"github.com/matbar87/ajazz-control-pi/internal/config"
-	"github.com/matbar87/ajazz-control-pi/internal/core"
+	"github.com/matbar87/klikaros/internal/ble"
+	"github.com/matbar87/klikaros/internal/config"
+	"github.com/matbar87/klikaros/internal/core"
+	"github.com/matbar87/klikaros/internal/lang"
 )
 
 // Manager instaluje moduły i pilnuje, żeby działały.
@@ -83,11 +84,18 @@ func LoadDir(f fs.FS) ([]Package, error) {
 			err = pkg.Manifest.Validate()
 		}
 		if err == nil && pkg.Manifest.ID != strings.TrimSuffix(p, "/module.json") {
-			err = errors.New("nazwa katalogu różni się od identyfikatora")
+			err = errors.New(lang.T("nazwa katalogu różni się od identyfikatora"))
 		}
 		if err == nil {
 			b, err = fs.ReadFile(f, strings.TrimSuffix(p, "on")) // module.js
 			pkg.Code = string(b)
+		}
+		if err == nil {
+			if b, err = fs.ReadFile(f, strings.TrimSuffix(p, "module.json")+"en.json"); err == nil {
+				err = json.Unmarshal(b, &pkg.English)
+			} else if errors.Is(err, fs.ErrNotExist) {
+				err = nil
+			}
 		}
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", p, err)
@@ -111,7 +119,7 @@ func (m *Manager) Init(builtin []Package) {
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		if e := m.mod[id]; e != nil {
-			return e.pkg.Manifest.Name
+			return lang.From(e.pkg.English, e.pkg.Manifest.Name)
 		}
 		return ""
 	}
@@ -133,7 +141,7 @@ func (m *Manager) Init(builtin []Package) {
 			return err
 		}
 		if len(b) > 1<<20 {
-			return errors.New("moduł zapisuje za dużo danych")
+			return errors.New(lang.T("moduł zapisuje za dużo danych"))
 		}
 		if err := os.MkdirAll(filepath.Join(m.Dir, id), 0o700); err != nil {
 			return err
@@ -151,7 +159,7 @@ func (m *Manager) Init(builtin []Package) {
 		}
 		p, err := ParsePackage(b)
 		if err != nil {
-			log.Printf("moduł %s: %v", f, err)
+			log.Printf(lang.T("moduł %s: %v"), f, err)
 			continue
 		}
 		e := m.mod[p.Manifest.ID]
@@ -213,7 +221,7 @@ func (m *Manager) start(id string) {
 		m.mu.Unlock()
 		return
 	}
-	e.status, e.ok, e.busy, e.final = "Uruchamianie", true, true, false
+	e.status, e.ok, e.busy, e.final = lang.T("Uruchamianie"), true, true, false
 	pkg := e.pkg
 	m.mu.Unlock()
 	proxy := &proxy{}
@@ -225,8 +233,8 @@ func (m *Manager) start(id string) {
 	m.haunt(id, ghosts)
 	run, err := Start(pkg, settings, m.Host)
 	if err != nil {
-		log.Printf("moduł %s: %v", id, err)
-		m.setStatus(id, State{Status: "Błąd: " + err.Error()})
+		log.Printf(lang.T("moduł %s: %v"), id, err)
+		m.setStatus(id, State{Status: lang.T("Błąd: ") + err.Error()})
 		m.Engine.SetProvider(id, nil)
 		return
 	}
@@ -248,7 +256,7 @@ func (p *proxy) get() (*Runtime, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.run == nil {
-		return nil, errors.New("moduł jeszcze się uruchamia")
+		return nil, errors.New(lang.T("moduł jeszcze się uruchamia"))
 	}
 	return p.run, nil
 }
@@ -267,7 +275,7 @@ func (p *proxy) Level(ctx context.Context, id, l string, v float64) error {
 	return r.Level(ctx, id, l, v)
 }
 
-// watch uruchamia ponownie moduł, który się zawiesił, najwyżej trzy razy.
+// watch uruchamia ponownie moduł, który się zawiesił, najwyżej trzy razy od razu, a potem coraz rzadziej (check).
 func (m *Manager) watch(id string, run *Runtime) {
 	<-run.Done()
 	if !run.Crashed() {
@@ -284,7 +292,7 @@ func (m *Manager) watch(id string, run *Runtime) {
 	e.run = nil
 	e.ghosts, e.live = remember(e.merged()), nil // sprzed awarii wiadomo tylko, jakie są
 	e.crashes++
-	again := e.crashes <= 3
+	again := e.crashes <= maxCrashes
 	m.mu.Unlock()
 	m.Engine.SetProvider(id, nil)
 	if again {
@@ -310,6 +318,57 @@ func (m *Manager) stop(id string) {
 	m.Engine.SetProvider(id, nil)
 }
 
+// KeepDefaults zapisuje domyślne teksty ustawień w dotychczasowym języku. Od nazw minutników zależą przypisania klawiszy.
+func (m *Manager) KeepDefaults(c *config.Config) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for id, e := range m.mod {
+		for i, f := range e.pkg.Manifest.Settings {
+			s, ok := f.Default.(string)
+			if !ok || e.pkg.English[s] == "" {
+				continue
+			}
+			if c.Modules[id] == nil {
+				c.Modules[id] = &config.Module{}
+			}
+			if c.Modules[id].Settings == nil {
+				c.Modules[id].Settings = map[string]any{}
+			}
+			if _, set := c.Modules[id].Settings[f.ID]; !set {
+				c.Modules[id].Settings[f.ID] = e.pkg.Manifest.In(e.pkg.English).Settings[i].Default
+			}
+		}
+	}
+}
+
+// Relaunch uruchamia od nowa działające moduły, np. po zmianie języka. Urządzenia zostają na klawiszach.
+func (m *Manager) Relaunch() {
+	go func() {
+		for id := range m.Versions() {
+			if m.stopped() {
+				return
+			}
+			m.op.Lock()
+			m.mu.Lock()
+			e := m.mod[id]
+			on := e != nil && e.run != nil
+			var ghosts []core.Entity
+			if on {
+				ghosts = remember(e.merged())
+			}
+			m.mu.Unlock()
+			if on {
+				m.stop(id)
+				m.mu.Lock()
+				e.ghosts = ghosts
+				m.mu.Unlock()
+				m.start(id)
+			}
+			m.op.Unlock()
+		}
+	}()
+}
+
 func (m *Manager) restart(id string) { m.stop(id); m.start(id) }
 
 // List zwraca moduły do pokazania w konfiguratorze.
@@ -319,13 +378,14 @@ func (m *Manager) List() []Info {
 	defer m.mu.Unlock()
 	out := []Info{}
 	for id, e := range m.mod {
-		i := Info{Manifest: e.pkg.Manifest, Builtin: e.builtin != nil, Status: e.status, OK: e.ok, Busy: e.busy,
+		man := e.pkg.Manifest.In(e.pkg.English)
+		i := Info{Manifest: man, Builtin: e.builtin != nil, Status: e.status, OK: e.ok, Busy: e.busy,
 			Values: map[string]any{}, Saved: map[string]bool{}, Enabled: true}
 		var s map[string]any
 		if c := cfg.Modules[id]; c != nil {
 			i.Enabled, s = !c.Off, c.Settings
 		}
-		for _, f := range e.pkg.Manifest.Settings {
+		for _, f := range man.Settings {
 			v, ok := s[f.ID]
 			if !ok {
 				v = f.Default
@@ -348,7 +408,7 @@ func (m *Manager) get(id string) (*entry, error) {
 	if e := m.mod[id]; e != nil {
 		return e, nil
 	}
-	return nil, errors.New("nie ma takiego modułu")
+	return nil, errors.New(lang.T("nie ma takiego modułu"))
 }
 
 // Enable włącza lub wyłącza moduł.
@@ -427,6 +487,9 @@ func (m *Manager) touched(id string) {
 
 // Setup uruchamia czynność z ustawień modułu, np. pobranie kluczy.
 func (m *Manager) Setup(id, step string, input map[string]any) (any, error) {
+	m.op.Lock() // moduł, który się zawiesił, użytkownik uruchamia, wchodząc w jego ustawienia
+	m.start(id)
+	m.op.Unlock()
 	run, err := m.running(id)
 	if err != nil {
 		return nil, err
@@ -459,7 +522,7 @@ func (m *Manager) running(id string) (*Runtime, error) {
 	if e := m.mod[id]; e != nil && e.run != nil {
 		return e.run, nil
 	}
-	return nil, errors.New("moduł nie działa")
+	return nil, errors.New(lang.T("moduł nie działa"))
 }
 
 // Install zapisuje i uruchamia moduł ze sklepu.

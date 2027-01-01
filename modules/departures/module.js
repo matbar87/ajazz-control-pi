@@ -7,15 +7,15 @@ let api = '/api/v6/stoptimes';
 
 async function get(path) {
   const r = await http({ url: 'https://api.transitous.org' + path, headers: HEAD, timeout: 15000 });
-  if (r.status === 429) throw Object.assign(new Error('Transitous prosi o rzadsze pytania'), { slow: true });
-  if (r.status !== 200) throw Object.assign(new Error('Transitous nie odpowiada, kod ' + r.status), { status: r.status });
+  if (r.status === 429) throw Object.assign(new Error(tr('Transitous prosi o rzadsze pytania')), { slow: true });
+  if (r.status !== 200) throw Object.assign(new Error(tr('Transitous nie odpowiada, kod ') + r.status), { status: r.status });
   return JSON.parse(r.body);
 }
 async function stop(s) {
   if (known[s.ask]) return known[s.ask];
-  const list = await get('/api/v1/geocode?type=STOP&language=pl&text=' + encodeURIComponent(s.ask));
+  const list = await get('/api/v1/geocode?type=STOP&language=' + lang + '&text=' + encodeURIComponent(s.ask));
   const m = list.find(x => x.type === 'STOP' && (x.country || 'PL') === 'PL') || list.find(x => x.type === 'STOP');
-  if (!m) throw Object.assign(new Error('Nie znam przystanku: ' + s.ask), { final: true });
+  if (!m) throw Object.assign(new Error(tr('Nie znam przystanku: ') + s.ask), { final: true });
   known[s.ask] = { id: m.id, name: full(m) }; store.set('stops', known);
   return known[s.ask];
 }
@@ -39,25 +39,25 @@ function publish() {
   const out = [];
   for (const s of rows) {
     const now = Date.now(), old = now - s.ok > 1800000, next = s.list.filter(t => t.at - now > s.walk * 60000 - 30000).slice(0, 3), name = s.name || s.ask;
-    const say = t => { const m = Math.max(0, Math.round((t.at - now) / 60000)), p = time.parts(t.at, ''); return m < 60 ? (m < 1 ? 'teraz' : m + ' min') : `${p.hour}:${String(p.minute).padStart(2, '0')}`; };
+    const say = t => { const m = Math.max(0, Math.round((t.at - now) / 60000)), p = time.parts(t.at, ''); return m < 60 ? (m < 1 ? tr('teraz') : m + ' min') : `${p.hour}:${String(p.minute).padStart(2, '0')}`; };
     for (let i = 0; i < 3; i++) {
       const t = next[i], late = t ? Math.round((t.at - t.plan) / 60000) : 0;
-      out.push({ id: `${s.id}.${i}`, name: `${name}: ${['najbliższy odjazd', 'drugi odjazd', 'trzeci odjazd'][i]}`, label: t ? `${t.line} ${t.to}`.trim() : 'Brak', kind: 'value', icon: 'bus', detail: 'odjazdy', state: old ? 'offline' : t ? (t.at - now < (s.walk + 3) * 60000 ? 'on' : 'info') : 'info', big: t && !old ? say(t) : '',
-        status: s.error && old ? s.error : t ? `${t.line} → ${t.to}: ${say(t)}${t.live ? (late > 0 ? `, spóźniony ${late} min` : ', na czas') : ', według rozkładu'}` : 'Brak odjazdów w najbliższym czasie' });
+      out.push({ id: `${s.id}.${i}`, name: `${name}: ${[tr('najbliższy odjazd'), tr('drugi odjazd'), tr('trzeci odjazd')][i]}`, label: t ? `${t.line} ${t.to}`.trim() : tr('Brak'), kind: 'value', icon: 'bus', detail: tr('odjazdy'), state: old ? 'offline' : t ? (t.at - now < (s.walk + 3) * 60000 ? 'on' : 'info') : 'info', big: t && !old ? say(t) : '',
+        status: s.error && old ? s.error : t ? `${t.line} → ${t.to}: ${say(t)}${t.live ? (late > 0 ? tr`, spóźniony ${late} min` : tr(', na czas')) : tr(', według rozkładu')}` : tr('Brak odjazdów w najbliższym czasie') });
     }
     s.live = next.some(t => t.live);
-    boards.set(s.id, name, { title: name, note: 'Odjazdy, dane: transitous.org', items: s.list.filter(t => t.at > now).slice(0, 6).map(t => ({ icon: 'bus', big: say(t), label: `${t.line} ${t.to}` })) });
+    boards.set(s.id, name, { title: name, note: tr('Odjazdy, dane: transitous.org'), items: s.list.filter(t => t.at > now).slice(0, 6).map(t => ({ icon: 'bus', big: say(t), label: `${t.line} ${t.to}` })) });
   }
   entities.set(out);
   const bad = rows.find(s => s.error);
-  status(!rows.length ? 'Wpisz przystanek' : bad ? bad.error : 'Przystanki: ' + rows.map(s => s.name || s.ask).join('; '), rows.length > 0 && !bad);
+  status(!rows.length ? tr('Wpisz przystanek') : bad ? bad.error : tr('Przystanki: ') + rows.map(s => s.name || s.ask).join('; '), rows.length > 0 && !bad);
 }
 
 module.exports = {
   async suggest(field, text, form) {
     if (field === 'stops.0') {
       if (text.length < 3) return null;
-      const list = (await get('/api/v1/geocode?type=STOP&language=pl&text=' + encodeURIComponent(text))).filter(m => m.type === 'STOP'), out = {};
+      const list = (await get('/api/v1/geocode?type=STOP&language=' + lang + '&text=' + encodeURIComponent(text))).filter(m => m.type === 'STOP'), out = {};
       for (const m of list.filter(m => (m.country || 'PL') === 'PL').concat(list.filter(m => (m.country || 'PL') !== 'PL'))) {
         const name = full(m).replace(/\|/g, ' ');
         if (!out[name]) { out[name] = { value: name, note: (m.country || 'PL') === 'PL' ? '' : m.country }; known[name] = { id: m.id, name }; }
@@ -71,7 +71,7 @@ module.exports = {
     if (field === 'stops.2') {
       const out = {};
       for (const t of asked.list) if (t.to && plain(t.to).includes(plain(text))) (out[t.to] = out[t.to] || new Set()).add(t.line);
-      return Object.keys(out).map(to => ({ value: to, note: 'linie: ' + [...out[to]].join(', ') }));
+      return Object.keys(out).map(to => ({ value: to, note: tr('linie: ') + [...out[to]].join(', ') }));
     }
     const parts = text.split(/[,;]\s*/), last = plain(parts.pop()), lines = [...new Set(asked.list.map(t => t.line))].filter(l => l && !parts.includes(l) && plain(l).startsWith(last));
     return lines.sort((a, b) => a.localeCompare(b, 'pl', { numeric: true })).map(l => ({ value: parts.concat(l).join(', '), label: l, note: [...new Set(asked.list.filter(t => t.line === l).map(t => t.to))].slice(0, 2).join(' / ') }));

@@ -13,6 +13,8 @@ import (
 	"sync"
 
 	xdraw "golang.org/x/image/draw"
+
+	"github.com/matbar87/klikaros/internal/lang"
 )
 
 const (
@@ -63,14 +65,14 @@ func (c *covers) get(name string) (picture, bool) {
 func (c *covers) Add(url string, b []byte) error {
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(b))
 	if err != nil {
-		return errors.New("nieznany format okładki")
+		return errors.New(lang.T("nieznany format okładki"))
 	}
 	if cfg.Width < 8 || cfg.Height < 8 || cfg.Width > 2000 || cfg.Height > 2000 {
-		return errors.New("okładka ma niedozwolone wymiary")
+		return errors.New(lang.T("okładka ma niedozwolone wymiary"))
 	}
 	src, _, err := image.Decode(bytes.NewReader(b))
 	if err != nil {
-		return errors.New("okładka jest uszkodzona")
+		return errors.New(lang.T("okładka jest uszkodzona"))
 	}
 	im := image.NewRGBA(image.Rect(0, 0, coverSize, coverSize))
 	draw.Draw(im, im.Bounds(), image.Black, image.Point{}, draw.Src)

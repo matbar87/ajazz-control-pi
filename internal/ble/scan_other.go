@@ -2,6 +2,10 @@
 
 package ble
 
-import "errors"
+import (
+	"errors"
 
-func scan(<-chan struct{}, func([]byte)) error { return errors.New("działa tylko w Linuksie") }
+	"github.com/matbar87/klikaros/internal/lang"
+)
+
+func scan(<-chan struct{}, func([]byte)) error { return errors.New(lang.T("działa tylko w Linuksie")) }

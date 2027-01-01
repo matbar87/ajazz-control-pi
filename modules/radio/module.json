@@ -1,8 +1,8 @@
 {
   "id": "radio",
   "name": "Radio internetowe",
-  "version": "1.0.1",
-  "api": 6,
+  "version": "1.1.0",
+  "api": 9,
   "icon": "radio",
   "description": "Stacje radiowe na Sonosie i Chromecaście.",
   "about": "Włącza stacje na głośnikach z modułów Sonos i Chromecast. Pokrętłem możesz zmieniać stacje, jak w zwykłym radiu. Stacje znajdziesz po nazwie w otwartej bazie Radio Browser albo wpiszesz ich adresy.",

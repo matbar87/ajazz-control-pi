@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"image"
 	"image/jpeg"
+
+	"github.com/matbar87/klikaros/internal/lang"
 )
 
 // ImageFormat mówi, w jakiej postaci panel oczekuje obrazka klawisza.
@@ -68,7 +70,7 @@ func pack(im image.Image) ([]byte, int, error) {
 			return b.Bytes(), q, nil
 		}
 		if q == 1 {
-			return nil, q, fmt.Errorf("obrazek ma %d bajtów, a panel przyjmuje najwyżej %d", b.Len(), MaxImage)
+			return nil, q, fmt.Errorf(lang.T("obrazek ma %d bajtów, a panel przyjmuje najwyżej %d"), b.Len(), MaxImage)
 		}
 		step := 5
 		switch { // kodowanie trwa, więc daleko od celu krok jest większy

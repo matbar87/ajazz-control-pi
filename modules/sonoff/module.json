@@ -1,8 +1,8 @@
 {
   "id": "sonoff",
   "name": "Sonoff",
-  "version": "1.1.2",
-  "api": 3,
+  "version": "1.2.0",
+  "api": 9,
   "icon": "power",
   "description": "Gniazdka i przekaźniki eWeLink.",
   "about": "Steruje przekaźnikami bezpośrednio w sieci domowej. Urządzenia w trybie DIY działają od razu, pozostałe wymagają klucza i włączonego trybu LAN w aplikacji eWeLink.",

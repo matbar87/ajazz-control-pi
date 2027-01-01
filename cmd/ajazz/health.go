@@ -10,10 +10,11 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/matbar87/ajazz-control-pi/internal/config"
-	"github.com/matbar87/ajazz-control-pi/internal/core"
-	"github.com/matbar87/ajazz-control-pi/internal/netcfg"
-	"github.com/matbar87/ajazz-control-pi/internal/update"
+	"github.com/matbar87/klikaros/internal/config"
+	"github.com/matbar87/klikaros/internal/core"
+	"github.com/matbar87/klikaros/internal/lang"
+	"github.com/matbar87/klikaros/internal/netcfg"
+	"github.com/matbar87/klikaros/internal/update"
 )
 
 // health decyduje, czy próbnie uruchomiona wersja zostaje.
@@ -41,7 +42,7 @@ func (h *health) now() before {
 func (h *health) remember() {
 	b, _ := json.Marshal(h.now())
 	if err := config.WriteFile(h.file(), b); err != nil {
-		log.Printf("zapis stanu przed aktualizacją: %v", err)
+		log.Printf(lang.T("zapis stanu przed aktualizacją: %v"), err)
 	}
 }
 
@@ -72,7 +73,7 @@ func (h *health) confirm(ctx context.Context) {
 	if b, err := os.ReadFile(h.file()); err == nil {
 		_ = json.Unmarshal(b, &want)
 	}
-	log.Printf("wersja próbna: sprawdzam, czy działa (panel: %v, sieć: %v)", want.Panel, want.Online)
+	log.Printf(lang.T("wersja próbna: sprawdzam, czy działa (panel: %v, sieć: %v)"), want.Panel, want.Online)
 	good := 0
 	for end := time.Now().Add(4 * time.Minute); time.Now().Before(end) && ctx.Err() == nil; time.Sleep(3 * time.Second) {
 		n := h.now()
@@ -85,19 +86,19 @@ func (h *health) confirm(ctx context.Context) {
 			continue
 		}
 		if err := h.boot.Commit(); err != nil {
-			log.Printf("zatwierdzanie wersji: %v", err)
+			log.Printf(lang.T("zatwierdzanie wersji: %v"), err)
 			good = 0
 			continue
 		}
 		alive()
 		os.Remove(h.file())
-		log.Printf("wersja %s zatwierdzona", version)
+		log.Printf(lang.T("wersja %s zatwierdzona"), version)
 		return
 	}
 	if ctx.Err() != nil {
 		return
 	}
-	log.Print("wersja próbna nie działa poprawnie, wracam do poprzedniej")
+	log.Print(lang.T("wersja próbna nie działa poprawnie, wracam do poprzedniej"))
 	time.Sleep(time.Second)
 	if err := h.boot.Reboot(""); err != nil {
 		log.Printf("restart: %v", err)

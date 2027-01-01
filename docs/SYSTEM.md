@@ -1,108 +1,111 @@
-# Jak działa system
+# How the system works
 
-Makiety z początku prac: https://claude.ai/artifact/LFhvieLekQvCFyAFo23MuG
+*[Polska wersja](pl/SYSTEM.md)*
 
-## Karta SD
+## SD card
 
-| Partycja | Zawartość | Zapis |
+| Partition | Contents | Written |
 |---|---|---|
-| 1, FAT, 256 MB | pliki startowe Raspberry Pi, `config.txt`, dwie kopie systemu: `a/` i `b/` | tylko przy aktualizacji |
-| 2, ext4, 64 MB | ustawienia, moduły ze sklepu, własne ikony, hasło Wi-Fi | przy zmianie ustawień |
+| 1, FAT, 256 MB | Raspberry Pi boot files, `config.txt`, two copies of the system: `a/` and `b/` | only during an update |
+| 2, ext4, 64 MB | settings, modules from the store, custom icons, Wi-Fi password | when settings change |
 
-Każda kopia to dwa jądra (Zero W i Zero 2 W) i jeden plik `initramfs`, który rozpakowuje się do RAM-u. Są w nim BusyBox,
-`wpa_supplicant`, sterowniki, oprogramowanie kart Wi-Fi i Bluetooth oraz program `ajazz`. Po starcie karta służy tylko do
-zapisu ustawień. Dziennik zostaje w pamięci i znika po wyłączeniu.
+Each copy is two kernels (Zero W and Zero 2 W) and one `initramfs` file that unpacks into RAM. It contains BusyBox,
+`wpa_supplicant`, drivers, firmware for the Wi-Fi and Bluetooth chips, and the `ajazz` program. After boot the card is used only
+for saving settings. The log stays in memory and is lost when the power goes off.
 
-Ustawienia zapisują się do nowego pliku, który dopiero potem zastępuje stary. Obok zostaje poprzednia wersja.
+Settings are written to a new file, which only then replaces the old one. The previous version is kept next to it.
 
-## Aktualizacja
+## Updating
 
-1. Konfigurator pyta GitHuba o najnowsze wydanie i sprawdza podpis pliku `system.json` (Ed25519).
-2. Paczka trafia do katalogu `nowa`, który dopiero po sprawdzeniu zastępuje nieużywaną kopię. Zanik zasilania niczego więc nie psuje. Program porównuje jej sumę SHA-256, a potem jeszcze raz czyta zapisane pliki z karty.
-3. Restart z poleceniem `0 tryboot` jednorazowo czyta `tryboot.txt`, który wskazuje nową kopię.
-4. Nowa wersja zatwierdza się, gdy przez 15 sekund działają konfigurator oraz panel i sieć, o ile działały przed aktualizacją.
-5. Gdy to się nie uda w 4 minuty, następuje zwykły restart i wraca poprzednia kopia. Tak samo kończy się panika jądra,
-   zawieszenie (pilnuje go sprzętowy watchdog) i ciągłe wywracanie się programu (po 6 minutach restartuje `/etc/rcS`).
+1. The configurator asks GitHub for the latest release and checks the signature of `system.json` (Ed25519).
+2. The package goes into the `nowa` directory, which replaces the unused copy only after it has been checked, so a power cut breaks nothing. The program compares its SHA-256 sum and then reads the written files back from the card.
+3. A restart with the command `0 tryboot` reads `tryboot.txt` once, which points to the new copy.
+4. The new version confirms itself when the configurator, the panel and the network have worked for 15 seconds, as long as they worked before the update.
+5. If that doesn't happen within 4 minutes, a normal restart brings the previous copy back. The same happens after a kernel panic,
+   a freeze (watched by the hardware watchdog) and when the program keeps crashing (after 6 minutes `/etc/rcS` restarts the board).
 
 ## Program
 
 ```
-AKP03E ◄─USB─► internal/panel ◄─► internal/core ◄─► internal/modules ◄─► moduły JavaScript ◄─► urządzenia
+AKP03E ◄─USB─► internal/panel ◄─► internal/core ◄─► internal/modules ◄─► JavaScript modules ◄─► devices
                                        ▲
-                       internal/web: konfigurator i podgląd na żywo
+                       internal/web: configurator and live preview
 ```
 
-| Katalog | Zadanie |
+| Directory | Purpose |
 |---|---|
-| `internal/panel` | protokół USB panelu |
-| `internal/core` | strony, stany, przyciski, pokrętła, sceny, wygaszanie |
-| `internal/render` | rysowanie klawiszy, motywy, własne ikony, plansze na telewizor |
-| `internal/modules` | uruchamianie modułów w odizolowanym środowisku JavaScript |
-| `internal/web` | konfigurator, logowanie, kopie ustawień |
-| `internal/netcfg` | Wi-Fi, własna sieć `Ajazz-Setup`, karta sieciowa USB, zegar |
-| `internal/update` | podpisane wydania, sklep i dwie kopie systemu |
-| `internal/ble`, `internal/mdns` | odbiór czujników Bluetooth, wykrywanie urządzeń i adres `ajazz.local` |
-| `modules` | kod modułów |
-| `os` | budowanie obrazu karty |
-| `test` | atrapy urządzeń i próby gotowego obrazu w emulatorze |
+| `internal/panel` | the panel's USB protocol |
+| `internal/core` | pages, states, buttons, knobs, scenes, turning screens off |
+| `internal/render` | drawing keys, themes, custom icons, TV boards |
+| `internal/modules` | running modules in an isolated JavaScript environment |
+| `internal/lang` | English texts of the system; the key is the Polish text from the code |
+| `internal/web` | configurator, sign-in, settings backups |
+| `internal/netcfg` | Wi-Fi, the panel's own `KlikarOS-Setup` network, USB network adapter, clock |
+| `internal/update` | signed releases, the store and the two copies of the system |
+| `internal/ble`, `internal/mdns` | receiving Bluetooth sensors, discovering devices and the `klikaros.local` address |
+| `modules` | module code |
+| `os` | building the card image |
+| `test` | fake devices and trials of the finished image in an emulator |
+
+Comments in the code are in Polish.
 
 ## Panel
 
-| | Rewizja 1 (`0300:1001`–`1003`) | Rewizja 2 (`0300:3002`, `3003`) |
+| | Revision 1 (`0300:1001`–`1003`) | Revision 2 (`0300:3002`, `3003`) |
 |---|---|---|
-| Obrazek | 60 × 60, bez obrotu | 64 × 64, obrót 90° |
-| Zgłasza puszczenie klawisza | nie | tak |
+| Image | 60 × 60, no rotation | 64 × 64, rotated 90° |
+| Reports key releases | no | yes |
 
-Producent nie opisuje protokołu. Dane pochodzą z projektów
+The manufacturer does not document the protocol. The details come from the projects
 [opendeck-akp03](https://github.com/4ndv/opendeck-akp03), [mirajazz](https://github.com/4ndv/mirajazz)
-i [ajazz-akp03e](https://github.com/tomekceszke/ajazz-akp03e). Ten ostatni podaje dla rewizji 2 obrazek 60 × 60 i obrót 270°.
-Jeśli obrazki są obrócone albo przesunięte, zmień sposób rysowania i obrót albo skalibruj klawisze w konfiguratorze: *System → Panel*.
+and [ajazz-akp03e](https://github.com/tomekceszke/ajazz-akp03e). The last one gives a 60 × 60 image and 270° rotation for revision 2.
+If the images are rotated or shifted, change the drawing method and rotation, or calibrate the keys in the configurator: *System → Panel*.
 
-## Bezpieczeństwo
+## Security
 
-- Pierwsze wejście wymaga kodu z klawiszy panelu, potem własnego hasła. Zapisany jest tylko jego skrót.
-  O kod może poprosić każdy w sieci domowej, dlatego naciśnięcie czegokolwiek na panelu go zdejmuje, a kolejne prośby muszą czekać coraz dłużej.
-- Wi-Fi bez hasła do konfiguratora można ustawić tylko przez własną sieć panelu `Ajazz-Setup`.
-- Konfigurator używa HTTP, bo przeglądarki ostrzegałyby przed własnym certyfikatem. Nie udostępniaj go w internecie.
-- W systemie nie ma SSH ani innego zdalnego dostępu.
-- Klucze urządzeń nie wracają do przeglądarki, ale są w pliku kopii ustawień.
-- Karta SD nie jest szyfrowana: kto ją wyjmie, odczyta klucze urządzeń i hasło Wi-Fi.
-- Moduł widzi tylko serwery wymienione w jego uprawnieniach oraz, jeśli ma zgodę, adresy sieci domowej.
+- The first visit requires the code from the panel's keys, later ones your own password. Only its hash is stored.
+  Anyone on the home network can ask for the code, so pressing anything on the panel takes it off the screen, and further requests have to wait longer and longer.
+- Without the configurator password, Wi-Fi can be set up only through the panel's own `KlikarOS-Setup` network.
+- The configurator uses HTTP, because browsers would warn about a self-made certificate. Do not expose it to the internet.
+- The system has no SSH or any other remote access.
+- Device keys never go back to the browser, but they are in the settings backup.
+- The SD card is not encrypted: whoever takes it out can read the device keys and the Wi-Fi password.
+- A module sees only the servers listed in its permissions and, if allowed, addresses on the home network.
 
-## Testy
+## Tests
 
 ```
 python3 -m venv ~/v && ~/v/bin/pip install -r test/requirements.txt
 FAKES_PYTHON=~/v/bin/python go test ./...
 ```
 
-Moduły rozmawiają w testach z atrapami urządzeń z `test/fakes.py`. Bez `FAKES_PYTHON` te testy są pomijane.
+In the tests, modules talk to fake devices from `test/fakes.py`. Without `FAKES_PYTHON` those tests are skipped.
 
-`test/qemu.py` uruchamia prawdziwy obraz karty w emulatorze Raspberry Pi z atrapą panelu, routera i GitHuba. Potrzebuje
-uprawnień administratora (porty 443 i 123), QEMU oraz wydań 1.0.0 i 1.0.1 zbudowanych przez `os/build.sh`:
+`test/qemu.py` runs the real card image in a Raspberry Pi emulator with a fake panel, router and GitHub. It needs
+administrator rights (ports 443 and 123), QEMU, and releases 1.0.0 and 1.0.1 built with `os/build.sh`:
 
-| Scenariusz | Co sprawdza |
+| Scenario | What it checks |
 |---|---|
-| `podstawy`, `zero2` | start, panel, kod, logowanie, zmiana strony na obu płytkach |
-| `wifi`, `wifitxt` | własna sieć, złe i dobre hasło, ponowny start, plik `wifi.txt` |
-| `bezpanelu`, `slepawifi` | plik `HASLO.txt` na karcie, gdy panel nie działa |
-| `aktualizacja` | pobranie, próbny start, zatwierdzenie, powrót do poprzedniej wersji |
-| `panika`, `petla`, `slepa` | wycofanie wersji, która nie startuje, ciągle pada albo nie widzi panelu |
-| `bluetooth` | sterowniki ładowane na żądanie i odbiór ogłoszenia czujnika |
-| `zasilanie` | odcięcie prądu podczas zapisu ustawień i pobierania aktualizacji |
+| `podstawy`, `zero2` | boot, panel, code, sign-in, changing pages on both boards |
+| `wifi`, `wifitxt` | own network, wrong and right password, another boot, the `wifi.txt` file |
+| `bezpanelu`, `slepawifi` | the password file on the card when the panel doesn't work |
+| `aktualizacja` | download, trial boot, confirmation, return to the previous version |
+| `panika`, `petla`, `slepa` | rolling back a version that doesn't boot, keeps crashing or can't see the panel |
+| `bluetooth` | drivers loaded on demand and receiving a sensor's advertisement |
+| `zasilanie` | a power cut while saving settings and downloading an update |
 
-Emulator nie ma układu Wi-Fi i Bluetooth z Raspberry Pi ani jego programu startowego. Nie mierzy też prawdziwej szybkości.
+The emulator has no Raspberry Pi Wi-Fi or Bluetooth chip and no Raspberry Pi bootloader. It does not measure real speed either.
 
-## Rysowanie na klawiszach
+## Drawing on the keys
 
-Pod klawiszami rewizji 2 jest jeden ekran 320 × 240. Panel rysuje obrazek klawisza bez skalowania, od stałego punktu w jego lewym
-dolnym rogu, a za duży przesuwa tak, żeby zmieścił się na ekranie. Ten punkt nie pokrywa się z rogiem
-okienka, więc mały obrazek klawisza nigdy nie wypełni go całego. Dlatego `internal/panel` ma wymiary okienek (`Screen`), a program
-trzyma obraz całego ekranu i wysyła go w jednym obrazku 320 × 240. Gdy zmiana mieści się w klawiszach, wysyła tylko je: obrazek
-górnego klawisza ma 96 × 112, a dolnego 96 × 240 pikseli, więc panel dosuwa je do krawędzi ekranu i w okienku nie ma łączenia.
-Panel przyjmuje najwyżej 8192 bajty na obrazek, a resztę gubi, dlatego jakość JPEG dobiera się do tego limitu. Miejsce liczy całymi
-blokami po 16 pikseli, więc w prawej kolumnie zaczyna obrazek 4 piksele bliżej lewej strony. `Origins` uwzględnia to przesunięcie.
+Under the keys of revision 2 there is one 320 × 240 screen. The panel draws a key's image without scaling, from a fixed point in its bottom
+left corner, and moves one that is too large so that it fits on the screen. That point does not match the corner of the key's
+window, so a small key image never fills it completely. That is why `internal/panel` has the dimensions of the windows (`Screen`), and the program
+keeps an image of the whole screen and sends it as one 320 × 240 picture. When a change fits within single keys, it sends only those: the image
+of a top key is 96 × 112 pixels and of a bottom key 96 × 240, so the panel pushes them to the edge of the screen and no seam is visible in the window.
+The panel accepts at most 8192 bytes per image and loses the rest, so JPEG quality is chosen to fit that limit. It counts positions in whole
+blocks of 16 pixels, so in the right column it starts the image 4 pixels further to the left. `Origins` takes this shift into account.
 
-Ekran leży głębiej niż szybki klawiszy, więc położenie okienek zależy od tego, skąd się patrzy, a zdjęcie z bliska pokazuje
-skrajne kolumny o około 3 piksele dalej od środka. *System → Panel → Kalibruj klawisze* pokazuje na panelu ramki
-i pozwala przesunąć oraz powiększyć każde okienko osobno (`window` w ustawieniach: przesunięcie w prawo i w dół, zmiana szerokości i wysokości).
+The screen lies deeper than the glass of the keys, so the position of the windows depends on where you look from, and a close-up photo shows
+the outer columns about 3 pixels further from the centre. *System → Panel → Calibrate keys* shows frames on the panel
+and lets you move and resize each window separately (`window` in the settings: shift right and down, change of width and height).

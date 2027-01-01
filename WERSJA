@@ -1,3 +1,11 @@
+2.0.0
+- Nowa nazwa i ikona: system nazywa się teraz KlikarOS. Otwierasz go pod http://klikaros.local, a dawny adres http://ajazz.local nadal działa. Ustawienia, klawisze i połączenia zostają bez zmian.
+- System mówi też po angielsku: konfigurator, panel, moduły i sklep. Twój panel zostaje przy polskim, a język zmienisz w zakładce System. Nowe instalacje zaczynają po angielsku i pytają o język na pierwszej stronie.
+- Spotify: naprawiony błąd z wersji 1.5.1, przez który moduł z dużą biblioteką zawieszał się po starcie. Nie trzeba logować się ponownie.
+- Tuya: panel wyłącza oszczędzanie energii Wi-Fi, przez które mógł nie słyszeć urządzeń, a moduł mówi wprost, co zrobić, gdy czegoś nie znajdzie. Zaloguj się w nim raz aplikacją Smart Life: wtedy urządzenia nieosiągalne w sieci domowej działają przez konto.
+- Wszystko, co robi obrót pokrętła, można dać klawiszowi i przyciskowi: głośniej i ciszej, jaśniej i ciemniej, temperaturę, przewijanie oraz następny i poprzedni album, playlistę lub pozycję z ulubionych w Spotify i Sonos. Wybierasz to w „Po naciśnięciu”, a klawisz dostaje pasującą ikonę.
+- KlikarOS jest oprogramowaniem otwartym na licencji Apache 2.0. Autor i licencja są na dole zakładki System.
+
 1.5.1
 - Po ponownym uruchomieniu wszystkie moduły łączą się same, a urządzenia od razu są na klawiszach. Moduły czekają na Wi-Fi i dobrą godzinę, a gdy któryś przestanie działać, panel sam uruchamia go ponownie.
 - Tuya: panel znajduje też nowsze urządzenia, które same się nie ogłaszają. Tymi, których nie ma w sieci domowej, steruje przez konto Smart Life, także za bramką Zigbee. Po aktualizacji zaloguj się w module Tuya jeszcze raz.

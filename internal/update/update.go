@@ -26,13 +26,16 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/matbar87/ajazz-control-pi/internal/modules"
+	"github.com/matbar87/klikaros/internal/lang"
+	"github.com/matbar87/klikaros/internal/modules"
 
 	"golang.org/x/sys/unix"
 )
 
 // Repo to publiczne repozytorium z wydaniami i sklepem.
-const Repo = "matbar87/ajazz-control-pi"
+// Repo to adres repozytorium. Do wersji 1.5 nazywało się OldRepo; panel szuka pod obiema nazwami,
+// a odnośniki prowadzą do starej, bo GitHub przekierowuje z niej także po zmianie.
+const Repo, OldRepo = "matbar87/klikaros", "matbar87/ajazz-control-pi"
 
 // Rodzaje podpisów. Podpis katalogu nie pasuje do obrazu systemu i odwrotnie.
 const (
@@ -53,7 +56,7 @@ type Client struct {
 func NewClient(h *http.Client) (*Client, error) {
 	k, err := base64.StdEncoding.DecodeString(strings.TrimSpace(publicKey))
 	if err != nil || len(k) != ed25519.PublicKeySize {
-		return nil, errors.New("zły klucz publiczny aktualizacji")
+		return nil, errors.New(lang.T("zły klucz publiczny aktualizacji"))
 	}
 	return &Client{HTTP: h, API: "https://api.github.com", Web: "https://github.com", Key: k}, nil
 }
@@ -71,21 +74,24 @@ func (c *Client) open(ctx context.Context, url string) (io.ReadCloser, int64, er
 		log.Printf("GitHub: %v", err)
 		var c x509.CertificateInvalidError
 		if errors.As(err, &c) && c.Reason == x509.Expired {
-			return nil, 0, errors.New("zegar nie jest jeszcze ustawiony, spróbuj za chwilę")
+			return nil, 0, errors.New(lang.T("zegar nie jest jeszcze ustawiony, spróbuj za chwilę"))
 		}
-		return nil, 0, errors.New("nie udało się połączyć z GitHubem")
+		return nil, 0, errors.New(lang.T("nie udało się połączyć z GitHubem"))
 	}
 	if resp.StatusCode != 200 {
 		resp.Body.Close()
 		if resp.StatusCode == 404 {
+			if old := strings.Replace(url, "/"+Repo+"/", "/"+OldRepo+"/", 1); old != url {
+				return c.open(ctx, old)
+			}
 			return nil, 0, errNone
 		}
-		return nil, 0, fmt.Errorf("GitHub odpowiedział błędem %d", resp.StatusCode)
+		return nil, 0, fmt.Errorf(lang.T("GitHub odpowiedział błędem %d"), resp.StatusCode)
 	}
 	return resp.Body, resp.ContentLength, nil
 }
 
-var errNone = errors.New("w repozytorium nie ma jeszcze wydań albo repozytorium jest prywatne")
+var errNone error = lang.Err("w repozytorium nie ma jeszcze wydań albo repozytorium jest prywatne")
 
 func (c *Client) get(ctx context.Context, url string, limit int64) ([]byte, error) {
 	r, _, err := c.open(ctx, url)
@@ -95,7 +101,7 @@ func (c *Client) get(ctx context.Context, url string, limit int64) ([]byte, erro
 	defer r.Close()
 	b, err := io.ReadAll(io.LimitReader(r, limit+1))
 	if err == nil && int64(len(b)) > limit {
-		err = errors.New("plik z GitHuba jest za duży")
+		err = errors.New(lang.T("plik z GitHuba jest za duży"))
 	}
 	return b, err
 }
@@ -112,7 +118,7 @@ func (c *Client) signed(ctx context.Context, kind, url string, limit int64) ([]b
 	}
 	sig, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(s)))
 	if err != nil || !ed25519.Verify(c.Key, Message(kind, b), sig) {
-		return nil, errors.New("podpis pliku jest nieprawidłowy")
+		return nil, errors.New(lang.T("podpis pliku jest nieprawidłowy"))
 	}
 	return b, nil
 }
@@ -131,6 +137,7 @@ type systemFile struct {
 	Size    int64  `json:"size"`
 	SHA256  string `json:"sha256"`
 	Changes string `json:"changes"` // treść pliku WERSJA
+	English string `json:"changes_en"`
 }
 
 var versionRE = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
@@ -152,7 +159,7 @@ func Changes(text, since string) string {
 	}
 	for i := range notes {
 		if notes[i] = strings.TrimSpace(notes[i]); len(notes) > 1 {
-			notes[i] = "Wersja " + heads[i] + "\n" + notes[i]
+			notes[i] = lang.T("Wersja ") + heads[i] + "\n" + notes[i]
 		}
 	}
 	return strings.Join(notes, "\n\n")
@@ -160,6 +167,11 @@ func Changes(text, since string) string {
 
 // NotesSince opisuje, co się zmieniło od wersji since. Wydania sprzed 1.4.7 mają tylko wspólny opis.
 func (r *Release) NotesSince(since string) string {
+	if lang.Get() == lang.EN {
+		if s := Changes(r.file.English, since); s != "" {
+			return s
+		}
+	}
 	return cmp.Or(Changes(r.file.Changes, since), r.Notes)
 }
 
@@ -188,7 +200,7 @@ func (c *Client) Latest(ctx context.Context) (*Release, error) {
 		return nil, err
 	}
 	if r.file.Version != strings.TrimPrefix(g.Tag, "v") || filepath.Base(r.file.File) != r.file.File || r.file.Size <= 0 || r.file.Size > 200<<20 {
-		return nil, errors.New("opis wydania jest niespójny")
+		return nil, errors.New(lang.T("opis wydania jest niespójny"))
 	}
 	r.Version = r.file.Version
 	return r, nil
@@ -200,6 +212,8 @@ type Item struct {
 	File   string `json:"file"`
 	Size   int64  `json:"size"`
 	SHA256 string `json:"sha256"`
+	// English to angielskie teksty manifestu.
+	English map[string]string `json:"en,omitempty"`
 }
 
 func (c *Client) storeURL() string { return c.Web + "/" + Repo + "/releases/download/sklep/" }
@@ -216,27 +230,31 @@ func (c *Client) Store(ctx context.Context) ([]Item, error) {
 	if err := json.Unmarshal(b, &k); err != nil {
 		return nil, err
 	}
+	for i := range k.Modules {
+		it := &k.Modules[i]
+		it.Manifest, it.English = it.Manifest.In(it.English), nil
+	}
 	return k.Modules, nil
 }
 
 // Module pobiera moduł i porównuje go z katalogiem.
 func (c *Client) Module(ctx context.Context, it Item) ([]byte, error) {
 	if filepath.Base(it.File) != it.File {
-		return nil, errors.New("zła nazwa pliku w katalogu")
+		return nil, errors.New(lang.T("zła nazwa pliku w katalogu"))
 	}
 	b, err := c.get(ctx, c.storeURL()+it.File, 4<<20)
 	if err != nil {
 		return nil, err
 	}
 	if h := sha256.Sum256(b); hex.EncodeToString(h[:]) != it.SHA256 {
-		return nil, errors.New("plik modułu różni się od katalogu")
+		return nil, errors.New(lang.T("plik modułu różni się od katalogu"))
 	}
 	p, err := modules.ParsePackage(b)
 	if err != nil {
 		return nil, err
 	}
 	if p.Manifest.ID != it.ID || p.Manifest.Version != it.Version {
-		return nil, errors.New("plik modułu różni się od katalogu")
+		return nil, errors.New(lang.T("plik modułu różni się od katalogu"))
 	}
 	return b, nil
 }
@@ -314,7 +332,7 @@ func (b *Boot) writable(f func() error) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if err := b.Remount(true); err != nil {
-		return fmt.Errorf("karta SD jest tylko do odczytu: %w", err)
+		return fmt.Errorf(lang.T("karta SD jest tylko do odczytu: %w"), err)
 	}
 	return errors.Join(f(), b.Remount(false))
 }
@@ -338,7 +356,7 @@ func (b *Boot) point(file, slot string) error {
 		return err
 	}
 	if !slotRE.Match(c) {
-		return errors.New("config.txt nie wskazuje kopii systemu")
+		return errors.New(lang.T("config.txt nie wskazuje kopii systemu"))
 	}
 	return writeSync(filepath.Join(b.Dir, file), slotRE.ReplaceAll(c, []byte("os_prefix="+slot+"/")))
 }
@@ -347,7 +365,7 @@ func (b *Boot) point(file, slot string) error {
 func (b *Boot) Commit() error {
 	r := b.Running()
 	if r == "" {
-		return errors.New("nie znam działającej kopii systemu")
+		return errors.New(lang.T("nie znam działającej kopii systemu"))
 	}
 	return b.writable(func() error {
 		if err := b.point("config.txt", r); err != nil {
@@ -363,10 +381,10 @@ func (b *Boot) Commit() error {
 // CanTry mówi, czy da się uruchomić drugą kopię.
 func (b *Boot) CanTry() error {
 	if b.Running() == "" || b.Previous() == "" {
-		return errors.New("nie ma drugiej wersji systemu")
+		return errors.New(lang.T("nie ma drugiej wersji systemu"))
 	}
 	if b.Trial() {
-		return errors.New("poprzednia aktualizacja czeka jeszcze na zatwierdzenie")
+		return errors.New(lang.T("poprzednia aktualizacja czeka jeszcze na zatwierdzenie"))
 	}
 	return nil
 }
@@ -400,10 +418,10 @@ func (b *Boot) Clean() error {
 func (b *Boot) Install(ctx context.Context, c *Client, r *Release, progress func(done, total int64)) error {
 	run := b.Running()
 	if run == "" {
-		return errors.New("aktualizacja działa tylko na Raspberry Pi")
+		return errors.New(lang.T("aktualizacja działa tylko na Raspberry Pi"))
 	}
 	if b.Trial() {
-		return errors.New("poprzednia aktualizacja czeka jeszcze na zatwierdzenie")
+		return errors.New(lang.T("poprzednia aktualizacja czeka jeszcze na zatwierdzenie"))
 	}
 	slot := other(run)
 	dir := filepath.Join(b.Dir, slot)
@@ -437,13 +455,13 @@ func (b *Boot) Install(ctx context.Context, c *Client, r *Release, progress func
 		}))
 		sums, err := unpack(src, tmp, slot)
 		if err != nil {
-			return fmt.Errorf("pobieranie: %w", err)
+			return fmt.Errorf(lang.T("pobieranie: %w"), err)
 		}
 		if _, err := io.Copy(io.Discard, src); err != nil {
-			return fmt.Errorf("pobieranie: %w", err)
+			return fmt.Errorf(lang.T("pobieranie: %w"), err)
 		}
 		if done != r.file.Size || hex.EncodeToString(h.Sum(nil)) != r.file.SHA256 {
-			return errors.New("pobrany plik jest uszkodzony, spróbuj ponownie")
+			return errors.New(lang.T("pobrany plik jest uszkodzony, spróbuj ponownie"))
 		}
 		progress(done, done)
 		if err := verify(tmp, sums); err != nil {
@@ -469,7 +487,7 @@ func unpack(src io.Reader, dir, slot string) (map[string][32]byte, error) {
 			return nil, err
 		}
 		if hd.Typeflag != tar.TypeReg || !fileRE.MatchString(hd.Name) {
-			return nil, fmt.Errorf("niedozwolony plik %q", hd.Name)
+			return nil, fmt.Errorf(lang.T("niedozwolony plik %q"), hd.Name)
 		}
 		var in io.Reader = t
 		if hd.Name == "cmdline.txt" {
@@ -492,7 +510,7 @@ func unpack(src io.Reader, dir, slot string) (map[string][32]byte, error) {
 	}
 	for _, n := range []string{"kernel.img", "kernel7.img", "initramfs", "cmdline.txt", "version.txt", "bcm2708-rpi-zero-w.dtb", "bcm2710-rpi-zero-2-w.dtb"} {
 		if _, ok := sums[n]; !ok {
-			return nil, fmt.Errorf("w paczce brakuje pliku %s", n)
+			return nil, fmt.Errorf(lang.T("w paczce brakuje pliku %s"), n)
 		}
 	}
 	return sums, nil
@@ -517,7 +535,7 @@ func verify(dir string, sums map[string][32]byte) error {
 			return err
 		}
 		if [32]byte(h.Sum(nil)) != want {
-			return fmt.Errorf("karta SD źle zapisała plik %s", n)
+			return fmt.Errorf(lang.T("karta SD źle zapisała plik %s"), n)
 		}
 	}
 	return nil

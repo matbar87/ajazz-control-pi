@@ -6,9 +6,10 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/matbar87/ajazz-control-pi/internal/config"
-	"github.com/matbar87/ajazz-control-pi/internal/modules"
-	"github.com/matbar87/ajazz-control-pi/internal/render"
+	"github.com/matbar87/klikaros/internal/config"
+	"github.com/matbar87/klikaros/internal/lang"
+	"github.com/matbar87/klikaros/internal/modules"
+	"github.com/matbar87/klikaros/internal/render"
 )
 
 // Backup zapisuje i wczytuje kopię ustawień: układ, moduły i ich klucze. Bez hasła i Wi-Fi.
@@ -50,23 +51,23 @@ func (b *Backup) Import(raw []byte) (stopped bool, err error) {
 	var f backupFile
 	f.Config.Panel = config.Default().Panel // starsze kopie nie mają jeszcze wygaszacza
 	if err := json.Unmarshal(raw, &f); err != nil || f.Format != 1 {
-		return false, errors.New("to nie jest kopia ustawień panelu")
+		return false, errors.New(lang.T("to nie jest kopia ustawień panelu"))
 	}
 	if err := f.Config.Validate(); err != nil {
 		return false, err
 	}
 	for id, x := range f.Package {
 		if p, err := modules.ParsePackage(x); err != nil || p.Manifest.ID != id {
-			return false, errors.New("kopia zawiera uszkodzony moduł")
+			return false, errors.New(lang.T("kopia zawiera uszkodzony moduł"))
 		}
 	}
 	for id := range f.Data {
 		if !modules.ValidID(id) {
-			return false, errors.New("kopia zawiera niedozwoloną nazwę modułu")
+			return false, errors.New(lang.T("kopia zawiera niedozwoloną nazwę modułu"))
 		}
 	}
 	if !render.Custom.Fits(len(f.Icons)) {
-		return false, errors.New("kopia ma za dużo własnych ikon")
+		return false, errors.New(lang.T("kopia ma za dużo własnych ikon"))
 	}
 	for n, x := range f.Icons {
 		if err := render.Custom.Restore(n, x); err != nil {

@@ -1,0 +1,158 @@
+<img src="internal/web/ui/icon.svg" width="96" alt="">
+
+# KlikarOS
+
+*[English version](README.md)*
+
+Mały system operacyjny na Raspberry Pi Zero W, który steruje domem z panelu Ajazz AKP03E. Startuje do pamięci RAM,
+pokazuje na klawiszach stan urządzeń i daje się ustawić w przeglądarce, w sieci domowej.
+Oprogramowania samego panelu nie trzeba zmieniać.
+
+KlikarOS to niezależny projekt. Nie tworzy go ani nie wspiera firma Ajazz.
+
+## Czego potrzebujesz
+
+- Raspberry Pi Zero W albo Zero 2 W i karty micro SD (co najmniej 1 GB).
+- Panelu Ajazz AKP03E.
+- Adaptera micro-USB OTG i zasilacza 5 V, najlepiej 2,5 A.
+- Sieci Wi-Fi 2,4 GHz. Zero W nie widzi sieci 5 GHz.
+
+```
+zasilacz 5 V ──► port PWR  [ Raspberry Pi ]  port USB ──► adapter OTG ──► Ajazz AKP03E
+```
+
+Panel musi trafić do portu `USB`. Port `PWR` tylko zasila.
+
+## Pierwsze uruchomienie
+
+1. Pobierz `klikaros-….img.zip` z [najnowszego wydania](../../releases/latest)
+   i zapisz na karcie programem Raspberry Pi Imager (wybierz „Use custom”, dodatkowe ustawienia pomiń).
+2. Podaj Wi-Fi na jeden z dwóch sposobów:
+   - **telefonem:** włącz panel i połącz się z siecią `KlikarOS-Setup`. Hasło jest na klawiszach. Strona z wyborem sieci otworzy się
+     sama, a jeśli nie, wejdź na `http://192.168.4.1`.
+   - **na komputerze:** zanim włożysz kartę do Raspberry Pi, utwórz na niej plik `wifi.txt`:
+     ```
+     siec=NazwaTwojejSieci
+     haslo=HasloDoWifi
+     ```
+     Po pierwszym starcie plik zniknie z karty.
+3. Otwórz `http://klikaros.local`. Jeśli adres nie działa, sprawdź adres IP urządzenia „klikaros” w routerze.
+4. Wybierz język, przepisz sześć cyfr z klawiszy i ustaw własne hasło.
+
+Zamiast Wi-Fi można podłączyć kartę sieciową USB. Język zmienisz też później, w zakładce *System*.
+Panele zaktualizowane ze starszej wersji zostają przy polskim, a adres `http://ajazz.local` nadal w nich działa.
+
+**Panel pokazuje tylko logo?** Najczęściej kable są zamienione: panel ma być w porcie `USB`, a zasilacz w `PWR`. Jeśli są
+dobrze, połącz telefon z siecią `KlikarOS-Setup` hasłem `12345678` i otwórz `http://192.168.4.1`. Strona napisze, co system widzi na
+USB. Zamiast kodu z klawiszy też wpisz `12345678`. To hasło działa tylko bez panelu i do czasu ustawienia własnego. Później
+hasło awaryjne jest w pliku `HASLO.txt` na karcie (po angielsku `PASSWORD.txt`).
+
+## Co potrafi
+
+- **Klawisze** pokazują stan urządzeń. Dla każdego stanu możesz zmienić ikonę, napis i kolory, wgrać własną ikonę
+  (PNG, JPG lub SVG) i wybrać jeden z motywów ikon.
+- **Okrągłe przyciski i pokrętła** domyślnie zmieniają strony i jasność. Każdemu możesz przypisać coś innego,
+  dla jednej strony albo dla wszystkich.
+- **Pokrętła** są też przyciskami. Obrót zmienia głośność, jasność albo temperaturę, przewija utwór albo wykonuje dwa polecenia:
+  jedno w lewo, drugie w prawo, na przykład poprzedni i następny utwór. Naciśnięcie i przytrzymanie robią, co wybierzesz.
+  W „Gotowych zestawach” ustawisz jednym ruchem na przykład głośność z wyciszaniem na naciśnięcie.
+- **Wszystko, co robi pokrętło,** może też robić klawisz: głośniej, ciemniej, 15 sekund dalej, następny album, playlista albo pozycja z ulubionych.
+- **Okładki** z Sonos i Spotify: okładka tego, co gra, może być na klawiszu, a przy wybieraniu utworu lub albumu
+  pokrętłem zajmuje cztery klawisze, obok tytułu i wykonawcy.
+- **Wygaszacz** po minucie bez używania pokazuje datę, godzinę, pogodę i okładkę. Klawisze, czas i jasność w dzień
+  oraz w nocy zmienisz w „Układ”, „Wygaszacz”. Naciśnięcie czegokolwiek wraca na ostatnią stronę.
+- **Blokada panelu** pod klawiszem z kłódką: widać wygaszacz, a klawisze i pokrętła nic nie robią. Odblokowuje
+  naciśnięcie czterech klawiszy po kolei, według numerów pokazanych na panelu albo własnego kodu. Zapomniany kod nie
+  przeszkadza, bo panel odblokujesz też w przeglądarce.
+- **Ustawianie na samym panelu:** przytrzymaj środkowy okrągły przycisk przez 2 sekundy, a potem naciśnij klawisz.
+  Na wolnym wybierasz moduł i urządzenie, a zajęty możesz zmienić, przenieść, usunąć albo ustawić jego działanie i wygląd.
+  Każdy wybór zapisuje się od razu. Lewy dolny klawisz i lewy przycisk cofają, a pokrętła przewijają strony.
+- **Ekran sterowania:** przytrzymaj klawisz urządzenia. Pokrętła zmieniają wtedy to, co widać w górnym rzędzie, na przykład
+  nawiew, temperaturę albo głośność, a na pozostałych klawiszach są polecenia. „Wyłącz za” wyłącza urządzenie po wybranym czasie;
+  odliczanie znika po odłączeniu panelu od prądu. Jeśli przypiszesz przytrzymaniu coś innego, ten ekran też znajdziesz na liście poleceń.
+- **Własny minutnik:** naciśnij jego klawisz, pokrętłem ustaw minuty, naciśnij pokrętło, ustaw sekundy i naciśnij jeszcze raz.
+  Naciśnięcie klawisza w trakcie odliczania zatrzymuje je.
+- **Sceny** wykonują kilka poleceń naraz.
+- **Kopia ustawień** zapisuje się do pliku. Są w niej też klucze urządzeń, hasła i dostęp do kont z modułów, więc przechowuj ją jak hasło.
+
+| Moduł | Co obsługuje | Czego wymaga |
+|---|---|---|
+| Tuya | gniazdka, listwy, lampy przez Wi-Fi | zeskanowania raz kodu QR w aplikacji Smart Life |
+| Sonoff | gniazdka i przekaźniki w sieci domowej | trybu DIY albo jednorazowego logowania do eWeLink z kluczem z dev.ewelink.cc |
+| Sonos | Sonos i IKEA Symfonisk | niczego |
+| Chromecast | telewizory i ekrany Google Cast | niczego |
+| Spotify | sterowanie odtwarzaniem | konta Premium i własnego Client ID |
+| Pogoda | Open-Meteo | nazwy miejscowości |
+| Czas i minutniki | stoper, minutniki, data, zegary świata | niczego |
+| Kalendarz | Google i Outlook przez adres iCal | adresu iCal |
+| Klimatyzacja Sinclair | klimatyzatory z aplikacji Gree+ i EWPE Smart | klimatyzatora w domowym Wi-Fi |
+| Klimatyzacja NetHome Plus | Sinclair, Midea i inne z aplikacji NetHome Plus | konta NetHome Plus (e-mail i hasło) |
+| Pralka hON | stan i czas do końca prania w urządzeniach Haier, Candy i Hoover | konta hON (e-mail i hasło) |
+| Xiaomi | odkurzacz, kamera (usypianie, monitoring), czujniki temperatury, gniazdka | konta Xiaomi |
+
+Ze sklepu:
+
+| Moduł | Co obsługuje | Czego potrzebuje |
+|---|---|---|
+| Home Assistant | to, co masz w Home Assistant | adresu i tokenu |
+| Shelly i Tasmota | przekaźniki, światła, rolety, czujniki | niczego, hasła tylko gdy je ustawiono |
+| WLED | taśmy LED, jasność i presety | niczego |
+| Philips Hue | światła, pokoje, sceny, czujniki | naciśnięcia przycisku na mostku |
+| MQTT i Zigbee2MQTT | urządzenia Zigbee i własne tematy | adresu serwera MQTT |
+| Telewizor LG, Telewizor Samsung | zasilanie, głośność, źródła, aplikacje | zgody na ekranie telewizora |
+| Radio internetowe | stacje na głośnikach Sonos i Chromecast | modułu Sonos albo Chromecast |
+| Komputer | włączanie przez sieć i sprawdzanie, czy działa | adresu MAC |
+| Pi-hole i AdGuard | blokada reklam, przerwa w blokowaniu | adresu i hasła |
+| Jakość powietrza | pomiary GIOŚ | nazwy miejscowości |
+| Wywóz śmieci | terminy z kalendarza iCal albo wpisane ręcznie | harmonogramu |
+| Odjazdy | najbliższe odjazdy z przystanku | nazwy przystanku |
+| Własne adresy | własne adresy HTTP pod klawiszem | adresu |
+
+### Czego nie potrafi
+
+- Google nie udostępnia listy urządzeń z Google Home, dlatego panel łączy się z urządzeniami bezpośrednio.
+- Urządzenia Tuya, których panel nie widzi w sieci domowej, oraz gniazdka i lampy za bramką Zigbee lub Bluetooth działają przez internet, przez konto Smart Life. Czujników za bramką moduł nie pokazuje.
+- Moduł Sonoff steruje tylko w sieci domowej, więc urządzenie musi mieć w eWeLink włączone sterowanie LAN.
+- Moduł hON korzysta z nieoficjalnego połączenia z serwerem Haier, więc może przestać działać po zmianie po ich stronie.
+- Albumy Sonos to albumy z ulubionych w aplikacji Sonos, a albumy Spotify to zapisane w bibliotece.
+- Moduł Xiaomi nie pokazuje obrazu z kamery i nie wysyła odkurzacza do wybranych pokoi.
+- Starsza rewizja panelu (USB `0300:1001`–`1003`) nie zgłasza puszczenia klawisza, więc nie ma w niej akcji „po przytrzymaniu”.
+
+## Aktualizacje
+
+Po wejściu w konfigurację panel sprawdza, czy na GitHubie jest nowsza wersja. Aktualizację uruchamiasz przyciskiem.
+Możesz też włączyć w „System” automatyczną aktualizację o wybranej godzinie (na początku 3:00). Panel czeka z nią, gdy ktoś
+go używa albo działa minutnik, i nie wraca sam do wersji, z której się wycofał.
+Nowa wersja startuje próbnie: jeśli nie widzi panelu, sieci albo w ogóle nie wstaje, wraca poprzednia. Ustawienia zostają.
+
+**Repozytorium musi być publiczne**, bo panel pobiera wydania i sklep bez logowania.
+
+## Dla właściciela repozytorium
+
+Raz, przed pierwszym wydaniem:
+
+1. *Settings → Secrets and variables → Actions → New repository secret*: nazwa `AJAZZ_KLUCZ`, wartość to klucz prywatny.
+   Klucz publiczny jest w `internal/update/klucz-publiczny.txt`. Bez pasującego klucza prywatnego zainstalowane panele
+   nie przyjmą aktualizacji, więc zachowaj jego kopię poza GitHubem.
+2. *Settings → General → Change visibility*: publiczne.
+
+Potem:
+
+- **Nowa wersja systemu:** dopisz na początku plików [`WERSJA`](WERSJA) (po polsku) i [`WERSJA.en`](WERSJA.en) (po angielsku) nowy numer i opis zmian, a starsze zostaw niżej. Po scaleniu z `main` wydanie zbuduje się i opublikuje samo,
+  a poprzednie zniknie, więc na GitHubie leży zawsze tylko najnowsze.
+- **Moduły w sklepie:** publikują się same po zmianie w katalogu `modules/` na gałęzi `main`. Zmieniony moduł musi mieć wyższy numer wersji.
+
+Budowanie u siebie (Linux): `os/build.sh 1.0.0`, wynik w `dist/`.
+
+## Więcej
+
+- [Jak działa system](docs/pl/SYSTEM.md)
+- [Jak napisać moduł](docs/pl/MODULY.md)
+
+## Autor i licencja
+
+Autor: **Mateusz Barniak** · [barniak.net](https://barniak.net/) · [mateusz@barniak.net](mailto:mateusz@barniak.net)
+
+Całość jest na licencji [Apache 2.0](LICENSE). Możesz jej używać, zmieniać ją i rozpowszechniać, także komercyjnie, pod warunkiem że zachowasz
+informację o autorze z pliku [`NOTICE`](NOTICE). Obraz zawiera też [składniki innych autorów](docs/pl/LICENCJE.md).
+Nazwy produktów należą do ich właścicieli i służą tylko do opisania zgodności.

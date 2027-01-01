@@ -1,6 +1,11 @@
-# Licencje użytych składników
+# Licencje
 
-Obraz systemu zawiera cudze programy. Dokładne wersje i adresy źródeł są w `os/versions.sh`, sposób budowania w `os/build.sh`
+*[English version](../LICENSES.md)*
+
+Sam KlikarOS jest dostępny na licencji [Apache 2.0](../../LICENSE). Możesz go używać, zmieniać i sprzedawać, także w zamkniętych produktach,
+jeśli zachowasz tekst licencji, informacje o prawach autorskich i plik [`NOTICE`](../../NOTICE) z nazwiskiem autora oraz oznaczysz zmienione pliki.
+
+Obraz systemu zawiera też cudze programy. Dokładne wersje i adresy źródeł są w `os/versions.sh`, sposób budowania w `os/build.sh`
 i `os/deps.sh`. Teksty licencji oprogramowania układów są też na karcie SD, w katalogu `licencje`.
 
 | Składnik | Licencja | Źródło |

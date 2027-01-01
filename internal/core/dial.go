@@ -5,8 +5,9 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/matbar87/ajazz-control-pi/internal/config"
-	"github.com/matbar87/ajazz-control-pi/internal/panel"
+	"github.com/matbar87/klikaros/internal/config"
+	"github.com/matbar87/klikaros/internal/lang"
+	"github.com/matbar87/klikaros/internal/panel"
 )
 
 // Ustawianie czasu, np. minutnika: zajmuje cały ekran i wszystkie pokrętła, dopóki ktoś nie zatwierdzi albo nie zrezygnuje.
@@ -98,8 +99,8 @@ func (e *Engine) dialLooks() Looks {
 	if d.sec < 10 {
 		sec = "0" + sec
 	}
-	o := Looks{{State: "info", Icon: d.icon, Label: d.name}, {State: "info", Big: strconv.Itoa(d.min), Label: "minuty", Frame: !d.secs}, {State: "info", Big: sec, Label: "sekundy", Frame: d.secs},
-		back("Anuluj"), {State: "info", Text: "kręć i naciśnij", Label: "Pokrętło"}, {State: "info", Icon: "play", Label: "Start", Bg: "#1E7B34", Fg: "#FFFFFF"}}
+	o := Looks{{State: "info", Icon: d.icon, Label: d.name}, {State: "info", Big: strconv.Itoa(d.min), Label: lang.T("minuty"), Frame: !d.secs}, {State: "info", Big: sec, Label: lang.T("sekundy"), Frame: d.secs},
+		back(lang.T("Anuluj")), {State: "info", Text: lang.T("kręć i naciśnij"), Label: lang.T("Pokrętło")}, {State: "info", Icon: "play", Label: "Start", Bg: "#1E7B34", Fg: "#FFFFFF"}}
 	for i := range o {
 		o[i].Theme = e.pcfg.Theme
 	}

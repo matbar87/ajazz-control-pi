@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/matbar87/ajazz-control-pi/internal/config"
-	"github.com/matbar87/ajazz-control-pi/internal/core"
-	"github.com/matbar87/ajazz-control-pi/internal/mdns"
+	"github.com/matbar87/klikaros/internal/config"
+	"github.com/matbar87/klikaros/internal/core"
+	"github.com/matbar87/klikaros/internal/mdns"
 )
 
 // Moduł na próbę: bez sieci (settings.net) nie działa i niczego nie zgłasza, tak jak moduły z kontem tuż po starcie.
@@ -32,7 +32,7 @@ func TestAlive(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		m := &Manager{Cfg: cfg, Engine: core.New(cfg), Dir: dir + "/moduly", Host: &Host{Client: http.DefaultClient, MDNS: mdns.New(ctx, "ajazz-alive", 80), Boards: NewBoards(1)}}
+		m := &Manager{Cfg: cfg, Engine: core.New(cfg), Dir: dir + "/moduly", Host: &Host{Client: http.DefaultClient, MDNS: mdns.New(ctx, 80, "ajazz-alive"), Boards: NewBoards(1)}}
 		if ready != nil {
 			m.Ready = ready
 		}
@@ -157,6 +157,53 @@ func TestAlive(t *testing.T) {
 }
 
 // Urządzenie, którego działający moduł już nie zgłasza, po pewnym czasie znika.
+// Moduł, który zawiesza się raz za razem, nie zostaje wyłączony na zawsze: panel próbuje coraz rzadziej, a użytkownik od razu.
+func TestCrashes(t *testing.T) {
+	old := jobLimit
+	jobLimit = 50 * time.Millisecond
+	defer func() { jobLimit = old }()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	cfg, err := config.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := &Manager{Cfg: cfg, Engine: core.New(cfg), Dir: t.TempDir(), Host: &Host{Client: http.DefaultClient, MDNS: mdns.New(ctx, 80, "ajazz-alive"), Boards: NewBoards(1)}}
+	m.Init([]Package{{Manifest: Manifest{ID: "proba", Name: "Próba", Version: "1.0.0", API: 1, Permissions: Permissions{}},
+		Code: "module.exports={start(){store.set('n',(store.get('n')||0)+1);status('Działa');if(!store.get('ok'))for(;;){}},setup(){return {message:'tak'}}}"}})
+	defer m.StopAll()
+	starts := func() any { return m.Host.Load("proba")["n"] }
+	dead := func() bool {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return m.mod["proba"].run == nil && m.mod["proba"].crashes > maxCrashes
+	}
+	until := func(what string, ok func() bool) {
+		t.Helper()
+		for end := time.Now().Add(15 * time.Second); !ok(); time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatal("nie doczekałem się: "+what, starts())
+			}
+		}
+	}
+	until("koniec prób", dead)
+	now := time.Now()
+	m.check(now)
+	m.check(now.Add(time.Minute))
+	if starts() != 4.0 {
+		t.Errorf("starty: %v", starts())
+	}
+	m.check(now.Add(3 * time.Minute))
+	until("piąta próba", func() bool { return starts() == 5.0 && dead() })
+	d := m.Host.Load("proba")
+	d["ok"] = true
+	_ = m.Host.Save("proba", d)
+	if _, err := m.Setup("proba", "x", nil); err != nil {
+		t.Errorf("ustawienia nie uruchomiły modułu: %v", err)
+	}
+	until("działa", func() bool { s := m.States()["proba"]; return s.OK && s.Status == "Działa" })
+}
+
 func TestGhost(t *testing.T) {
 	m := &Manager{mod: map[string]*entry{}, known: map[string][]core.Entity{}, Dir: t.TempDir()}
 	cfg, err := config.Open(m.Dir)

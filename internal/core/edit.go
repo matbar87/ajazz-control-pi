@@ -9,9 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/matbar87/ajazz-control-pi/internal/config"
-	"github.com/matbar87/ajazz-control-pi/internal/panel"
-	"github.com/matbar87/ajazz-control-pi/internal/render"
+	"github.com/matbar87/klikaros/internal/config"
+	"github.com/matbar87/klikaros/internal/lang"
+	"github.com/matbar87/klikaros/internal/panel"
+	"github.com/matbar87/klikaros/internal/render"
 )
 
 // Ustawianie klawiszy bez przeglądarki. Najpierw naciska się klawisz na zwykłym widoku strony, a potem kolejne
@@ -98,7 +99,7 @@ func (e *Engine) saveLayout(change func(*config.Layout) error) {
 		err = change(&e.layout)
 	}
 	if err != nil {
-		log.Printf("zapis klawiszy: %v", err)
+		log.Printf(lang.T("zapis klawiszy: %v"), err)
 		e.edit.bad, e.edit.title = true, time.Now().Add(overlayTime)
 		return
 	}
@@ -111,7 +112,7 @@ func (e *Engine) setKey(k *config.Key) {
 	e.saveLayout(func(l *config.Layout) error {
 		pg := pageOf(l, id)
 		if pg == nil {
-			return errors.New("tej strony już nie ma")
+			return errors.New(lang.T("tej strony już nie ma"))
 		}
 		pg.Keys[i] = k
 		return nil
@@ -124,7 +125,7 @@ func (e *Engine) moveTo(to int) {
 	e.saveLayout(func(l *config.Layout) error {
 		a, b := pageOf(l, src), pageOf(l, dst)
 		if a == nil || b == nil {
-			return errors.New("tej strony już nie ma")
+			return errors.New(lang.T("tej strony już nie ma"))
 		}
 		a.Keys[i], b.Keys[to] = b.Keys[to], a.Keys[i]
 		return nil
@@ -305,24 +306,24 @@ func (e *Engine) editTiles() []tile {
 	now := e.resolve(k, "")
 	switch ed.view {
 	case viewKey:
-		now.Label, now.Text = "Zmień", ""
+		now.Label, now.Text = lang.T("Zmień"), ""
 		out := []tile{{now, open(viewGroups)}}
 		if !ed.saver { // wygaszacz tylko pokazuje
-			out = append(out, tile{render.Look{State: "info", Icon: "send", Label: "Działanie"}, open(viewDoing)})
+			out = append(out, tile{render.Look{State: "info", Icon: "send", Label: lang.T("Działanie")}, open(viewDoing)})
 		}
-		return append(out, tile{render.Look{State: "info", Icon: "sun", Label: "Wygląd"}, open(viewLook)},
-			tile{render.Look{State: "info", Icon: "gate", Label: "Przenieś"}, func() { ed.from = e.editPage().ID; ed.show(viewMove) }},
-			tile{render.Look{State: "info", Icon: "trash", Label: "Usuń"}, open(viewRemove)})
+		return append(out, tile{render.Look{State: "info", Icon: "sun", Label: lang.T("Wygląd")}, open(viewLook)},
+			tile{render.Look{State: "info", Icon: "gate", Label: lang.T("Przenieś")}, func() { ed.from = e.editPage().ID; ed.show(viewMove) }},
+			tile{render.Look{State: "info", Icon: "trash", Label: lang.T("Usuń")}, open(viewRemove)})
 	case viewDoing:
-		return []tile{{render.Look{State: "info", Text: e.actionName(k, k.Press, "Nic"), Label: "Naciśnięcie"}, open(viewPress)},
-			{render.Look{State: "info", Text: e.actionName(k, k.Hold, e.heldName(k)), Label: "Trzymanie"}, open(viewHold)}}
+		return []tile{{render.Look{State: "info", Text: e.actionName(k, k.Press, lang.T("Nic")), Label: lang.T("Naciśnięcie")}, open(viewPress)},
+			{render.Look{State: "info", Text: e.actionName(k, k.Hold, e.heldName(k)), Label: lang.T("Trzymanie")}, open(viewHold)}}
 	case viewPress:
-		return e.editActions(k, k.Press, "Nic", func(k *config.Key, a *config.Action) { k.Press = a })
+		return e.editActions(k, k.Press, lang.T("Nic"), func(k *config.Key, a *config.Action) { k.Press = a })
 	case viewHold:
 		return e.editActions(k, k.Hold, e.heldName(k), func(k *config.Key, a *config.Action) { k.Hold = a })
 	case viewLook:
-		now.Label, now.Text = "Kolor tła", ""
-		return []tile{{now, open(viewColor)}, {render.Look{State: "info", Icon: cmp.Or(now.Icon, x.Icon, "puzzle"), Label: "Ikona"}, open(viewIcon)}}
+		now.Label, now.Text = lang.T("Kolor tła"), ""
+		return []tile{{now, open(viewColor)}, {render.Look{State: "info", Icon: cmp.Or(now.Icon, x.Icon, "puzzle"), Label: lang.T("Ikona")}, open(viewIcon)}}
 	case viewColor:
 		var out []tile
 		for _, c := range colors {
@@ -335,7 +336,7 @@ func (e *Engine) editTiles() []tile {
 			}
 			y := altered(k, set)
 			l := e.resolve(&y, e.editState(k))
-			l.Label, l.Frame = c.name, k.Looks[e.editState(k)].Bg == c.bg
+			l.Label, l.Frame = lang.T(c.name), k.Looks[e.editState(k)].Bg == c.bg
 			out = append(out, tile{l, e.change(set)})
 		}
 		return out
@@ -345,8 +346,8 @@ func (e *Engine) editTiles() []tile {
 		for _, n := range editIcons() {
 			l := render.Look{State: "info", Icon: cmp.Or(n, x.Icon), Frame: n == is}
 			if n == "" {
-				if l.Label = "Domyślna"; l.Icon == "" {
-					l.Label, l.Text = "", "bez ikony"
+				if l.Label = lang.T("Domyślna"); l.Icon == "" {
+					l.Label, l.Text = "", lang.T("bez ikony")
 				}
 			}
 			out = append(out, tile{l, e.change(func(k *config.Key) {
@@ -359,8 +360,8 @@ func (e *Engine) editTiles() []tile {
 		}
 		return out
 	case viewRemove:
-		return []tile{{look: now}, {look: render.Look{State: "info", Text: "Usunąć ten klawisz?"}}, {},
-			{render.Look{State: "info", Icon: "trash", Label: "Usuń", Bg: "#A3211B", Fg: "#FFFFFF"}, func() { e.setKey(nil); ed.show(viewHome) }}}
+		return []tile{{look: now}, {look: render.Look{State: "info", Text: lang.T("Usunąć ten klawisz?")}}, {},
+			{render.Look{State: "info", Icon: "trash", Label: lang.T("Usuń"), Bg: "#A3211B", Fg: "#FFFFFF"}, func() { e.setKey(nil); ed.show(viewHome) }}}
 	}
 	return nil
 }
@@ -370,9 +371,9 @@ func (e *Engine) groupOf(x *Entity) string {
 	module, _, _ := strings.Cut(x.ID, ":")
 	switch {
 	case x.Kind == "page":
-		return "Strony"
+		return lang.T("Strony")
 	case x.Kind == "scene":
-		return "Sceny"
+		return lang.T("Sceny")
 	case module == "core":
 		return "Panel"
 	case e.Title != nil:
@@ -383,7 +384,7 @@ func (e *Engine) groupOf(x *Entity) string {
 
 // editGroups to pierwszy krok wyboru urządzenia: moduły po nazwie, a zegar, strony i sceny na końcu.
 func (e *Engine) editGroups() []tile {
-	icons, built := map[string]string{}, []string{"Panel", "Strony", "Sceny"}
+	icons, built := map[string]string{}, []string{"Panel", lang.T("Strony"), lang.T("Sceny")}
 	for _, x := range e.sorted() {
 		if g := e.groupOf(&x); icons[g] == "" {
 			icons[g] = cmp.Or(x.Icon, "puzzle")
@@ -405,7 +406,7 @@ func (e *Engine) editGroups() []tile {
 	}
 	var out []tile
 	for _, g := range names {
-		if e.edit.saver && (g == "Strony" || g == "Sceny") {
+		if e.edit.saver && (g == lang.T("Strony") || g == lang.T("Sceny")) {
 			continue
 		}
 		l := named(icons[g], g)
@@ -464,11 +465,11 @@ func (e *Engine) editDevices() []tile {
 func (e *Engine) heldName(k *config.Key) string {
 	if a := e.held(k); a != nil {
 		if a.Do == controlDo {
-			return "Ekran sterowania"
+			return lang.T("Ekran sterowania")
 		}
-		return "Ustaw inny czas"
+		return lang.T("Ustaw inny czas")
 	}
-	return "Nic"
+	return lang.T("Nic")
 }
 
 func (e *Engine) actionName(k *config.Key, a *config.Action, none string) string {
@@ -482,7 +483,7 @@ func (e *Engine) actionName(k *config.Key, a *config.Action, none string) string
 			}
 		}
 	}
-	return "Inne polecenie"
+	return lang.T("Inne polecenie")
 }
 
 // editActions to polecenia do wyboru: żadne, polecenia urządzenia i dotychczasowe, jeśli jest inne.
@@ -536,14 +537,14 @@ func (e *Engine) editTitle() Looks {
 	n, at := len(e.layout.Pages)+1, e.page+1
 	name := e.layout.Pages[e.page].Name
 	if e.edit.saver {
-		at, name = n, "Wygaszacz"
+		at, name = n, lang.T("Wygaszacz")
 	}
-	what := "naciśnij klawisz"
+	what := lang.T("naciśnij klawisz")
 	if e.edit.view == viewMove {
-		what = "naciśnij nowe miejsce"
+		what = lang.T("naciśnij nowe miejsce")
 	}
-	return Looks{{State: "nav", Icon: "key", Label: "Ustawianie"}, {State: "info", Text: name, Label: fmt.Sprintf("%d z %d", at, n)}, {State: "info", Text: what},
-		back("Zakończ"), {State: "info", Text: "kręć: inna strona"}, {State: "nav", Icon: "next", Label: "Strona"}}
+	return Looks{{State: "nav", Icon: "key", Label: lang.T("Ustawianie")}, {State: "info", Text: name, Label: fmt.Sprintf("%d z %d", at, n)}, {State: "info", Text: what},
+		back(lang.T("Zakończ")), {State: "info", Text: lang.T("kręć: inna strona")}, {State: "nav", Icon: "next", Label: lang.T("Strona")}}
 }
 
 func (e *Engine) editLooks(now time.Time) Looks {
@@ -551,10 +552,10 @@ func (e *Engine) editLooks(now time.Time) Looks {
 	var o Looks
 	switch home := ed.view == viewHome || ed.view == viewMove; {
 	case ed.bad:
-		o = Looks{{State: "offline", Icon: "alert", Label: "Błąd"}, {State: "info", Text: "nie udało się zapisać"}}
+		o = Looks{{State: "offline", Icon: "alert", Label: lang.T("Błąd")}, {State: "info", Text: lang.T("nie udało się zapisać")}}
 	case home && now.Before(ed.title):
 		if o = e.editTitle(); ed.view == viewMove {
-			o[backKey].Label = "Wstecz"
+			o[backKey].Label = lang.T("Wstecz")
 		}
 	case home:
 		pg := e.editPage()

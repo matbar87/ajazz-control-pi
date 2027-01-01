@@ -1,8 +1,8 @@
 {
   "id": "mqtt",
   "name": "MQTT i Zigbee2MQTT",
-  "version": "1.0.2",
-  "api": 6,
+  "version": "1.1.0",
+  "api": 9,
   "icon": "wifi",
   "description": "Urządzenia Zigbee i wszystko, co mówi po MQTT.",
   "about": "Pobiera z Zigbee2MQTT listę lamp, gniazdek, rolet i czujników razem z nazwami i stanami. Możesz też dodać własne tematy MQTT.",
