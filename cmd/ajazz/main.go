@@ -174,7 +174,6 @@ func run(data, bootDir string, port int, pi bool, logs *ring) error {
 		go watchdog(ctx, engine)
 		go h.confirm(ctx)
 		go srv.AutoUpdate(ctx)
-		go srv.AutoModules(ctx)
 	}
 
 	pkgs, err := modules.LoadDir(builtin.FS)
@@ -182,6 +181,7 @@ func run(data, bootDir string, port int, pi bool, logs *ring) error {
 		return err
 	}
 	mgr.Init(pkgs)
+	go srv.AutoModules(ctx)
 	go hm.Run(ctx) // po modułach, bo w dołączonym panelu to on podaje ich nazwy
 
 	hs := &http.Server{Addr: fmt.Sprintf(":%d", port), Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 32 << 10}

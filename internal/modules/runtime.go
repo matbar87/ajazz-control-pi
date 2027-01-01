@@ -76,6 +76,8 @@ type Runtime struct {
 	ctx    context.Context
 	cancel context.CancelCauseFunc
 	invoke goja.Callable
+	ready  chan struct{} // zamyka się, gdy start() modułu się skończył
+	failed error         // wynik start(), ważny po zamknięciu ready
 	conns  sync.Map
 	nconn  int // używane tylko w pętli modułu
 	timers int64
@@ -90,7 +92,7 @@ var started, boot = time.Now(), sync.OnceValue(rand.Text)
 
 // Start uruchamia moduł. Błąd zwraca tylko wtedy, gdy kod w ogóle się nie wczyta.
 func Start(pkg Package, settings map[string]any, host *Host) (*Runtime, error) {
-	r := &Runtime{pkg: pkg, host: host, vm: goja.New(), jobs: make(chan func(), 256), store: host.Load(pkg.Manifest.ID)}
+	r := &Runtime{pkg: pkg, host: host, vm: goja.New(), jobs: make(chan func(), 256), ready: make(chan struct{}), store: host.Load(pkg.Manifest.ID)}
 	if r.store == nil {
 		r.store = map[string]any{}
 	}
@@ -111,12 +113,26 @@ func Start(pkg Package, settings map[string]any, host *Host) (*Runtime, error) {
 	r.invoke, _ = goja.AssertFunction(r.vm.Get("__invoke"))
 	go r.loop()
 	go func() {
-		if _, err := r.call(r.ctx, "start"); err != nil && r.ctx.Err() == nil {
+		defer close(r.ready)
+		if _, r.failed = r.call(r.ctx, "start"); r.failed == nil {
+			return
+		}
+		if err := r.failed; r.ctx.Err() == nil {
 			host.Status(pkg.Manifest.ID, State{Status: lang.T("Błąd: ") + err.Error()})
 			log.Printf(lang.T("moduł %s: %v"), pkg.Manifest.ID, err)
 		}
 	}()
 	return r, nil
+}
+
+// begun czeka najwyżej d, aż moduł się uruchomi, i mówi, co się nie udało. Moduł, który startuje dłużej, uchodzi za dobry.
+func (r *Runtime) begun(d time.Duration) error {
+	select {
+	case <-r.ready:
+		return r.failed
+	case <-time.After(d):
+		return nil
+	}
 }
 
 // turns pozwala pracować naraz tylko dwóm modułom. Zero W ma jeden rdzeń: gdy po włączeniu panelu wszystkie ruszały razem,

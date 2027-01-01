@@ -3,6 +3,7 @@ package modules
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"strings"
@@ -254,11 +255,19 @@ func TestUpgrade(t *testing.T) {
 	if done || err == nil || m.Versions()["proba"] != "1.1.0" || m.mod["proba"].run == nil || !strings.Contains(string(b), "1.1.0") || names() != "Lampa offline;" {
 		t.Errorf("zepsuta wersja: %v %v %s %q", done, err, b, names())
 	}
+	for _, code := range []string{"module.exports={start(){nieMa()}}", "module.exports={async start(){await sleep(20);throw new Error('potem')}}"} {
+		if done, err := m.Upgrade(pkg("1.2.0", code), yes); done || !errors.As(err, new(FaultyError)) || m.Versions()["proba"] != "1.1.0" || m.mod["proba"].run == nil {
+			t.Errorf("zepsuty start: %v %v", done, err)
+		}
+	}
 	if err := m.Remove("proba"); err != nil {
 		t.Fatal(err)
 	}
 	if done, _ := m.Upgrade(pkg("1.3.0", "module.exports={start(){}}"), yes); done || m.Versions()["proba"] != "" {
 		t.Error("usunięty moduł wrócił")
+	}
+	if err := m.Install(pkg("1.3.0", "throw 1")); err == nil || m.Versions()["proba"] != "" {
+		t.Error("zepsuty nowy moduł został")
 	}
 	m.StopAll()
 	if err := m.Install(pkg("1.4.0", "module.exports={start(){}}")); err == nil {

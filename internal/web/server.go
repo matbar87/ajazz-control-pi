@@ -824,12 +824,15 @@ func (s *Server) updateModules(ctx context.Context) error {
 		}
 		done, err := s.Modules.Upgrade(b, s.modulesDue)
 		switch {
-		case err != nil: // bez kolejnych prób, bo każda wyłącza na chwilę działającą wersję
+		case err != nil:
+			bad = append(bad, fmt.Errorf("%s: %w", it.ID, err))
+			if !errors.As(err, new(modules.FaultyError)) {
+				continue
+			}
 			if s.faulty == nil {
 				s.faulty = map[string]string{}
 			}
-			s.faulty[it.ID] = it.Version
-			bad = append(bad, fmt.Errorf("%s: %w", it.ID, err))
+			s.faulty[it.ID] = it.Version // bez kolejnych prób, bo każda wyłącza na chwilę działającą wersję
 		case done:
 			log.Printf(lang.T("moduł %s zaktualizowany do %s"), it.ID, it.Version)
 		case !s.modulesDue():

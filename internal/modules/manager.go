@@ -563,38 +563,48 @@ func (m *Manager) Upgrade(raw []byte, ready func() bool) (done bool, err error) 
 	return err == nil, err
 }
 
-// install wymaga blokady op. Gdy nowa wersja nie rusza, wraca poprzednia.
+// FaultyError mówi, że ta wersja modułu się nie uruchomiła.
+type FaultyError struct{ Err error }
+
+func (e FaultyError) Error() string { return lang.T("ta wersja modułu nie działa: ") + e.Err.Error() }
+func (e FaultyError) Unwrap() error { return e.Err }
+
+// install wymaga blokady op. Na kartę trafia dopiero wersja, która ruszyła, a gdy nie rusza, wraca poprzednia.
 func (m *Manager) install(p Package, raw []byte) error {
 	if m.stopped() { // na przykład kopia ustawień jest właśnie wczytywana
 		return errors.New(lang.T("panel się wyłącza"))
 	}
-	id, path := p.Manifest.ID, m.pkgPath(p.Manifest.ID)
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	before, _ := os.ReadFile(path) // brak pliku: nowy moduł albo ten z obrazu systemu
-	if err := config.WriteFile(path, raw); err != nil {
-		return err
-	}
+	id := p.Manifest.ID
 	m.mu.Lock()
 	e := m.mod[id]
 	known := e != nil
 	if !known {
-		m.mod[id] = &entry{pkg: p}
+		e = &entry{pkg: p}
+		m.mod[id] = e
 	}
-	old := m.mod[id].pkg
+	old := e.pkg
 	m.mu.Unlock()
 	err := m.renew(id, p)
-	if err == nil || !known {
-		return err
+	if run := e.run; err == nil && run != nil {
+		err = run.begun(3 * time.Second)
 	}
-	if before != nil {
-		_ = config.WriteFile(path, before)
-	} else {
-		_ = os.Remove(path)
+	if err != nil {
+		err = FaultyError{err}
+	} else if err = os.MkdirAll(filepath.Dir(m.pkgPath(id)), 0o700); err == nil {
+		err = config.WriteFile(m.pkgPath(id), raw)
 	}
-	_ = m.renew(id, old)
-	return fmt.Errorf(lang.T("nowa wersja nie działa, została poprzednia: %w"), err)
+	switch {
+	case err == nil:
+		return nil
+	case known:
+		_ = m.renew(id, old)
+	default:
+		m.stop(id)
+		m.mu.Lock()
+		delete(m.mod, id)
+		m.mu.Unlock()
+	}
+	return err
 }
 
 // Remove usuwa moduł razem z jego danymi. Moduł z obrazu systemu tylko się wyłącza.
