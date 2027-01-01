@@ -1,29 +1,50 @@
+1.4.7
+- Lista zmian przy aktualizacji pokazuje tylko to, czego jeszcze nie masz.
+
 1.4.6
 - Nowe ikony pogody: osobne dla mżawki, deszczu, ulewy, przelotnego deszczu, śniegu i zachmurzenia, a w nocy księżyc zamiast słońca.
+
+1.4.5
 - Klawisze są od razu równo, bez kalibracji: domyślne położenie i wielkość pochodzą z ustawień dopasowanych na prawdziwym panelu. Kalibracja zaczyna się od zera.
 - Dół liter na klawiszach nie jest już ucięty, a długi tytuł na okładce ma dwa wiersze.
+
+1.4.3
 - Kalibracja klawiszy: każdy przesuniesz i powiększysz osobno, z telefonu albo pokrętłami na panelu. System, Panel, Kalibruj klawisze.
+
+1.4.2
 - Koniec z kolorowymi pasami po prawej stronie: obraz mieści się teraz w pamięci panelu.
 - Ikony i napisy są równo na środku klawiszy, a podpisy nie dochodzą do krawędzi.
+
+1.4.1
 - Prostsze ustawianie modułów: logowanie jest na samej górze i prowadzi krok po kroku, a rzadko potrzebne ustawienia są zwinięte.
 - Podpowiedzi przy wpisywaniu: miejscowości, stacje pomiarowe, stacje radiowe, przystanki, linie, kierunki, strefy czasowe i inne.
 - Radio pokazuje listę Twoich stacji z przyciskiem Usuń przy każdej.
 - Listy (przystanki, komputery, polecenia, śmieci) mają osobne pola zamiast wpisywania „nazwa | adres”.
 - Klimatyzacja NetHome Plus: klucz pobierzesz też z konta SmartHome, bo NetHome Plus przestał je wydawać.
 - Błąd logowania zostaje na ekranie i mówi, co zrobić dalej.
+
+1.4.0
 - Ekran sterowania: przytrzymaj klawisz urządzenia, a pokrętła i klawisze zmienią jego głośność, temperaturę, jasność, tryb i inne.
 - „Wyłącz za”: urządzenie wyłączy się samo po wybranym czasie.
 - Ustawianie klawiszy na panelu od nowa: naciskasz klawisz, a potem to, co widzisz. Jest też przenoszenie i usuwanie.
 - Automatyczna aktualizacja systemu o wybranej godzinie. Włączysz ją w System, Aktualizacje.
+
+1.3.1
 - Własny minutnik: naciśnięcie klawisza otwiera ustawianie, a pokrętła zmieniają minuty i sekundy. Gotowym minutnikom też można tak ustawić inny czas.
+
+1.3.0
 - Wygaszacz: data, godzina, minuty, pogoda, temperatura i okładka. Klawisze, czas oraz jasność w dzień i w nocy ustawisz w Układ, Wygaszacz.
 - Okładka i tytuł na klawiszach, a pokrętłem wybierzesz utwór albo album z podglądem okładki: Sonos i Spotify.
 - Klawisze ustawisz na samym panelu: przytrzymaj środkowy okrągły przycisk przez 2 sekundy.
 - Nowy moduł: stan pralki Haier z aplikacji hON.
 - Kamery Xiaomi: osobny klawisz do włączania i wyłączania monitoringu.
 - Wielkość i obrót obrazków na klawiszach wybierzesz osobno, np. 76 × 76 pikseli: System, Panel.
+
+1.2.2
 - Klawisze przenosisz i kopiujesz między stronami: przeciągając albo wybierając miejsce z listy.
 - Konfigurator na telefonie: panel mieści się na ekranie, ustawienia otwierają się od razu po dotknięciu, a zapis jest zawsze pod ręką.
+
+1.2.1
 - Konto Smart Life łączysz kodem QR, a Sonoff logowaniem do eWeLink. Nie trzeba już przepisywać identyfikatorów i kluczy.
 - Kolor ikony, napisu i tła ustawisz dla każdego klawisza.
 - Nowy moduł: klimatyzacja z aplikacji NetHome Plus.

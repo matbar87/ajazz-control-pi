@@ -616,7 +616,7 @@ func (s *Server) check(ctx context.Context) {
 	if err != nil {
 		s.upd.Error = err.Error()
 	} else if modules.Newer(rel.Version, s.Version) {
-		s.upd.Latest, s.upd.Notes, s.rel = rel.Version, rel.Notes, rel
+		s.upd.Latest, s.upd.Notes, s.rel = rel.Version, rel.NotesSince(s.Version), rel
 	}
 	s.mu.Unlock()
 	if s.Cfg.Get().Updates.Modules {

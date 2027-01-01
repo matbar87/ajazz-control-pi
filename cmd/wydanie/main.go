@@ -1,7 +1,7 @@
 // Program wydanie przygotowuje podpisane pliki do publikacji na GitHubie.
 //
 //	wydanie klucz <plik-prywatny>                       tworzy parę kluczy
-//	wydanie system <wersja> <paczka.tar> <katalog>      opis i podpis obrazu systemu
+//	wydanie system <plik WERSJA> <paczka.tar> <katalog>  opis i podpis obrazu systemu
 //	wydanie sklep <katalog-modułów> <katalog>           katalog i paczki modułów
 //
 // Klucz prywatny czyta ze zmiennej AJAZZ_KLUCZ.
@@ -66,8 +66,16 @@ func sign(kind, path string, data []byte) error {
 	return errors.Join(os.WriteFile(path, data, 0o644), os.WriteFile(path+".sig", []byte(base64.StdEncoding.EncodeToString(sig)+"\n"), 0o644))
 }
 
-func system(version, pkg, out string) error {
-	version = strings.TrimPrefix(version, "v")
+func system(notes, pkg, out string) error {
+	text, err := os.ReadFile(notes)
+	if err != nil {
+		return err
+	}
+	if len(text) > 32<<10 { // panel przyjmuje opis do 64 KB
+		return errors.New("plik WERSJA jest za długi; usuń z niego najstarsze wersje")
+	}
+	version, _, _ := strings.Cut(string(text), "\n")
+	version = strings.TrimSpace(version)
 	if _, err := modules.ParseVersion(version); err != nil {
 		return err
 	}
@@ -81,7 +89,7 @@ func system(version, pkg, out string) error {
 	if err != nil {
 		return err
 	}
-	b, err := json.Marshal(map[string]any{"version": version, "file": filepath.Base(pkg), "size": n, "sha256": hex.EncodeToString(h.Sum(nil))})
+	b, err := json.Marshal(map[string]any{"version": version, "file": filepath.Base(pkg), "size": n, "sha256": hex.EncodeToString(h.Sum(nil)), "changes": string(text)})
 	if err != nil {
 		return err
 	}

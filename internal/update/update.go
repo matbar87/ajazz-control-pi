@@ -4,6 +4,7 @@ package update
 import (
 	"archive/tar"
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
@@ -129,6 +130,37 @@ type systemFile struct {
 	File    string `json:"file"`
 	Size    int64  `json:"size"`
 	SHA256  string `json:"sha256"`
+	Changes string `json:"changes"` // treść pliku WERSJA
+}
+
+var versionRE = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
+
+// Changes wybiera z treści pliku WERSJA opisy wersji nowszych od since. Numery zostają tylko wtedy, gdy wersji jest kilka.
+func Changes(text, since string) string {
+	var heads, notes []string
+	skip := true
+	for _, l := range strings.Split(text, "\n") {
+		l = strings.TrimSpace(l)
+		switch {
+		case versionRE.MatchString(l):
+			if skip = !modules.Newer(l, since); !skip {
+				heads, notes = append(heads, l), append(notes, "")
+			}
+		case l != "" && !skip:
+			notes[len(notes)-1] += l + "\n"
+		}
+	}
+	for i := range notes {
+		if notes[i] = strings.TrimSpace(notes[i]); len(notes) > 1 {
+			notes[i] = "Wersja " + heads[i] + "\n" + notes[i]
+		}
+	}
+	return strings.Join(notes, "\n\n")
+}
+
+// NotesSince opisuje, co się zmieniło od wersji since. Wydania sprzed 1.4.7 mają tylko wspólny opis.
+func (r *Release) NotesSince(since string) string {
+	return cmp.Or(Changes(r.file.Changes, since), r.Notes)
 }
 
 // Latest zwraca najnowsze wydanie.

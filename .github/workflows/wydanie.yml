@@ -3,7 +3,7 @@ name: Wydanie
 on:
   push:
     branches: [main]
-    paths: [WERSJA] # pierwszy wiersz to numer, dalej opis zmian
+    paths: [WERSJA] # numer, pod nim opis zmian; niżej tak samo starsze wersje
   workflow_dispatch:
 concurrency: wydanie
 permissions:
@@ -42,12 +42,12 @@ jobs:
           sudo -E env PATH="$PATH" QEMU_WERSJA="$WERSJA" timeout 600 ~/v/bin/python test/qemu.py podstawy zero2
       - name: Podpis
         env: { AJAZZ_KLUCZ: '${{ secrets.AJAZZ_KLUCZ }}' }
-        run: go run ./cmd/wydanie system "$WERSJA" "dist/system-$WERSJA.tar" dist
+        run: go run ./cmd/wydanie system WERSJA "dist/system-$WERSJA.tar" dist
       - name: Publikacja
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tail -n +2 WERSJA > opis.txt
+          awk 'NR > 1 && /^[0-9]+\.[0-9]+\.[0-9]+$/ { exit } NR > 1' WERSJA > opis.txt # starsze zmiany są w system.json
           gh release create "v$WERSJA" --target "$GITHUB_SHA" --latest --title "Wersja $WERSJA" --notes-file opis.txt "dist/system-$WERSJA.tar" dist/system.json dist/system.json.sig "dist/ajazz-control-pi-$WERSJA.img.zip"
           # Zostaje tylko najnowsze wydanie i sklep.
           for t in $(gh release list --limit 100 --json tagName --jq '.[].tagName'); do

@@ -127,7 +127,7 @@ Raz, przed pierwszym wydaniem:
 
 Potem:
 
-- **Nowa wersja systemu:** zmień numer i opis w pliku [`WERSJA`](WERSJA) na gałęzi `main`. Wydanie zbuduje się i opublikuje samo,
+- **Nowa wersja systemu:** dopisz na początku pliku [`WERSJA`](WERSJA) nowy numer i opis zmian, a starsze zostaw niżej. Po scaleniu z `main` wydanie zbuduje się i opublikuje samo,
   a poprzednie zniknie, więc na GitHubie leży zawsze tylko najnowsze.
 - **Moduły w sklepie:** publikują się same po zmianie w katalogu `modules/` na gałęzi `main`. Zmieniony moduł musi mieć wyższy numer wersji.
 

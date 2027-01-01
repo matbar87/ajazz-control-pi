@@ -470,7 +470,7 @@ func pack(files map[string]string) []byte {
 
 func (r *rig) release(version string, files map[string]string, spoil func([]byte) []byte) {
 	b := pack(files)
-	d, _ := json.Marshal(map[string]any{"version": version, "file": "system.tar", "size": len(b), "sha256": sum(b)})
+	d, _ := json.Marshal(map[string]any{"version": version, "file": "system.tar", "size": len(b), "sha256": sum(b), "changes": version + "\n- Nowa\n\n1.0.1\n- Poprawka\n\n1.0.0\n- Dawna\n"})
 	base := "/" + update.Repo + "/releases/download/v" + version + "/"
 	r.sign(update.KindSystem, base+"system.json", d)
 	if spoil != nil {
@@ -549,7 +549,7 @@ func TestSystemUpdate(t *testing.T) {
 	r.call(c, "POST", "/api/update/install", nil, 400) // starsza wersja
 
 	r.release("1.1.0", good("1.1.0"), nil)
-	if v := r.call(c, "POST", "/api/update/check", nil, 200); v["latest"] != "1.1.0" {
+	if v := r.call(c, "POST", "/api/update/check", nil, 200); v["latest"] != "1.1.0" || v["notes"] != "Wersja 1.1.0\n- Nowa\n\nWersja 1.0.1\n- Poprawka" {
 		t.Fatal(v)
 	}
 	r.call(c, "POST", "/api/update/install", nil, 200)
