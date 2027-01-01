@@ -1038,6 +1038,7 @@ func (e *Engine) Input(ev panel.Event) {
 	}
 	pg := &e.layout.Pages[e.page]
 	var press, long *config.Action
+	var swap func() // zmiana odczytu czujnika
 	key := -1
 	switch ev.Kind {
 	case panel.Key:
@@ -1045,8 +1046,12 @@ func (e *Engine) Input(ev panel.Event) {
 			press, long, key = k.Press, k.Hold, ev.Index
 			if press == nil && e.swaps(k) {
 				at := e.spot(k, key)
-				e.swapped[at] = !e.swapped[at]
-				e.touch()
+				swap = func() {
+					e.mu.Lock()
+					defer e.mu.Unlock()
+					e.swapped[at] = !e.swapped[at]
+					e.touch()
+				}
 			}
 			if long == nil {
 				long = e.held(k)
@@ -1083,13 +1088,18 @@ func (e *Engine) Input(ev panel.Event) {
 			go e.runFor(*a, page, key)
 		}
 	}
+	tap := func() {
+		if run(press); swap != nil {
+			go swap()
+		}
+	}
 	// Długie przytrzymanie środkowego przycisku otwiera ustawianie, o ile użytkownik nie dał mu innego zadania.
 	// Na ekranie bez tych przycisków robi to pusty klawisz.
 	setup := long == nil && (ev.Kind == panel.Round && ev.Index == big || ev.Kind == panel.Key && key < 0 && e.shape.Rounds == 0)
 	if !release || long == nil && !setup {
-		run(press)
+		tap()
 	} else {
-		h, wait := &hold{tap: func() { run(press) }}, holdTime
+		h, wait := &hold{tap: tap}, holdTime
 		if setup {
 			wait = editHint
 		}

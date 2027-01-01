@@ -10,7 +10,7 @@ let devices = store.get('devices') || []; // [{did, name, model, region, token, 
 const maps = store.get('maps2') || {};   // model → {prop: {nazwa: [siid, piid]}, act: {...}, list: {...}}
 // Urządzenie dodane w aplikacji od nowa ma inny numer i klucz. Klawisze znają ten pierwszy, więc zostaje w pamięci na stałe.
 const ids = store.get('ids') || {};     // mac → numer, pod którym urządzenie jest na klawiszach
-for (const d of devices) if (d.mac && !ids[d.mac]) ids[d.mac] = d.did;
+for (const d of devices) if (d.mac && !ids[d.mac]) ids[d.mac] = d.id || d.did;
 const state = {};                       // did → {v: {nazwa: wartość}, seen, ble, miss}
 const local = {};                       // did → {id, ts, at, dead}
 let failed = '', login = 0;
@@ -130,8 +130,9 @@ async function loadDevices() {
   nomap = false;
   for (const d of out) {
     const old = devices.find(x => x.did === d.did) || {};
-    if (d.mac && !ids[d.mac]) ids[d.mac] = d.did;
-    d.id = d.mac && ids[d.mac] !== d.did && !found[ids[d.mac]] ? ids[d.mac] : undefined;
+    const was = old.did ? eid(old) : d.mac && !found[ids[d.mac]] && ids[d.mac] || d.did;
+    d.id = was === d.did ? undefined : was;
+    if (d.mac) ids[d.mac] = was;
     if (d.id && !old.did) log(d.name + ': ' + tr('dodane w aplikacji od nowa'));
     d.key = old.key; d.map = await mapFor(d);
     if (/^blt\./.test(d.did) && (!d.key || !(st(eid(d)).ble > now() - 3600000))) try { d.key = (await cloud(d.region, 'v2/device/blt_get_beaconkey', { did: d.did, pdid: 1 })).beaconkey || d.key; } catch (e) { log(tr('klucz czujnika:'), e.message); }

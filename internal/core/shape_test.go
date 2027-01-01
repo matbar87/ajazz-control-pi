@@ -244,17 +244,24 @@ func TestSideScreens(t *testing.T) {
 
 // Naciśnięcie klawisza czujnika zamienia temperaturę na wilgotność, a następne z powrotem.
 func TestSwap(t *testing.T) {
-	e, _, _ := setup(t, true)
+	e, m, _ := setup(t, true)
 	e.SetProvider("s", &module{})
 	e.SetEntities("s", []Entity{{ID: "t", Name: "Sypialnia: temperatura", Label: "Sypialnia", Kind: "value", State: "info", Big: "21°", Swap: "h"}, {ID: "h", Name: "Sypialnia: wilgotność", Label: "Sypialnia", Kind: "value", State: "info", Big: "45%", Swap: "t"}})
 	if err := e.Cfg.Update(func(c *config.Config) error {
-		c.Pages[0].Keys[4] = &config.Key{Entity: "s:t"}
+		c.Pages[0].Keys[4] = &config.Key{Entity: "s:t", Hold: &config.Action{Entity: "m:lampa", Do: "toggle"}}
 		c.Pages[0].Keys[5] = &config.Key{Entity: "s:t", Press: &config.Action{Entity: "m:lampa", Do: "toggle"}}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
 	e.Reload()
+	e.Input(panel.Event{Kind: panel.Key, Index: 4, Down: true})
+	expect(t, m, "lampa toggle") // przytrzymanie robi tylko swoje
+	e.Input(panel.Event{Kind: panel.Key, Index: 4})
+	time.Sleep(50 * time.Millisecond)
+	if l := e.View().Looks[4]; l.Big != "21°" {
+		t.Errorf("po przytrzymaniu: %+v", l)
+	}
 	for _, want := range []string{"45%", "21°", "45%"} {
 		e.press(panel.Key, 4, 0)
 		until(t, want, func() bool {
