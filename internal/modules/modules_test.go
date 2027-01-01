@@ -1084,6 +1084,29 @@ func TestXiaomi(t *testing.T) {
 		return x.Name == "Stary: temperatura" && x.Big == "" && x.State == "offline" && strings.Contains(x.Status, "ten sam adres co dla: Czujnik") && r.ent(far+".t").Big == "−5,1°" &&
 			strings.HasPrefix(r.ent("xiaomi:blt.1.lost.t").Status, "Konto Xiaomi nie ma odczytu tego czujnika (kod -704040003, offline, region de)")
 	})
+	// Czujnik bywa tylko w domu udostępnionym przez rodzinę, na osobnej liście albo w spisie pokoi.
+	hidden := []obj{}
+	for _, where := range []string{"share", "cnt", "page", "room", "cn"} {
+		x := old("blt.4."+where, "")
+		x["name"], x["where"], x["v"] = "Teo "+where, where, obj{"2.1": 26.8, "2.2": 37}
+		hidden = append(hidden, x)
+	}
+	fake(t, obj{"mi": obj{"twin": append(hidden, old("blt.1.old", "A4:C1:38:77:77:77"), old("blt.1.lost", "A4:C1:38:99:99:99"), rpc, stale)}})
+	if _, err := r.m.Setup("xiaomi", "refresh", nil); err != nil {
+		t.Error(err)
+	}
+	r.until("czujniki spoza zwykłej listy", func() bool {
+		for _, x := range hidden {
+			if r.ent("xiaomi:"+x["did"].(string)+".t").Big != "26,8°" {
+				return false
+			}
+		}
+		return true
+	})
+	all, err := r.m.Suggest(t.Context(), "xiaomi", "account", "", nil)
+	if text := fmt.Sprint(all); err != nil || !strings.Contains(text, "Teo page") || !strings.Contains(text, "konto nie podaje, co to jest, region de, blt.9.none") || !strings.Contains(text, "nieaktualny wpis, miaomiaoce.sensor_ht.t2, region de, blt.1.gone") {
+		t.Errorf("spis konta: %v %v", text, err)
+	}
 	r.until("nieaktualny wpis", func() bool {
 		return r.ent("xiaomi:blt.1.gone.t").Status == "Nieaktualny wpis. Działający czujnik na koncie to „Czujnik”, wybierz go dla klawisza (region de)"
 	})

@@ -1,6 +1,6 @@
 // Urządzenia Xiaomi opisuje MIoT-Spec: właściwość ma adres [siid, piid], a czynność [siid, aiid].
 // Polecenia idą najpierw siecią domową (miIO, UDP 54321), a gdy to się nie uda, przez chmurę.
-const REGIONS = ['de', 'cn', 'sg', 'us', 'ru', 'i2'], ACCOUNT = 'https://account.xiaomi.com';
+const REGIONS = ['de', 'cn', 'sg', 'us', 'ru', 'i2', 'tw'], ACCOUNT = 'https://account.xiaomi.com';
 const query = o => Object.keys(o).map(k => encodeURIComponent(k) + '=' + encodeURIComponent(o[k])).join('&');
 const unwrap = s => JSON.parse(s.replace('&&&START&&&', ''));
 const now = () => Date.now();
@@ -59,9 +59,11 @@ function readSpec(spec) { // MIoT-Spec → nasza mapa
   m.more = readMore(services, m);
   return m;
 }
+const alien = {}; // modele, których nie ma w spisie; jest duży, więc nie pobiera się go dla nich drugi raz
 let nomap = false; // nie udało się pobrać opisu któregoś modelu, więc warto spróbować jeszcze raz
 async function mapFor(d) {
   if (maps[d.model]) return maps[d.model];
+  if (alien[d.model]) return null;
   const get = async u => { const r = await http({ url: 'https://miot-spec.org/miot-spec-v2/' + u, timeout: 40000 }); if (r.status !== 200) throw new Error(tr('Serwer opisów odpowiedział ') + r.status); return r.body; };
   try {
     let urn = d.urn;
@@ -75,7 +77,7 @@ async function mapFor(d) {
     maps[d.model] = m;
     store.set('maps3', maps); store.set('maps2', null);
     return maps[d.model];
-  } catch (e) { if (MAPS[d.model]) return MAPS[d.model]; if (!e.final) nomap = true; log(d.model + ':', e.message); return /\.camera\./.test(d.model) ? { prop: { on: [2, 1] }, act: {}, list: {} } : null; }
+  } catch (e) { if (MAPS[d.model]) return MAPS[d.model]; if (e.final) alien[d.model] = true; else nomap = true; log(d.model + ':', e.message); return /\.camera\./.test(d.model) ? { prop: { on: [2, 1] }, act: {}, list: {} } : null; }
 }
 
 // ---- chmura ----
@@ -118,25 +120,56 @@ const renew = () => renewing = renewing || (async () => {
   await finish(Object.assign({ userId: auth.userId, cUserId: auth.cUserId, passToken: auth.passToken }, j));
 })().finally(() => { renewing = null; });
 
+let roll = store.get('roll') || [];     // wszystko, co podaje konto: [{did, name, model, region, online}]
 async function loadDevices() {
   const mine = auth; // po wylogowaniu wynik jest już niczyj
   const found = {};
   let error = null, answered = false;
   const played = [];
-  const silent = {}; // regiony, które nie odpowiedziały; ich urządzenia zostają z poprzedniego razu
+  const silent = {}; // regiony, które nie odpowiedziały na wszystko; ich urządzenia zostają z poprzedniego razu
   await Promise.all(REGIONS.map(async region => {
-    const add = d => { if (d && d.did && !/^group\./.test(d.did) && !(d.isOnline === false && found[d.did] && found[d.did].online && found[d.did].region !== region)) found[d.did] = Object.assign(found[d.did] || {}, { did: String(d.did), name: d.name, model: d.model, region, token: d.token, ip: d.localip, mac: String(d.mac || '').toLowerCase().replace(/:/g, ''), online: d.isOnline !== false, urn: d.spec_type }); };
-    try {
-      ((await cloud(region, 'home/device_list', { getVirtualModel: false, getHuamiDevices: 1, get_split_device: false, support_smart_home: true })).list || []).forEach(add);
-      answered = true;
-      const homes = await cloud(region, 'v2/homeroom/gethome', { fg: true, fetch_share: true, fetch_share_dev: true, limit: 300, app_ver: 7 });
-      for (const h of homes.homelist || []) {
-        ((await cloud(region, 'v2/home/home_device_list', { home_owner: h.uid || +auth.userId, home_id: +h.id, limit: 200, get_split_device: true, support_smart_home: true })).device_info || []).forEach(add);
-        // Sceny uruchamiane ręcznie, np. sprzątanie wybranego pokoju. Gdy konto ich nie poda, urządzenia działają dalej.
-        const list = await cloud(region, 'appgateway/miot/appsceneservice/AppSceneService/GetSimpleSceneList', { app_version: 12, get_type: 2, home_id: String(h.id), owner_uid: h.uid || +auth.userId }).catch(() => { played.push(...scenes.filter(x => x.region === region && x.home === String(h.id))); return null; });
-        for (const x of list && list.manual_scene_info_list || []) if (x.scene_id && x.name) played.push({ id: String(x.scene_id), name: String(x.name), home: String(h.id), owner: h.uid || +auth.userId, region });
+    const here = {}, rooms = []; // rooms: numery urządzeń przypisanych do pokoi
+    const add = d => {
+      if (!d || !d.did || /^group\./.test(d.did)) return;
+      const did = here[d.did] = String(d.did), was = found[did];
+      // To samo urządzenie bywa w kilku regionach, a odczyty podaje tylko jeden z nich.
+      const where = [...new Set((was && was.where || []).concat(region))], prev = devices.find(x => x.did === did) || {};
+      if (was && was.region !== region && (prev.region === was.region || was.online && d.isOnline === false)) { was.where = where; return; }
+      found[did] = Object.assign(was || {}, { where, did, name: d.name, model: d.model, region, token: d.token, ip: d.localip || d.local_ip, mac: String(d.mac || '').toLowerCase().replace(/:/g, ''), online: d.isOnline !== false, urn: d.spec_type });
+    };
+    const part = async work => { try { await work(); } catch (e) { error = e; silent[region] = true; if (region === 'de' || region === 'cn') log(region + ':', e.message); } };
+    // Lista bywa podzielona na strony.
+    const pages = async (path, data, key, next) => {
+      for (let n = 0, from = ''; n < 10; n++) {
+        const r = await cloud(region, path, Object.assign({}, data, from ? { start_did: from } : {})) || {};
+        (r[key] || []).forEach(add);
+        if (!r.has_more || !r[next] || r[next] === from) return;
+        from = r[next];
       }
-    } catch (e) { error = e; silent[region] = true; if (region === 'de' || region === 'cn') log(region + ':', e.message); }
+    };
+    const page = { limit: 200, get_split_device: true, support_smart_home: true };
+    await part(async () => { ((await cloud(region, 'home/device_list', { getVirtualModel: false, getHuamiDevices: 1, get_split_device: false, support_smart_home: true })).list || []).forEach(add); answered = true; });
+    if (silent[region]) return; // region, który milczy, nie odpowie też na resztę
+    await part(async () => {
+      const r = await cloud(region, 'v2/homeroom/gethome', { fg: true, fetch_share: true, fetch_share_dev: true, limit: 300, app_ver: 7 });
+      const homes = {}, home = (id, owner) => { if (id && !homes[id]) homes[id] = { id: String(id), owner: owner || +auth.userId }; };
+      for (const h of (r.homelist || []).concat(r.share_home_list || [])) { home(h.id, h.uid); rooms.push(...h.dids || [], ...(h.roomlist || []).flatMap(x => x.dids || [])); }
+      // Domy, które udostępnił ktoś z rodziny, bywają tylko w tym spisie.
+      const shared = await cloud(region, 'v2/user/get_device_cnt', { fetch_own: true, fetch_share: true }).catch(() => null);
+      for (const h of shared && shared.share && shared.share.share_family || []) home(h.home_id, h.home_owner);
+      for (const h of Object.values(homes)) {
+        await part(() => pages('v2/home/home_device_list', Object.assign({ home_owner: h.owner, home_id: +h.id }, page), 'device_info', 'max_did'));
+        // Sceny uruchamiane ręcznie, np. sprzątanie wybranego pokoju. Gdy konto ich nie poda, urządzenia działają dalej.
+        const list = await cloud(region, 'appgateway/miot/appsceneservice/AppSceneService/GetSimpleSceneList', { app_version: 12, get_type: 2, home_id: h.id, owner_uid: h.owner }).catch(() => { played.push(...scenes.filter(x => x.region === region && x.home === h.id)); return null; });
+        for (const x of list && list.manual_scene_info_list || []) if (x.scene_id && x.name) played.push({ id: String(x.scene_id), name: String(x.name), home: h.id, owner: h.owner, region });
+      }
+    });
+    // Czujniki Bluetooth bywają tylko na tej liście. Gdy konto jej nie poda, zostaje to, co już jest.
+    const all = Object.assign({ getVirtualModel: false, getHuamiDevices: 1 }, page);
+    await pages('v2/home/device_list_page', all, 'list', 'next_start_did').catch(e => log(region + ':', e.message));
+    const lost = [...new Set(rooms.map(String))].filter(x => !here[x] && !/^group\./.test(x));
+    for (let i = 0; i < lost.length; i += 150) await pages('v2/home/device_list_page', Object.assign({}, all, { dids: lost.slice(i, i + 150) }), 'list', 'next_start_did').catch(() => {});
+    for (const did of lost) if (!here[did]) found[did] = found[did] || { did, name: '', model: '', region, online: false, mac: '' };
   }));
   if (!answered) throw error || new Error(tr('Chmura Xiaomi nie odpowiada'));
   for (const d of devices) if (silent[d.region] && !found[d.did]) found[d.did] = d;
@@ -144,7 +177,7 @@ async function loadDevices() {
   const out = Object.values(found);
   nomap = false;
   const taken = {}; // różne czujniki miewają na koncie ten sam adres, więc adres nie mówi, że to ten sam czujnik
-  for (const d of out) {
+  for (const d of out) if (d.model) {
     const old = devices.find(x => x.did === d.did) || {};
     const only = d.mac && out.filter(x => x.mac === d.mac).length === 1;
     let was = old.did ? eid(old) : only && !found[ids[d.mac]] && ids[d.mac] || d.did;
@@ -159,6 +192,7 @@ async function loadDevices() {
   if (!auth || mine && mine.userId !== auth.userId) return;
   const fresh = out.some(d => isBlt(d) && !devices.some(x => x.did === d.did));
   devices = out.filter(d => d.map && Object.keys(d.map.prop).length + Object.keys(d.map.more || {}).length);
+  roll = out.map(({ did, name, model, region, online }) => ({ did, name, model, region, online })); store.set('roll', roll);
   scenes = plays; store.set('scenes', scenes);
   store.set('devices', devices); store.set('ids', ids);
   for (const k in tried) delete tried[k];
@@ -333,7 +367,7 @@ async function deep(which) {
     const all = extras(d);
     try { for (let i = 0; i < all.length; i += 12) take(d, await lan(d, 'get_properties', all.slice(i, i + 12)), 'lan'); } catch (e) { if (all.length) far.push(d); }
   }));
-  if (auth) for (const region of new Set(far.map(d => d.region))) {
+  if (auth) await Promise.all([...new Set(far.map(d => d.region))].map(async region => {
     const some = far.filter(d => d.region === region), all = some.flatMap(extras);
     try {
       for (let i = 0; i < all.length; i += 60) {
@@ -341,7 +375,7 @@ async function deep(which) {
         for (const d of some) take(d, (got || []).filter(x => String(x.did) === d.did), 'cloud');
       }
     } catch (e) { log(tr('odczyty Xiaomi:'), e.message || e); }
-  }
+  }));
   publish();
 }
 async function setMore(d, key, value) {
@@ -360,16 +394,21 @@ async function poll(which) {
   }));
   if (!auth) return publish();
   if (!rest.length && devices.some(which)) failed = '';
-  for (const region of new Set(rest.map(d => d.region))) {
+  // Regiony idą równolegle, żeby milczący nie wstrzymywał pozostałych.
+  const errors = [], regions = [...new Set(rest.map(d => d.region))];
+  await Promise.all(regions.map(async region => {
     const some = rest.filter(d => d.region === region), all = some.flatMap(reads);
     try {
       for (let i = 0; i < all.length; i += 60) {
         const got = await cloud(region, 'miotspec/prop/get', { params: all.slice(i, i + 60) });
-        for (const d of some) take(d, (got || []).filter(x => String(x.did) === d.did), 'cloud');
+        for (const d of some) {
+          const part = (got || []).filter(x => String(x.did) === d.did);
+          if (part.length && !take(d, part, 'cloud') && (d.where || []).length > 1) d.region = d.where[(d.where.indexOf(region) + 1) % d.where.length];
+        }
       }
-      failed = '';
-    } catch (e) { failed = String(e.message || e); }
-  }
+    } catch (e) { errors.push(String(e.message || e)); }
+  }));
+  if (regions.length) failed = errors.length === regions.length ? errors[0] : ''; // jeden milczący region to jeszcze nie awaria
   publish();
   const mute = () => rest.filter(d => isBlt(d) && sensor(d) && !since(st(eid(d)).at.temperature || 0, 600000)); // część czujników za bramką na zwykłe pytanie nie odpowiada
   if (!auth || !mute().length) return;
@@ -693,6 +732,14 @@ module.exports = {
     if (!d.map.prop.on) throw new Error(tr('To urządzenie tylko podaje odczyt'));
     await set(d, 'on', what === 'toggle' ? !v.on : what === 'on');
   },
+  suggest(field) { // spis wszystkiego, co podaje konto, także tego, czego panel nie pokazuje
+    if (field !== 'account') return null;
+    return roll.slice().sort((a, b) => (a.name || '~').localeCompare(b.name || '~')).map(x => {
+      const d = devices.find(y => y.did === x.did), s = d && st(eid(d));
+      const how = !d ? x.model ? tr('panel go nie obsługuje') : tr('konto nie podaje, co to jest') : alive(d, s) ? tr('działa') : gone(d) ? tr('nieaktualny wpis') : tr('brak odczytu');
+      return { value: x.did, label: x.name || tr('Bez nazwy'), note: [how, x.model, 'region ' + x.region, x.did].filter(Boolean).join(', '), fixed: true };
+    });
+  },
   level(ent, id, value) {
     const at = moreKey(ent), d = devices.find(x => eid(x) === (at ? ent.slice(0, -at.length - 2) : ent));
     const key = at || d && lean(d) && mainOf(d.map.more || {}), x = key && (d && d.map.more || {})[key];
@@ -707,7 +754,7 @@ module.exports = {
     return set(d, id, Math.max(lo, Math.round(lo + (hi - lo) * value / 100)));
   },
   async setup(step) {
-    if (step === 'logout') { auth = null; devices = []; login = 0; failed = ''; for (const k in state) delete state[k]; last = {}; scenes = []; if (ears) { ears(); ears = null; } for (const k of ['auth', 'devices', 'last', 'scenes']) store.set(k, null); publish(); return { message: tr('Wylogowano. Klucze zostały usunięte z panelu.') }; }
+    if (step === 'logout') { auth = null; devices = []; login = 0; failed = ''; for (const k in state) delete state[k]; last = {}; scenes = []; roll = []; store.set('roll', roll); if (ears) { ears(); ears = null; } for (const k of ['auth', 'devices', 'last', 'scenes']) store.set(k, null); publish(); return { message: tr('Wylogowano. Klucze zostały usunięte z panelu.') }; }
     if (step === 'refresh') { if (!auth) throw new Error(tr('Najpierw zaloguj się do Xiaomi')); await loadDevices(); eager(10); for (const k in state) state[k].next = {}; poll(() => true); deep(() => true); return { message: tr`Znalezione urządzenia: ${devices.length}` }; }
     const r = await http({ url: ACCOUNT + '/longPolling/loginUrl?' + query({ _qrsize: 480, qs: '%3Fsid%3Dxiaomiio%26_json%3Dtrue', callback: 'https://sts.api.io.mi.com/sts', _hasLogo: 'false', sid: 'xiaomiio', serviceParam: '', _locale: 'pl_PL', _dc: now() }) });
     const j = r.status === 200 ? unwrap(r.body) : {};

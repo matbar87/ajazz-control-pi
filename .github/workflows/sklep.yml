@@ -9,8 +9,35 @@ concurrency: sklep
 permissions:
   contents: write
 jobs:
+  # Moduły są niezależne od systemu i od siebie, więc przed publikacją sprawdza się te, które się zmieniły.
+  # Całość sprawdza osobno przepływ „Testy”.
   testy:
-    uses: ./.github/workflows/testy.yml
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-go@v7
+        with: { go-version-file: go.mod }
+      - run: |
+          python3 -m venv ~/v && ~/v/bin/pip -q install -r test/requirements.txt
+          sudo sysctl -w net.ipv4.ip_unprivileged_port_start=0
+      - name: Zmienione moduły
+        env:
+          PRZED: ${{ github.event.before || 'HEAD' }}
+          FAKES_PYTHON: /home/runner/v/bin/python
+        run: |
+          id=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/sklep" --jq .id || true)
+          lista=$([ -z "$id" ] || gh api --paginate "repos/$GITHUB_REPOSITORY/releases/$id/assets?per_page=100" --jq '.[].name')
+          moduly=$(python3 test/ktore.py zmienione "$PRZED" <<< "$lista")
+          echo "Sprawdzam: $moduly"
+          testy=$(python3 test/ktore.py moduly $moduly)
+          go test ./internal/lang
+          go test -v ./internal/modules -run "$testy"
   sklep:
     needs: testy
     runs-on: ubuntu-latest

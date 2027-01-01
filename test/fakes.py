@@ -383,16 +383,24 @@ class Internet(Web):
     def mi_call(self, region, path, a):
         if region == MI.get("broken") and "device_list" in path: raise ConnectionError("awaria regionu")
         if path in ("/home/device_list",): return {"list": [{k: v for k, v in d.items() if k not in ("v", "source")} for d in MI["devices"][:2]] if region == "de" else []}
-        if path == "/v2/homeroom/gethome": return {"homelist": [{"id": "55", "uid": 777, "name": "Dom"}] if region == "de" else []}
-        if path == "/v2/home/home_device_list": return {"device_info": [{k: v for k, v in d.items() if k not in ("v", "source")} for d in MI["devices"][1:]]}
+        # „where”: urządzenie jest tylko w domu udostępnionym (share, cnt), na osobnej liście (page) albo tylko w spisie pokoi (room)
+        some = lambda w: [{k: v for k, v in d.items() if k not in ("v", "source", "where")} for d in MI["devices"][1 if w == "" else 0:] if d.get("where", "") == w]
+        if path == "/v2/homeroom/gethome": return {"homelist": [{"id": "55", "uid": 777, "name": "Dom", "roomlist": [{"id": "1", "dids": [d["did"] for d in some("room")] + ["blt.9.none"] * bool(some("room"))}]}], "share_home_list": [{"id": "66", "uid": 888, "name": "Rodzice"}] if some("share") else []} if region == "de" else {"homelist": [{"id": "77", "uid": 777, "name": "Dawny"}] if region in ("cn", "us") and some("cn") else []}
+        if path == "/v2/user/get_device_cnt": return {"share": {"share_family": [{"home_id": 67, "home_owner": 889}] if region == "de" and some("cnt") else []}}
+        if path == "/v2/home/home_device_list":
+            l = some({(55, 777): "", (66, 888): "share", (67, 889): "cnt", (77, 777): "cn"}[a["home_id"], a["home_owner"]]); i = [d["did"] for d in l].index(a["start_did"]) + 1 if a.get("start_did") else 0
+            return {"device_info": l[i:i + 2], "has_more": len(l) > i + 2, "max_did": l[i:i + 2][-1]["did"] if l[i:] else ""}
+        if path == "/v2/home/device_list_page": return {"list": [d for d in some("room") if d["did"] in a["dids"]] if a.get("dids") else some("page") if region == "de" else []}
         if path == "/v2/device/blt_get_beaconkey" and a["did"] not in [d["did"] for d in MI["devices"]]: raise ConnectionError("nie ma takiego czujnika")
         if path == "/v2/device/blt_get_beaconkey": return {"beaconkey": MI.get("bkey") or "e9ea895fac7cca6d30532432a516f3a8"}
         if path == "/user/get_user_device_data": note("xiaomi historia", a["did"], a["key"]); return MI.get("hub", {}).get(a["did"], {}).get(a["key"], [])
-        if path.endswith("/GetSimpleSceneList"): assert a == {"app_version": 12, "get_type": 2, "home_id": "55", "owner_uid": 777}; return {"manual_scene_info_list": [{"scene_id": "9001", "name": "Odkurz kuchnię"}]}
+        if path.endswith("/GetSimpleSceneList"): assert a["home_id"] != "55" or a == {"app_version": 12, "get_type": 2, "home_id": "55", "owner_uid": 777}; return {} if a["home_id"] != "55" else {"manual_scene_info_list": [{"scene_id": "9001", "name": "Odkurz kuchnię"}]}
         if path.endswith("/NewRunScene"): note("xiaomi scena", json.dumps(a)); return True
         out = []
         for p in a["params"] if isinstance(a["params"], list) else [a["params"]]:
-            d = next(x for x in MI["devices"] if x["did"] == p["did"]); note("xiaomi chmura", path, json.dumps(p)); out.append({"did": p["did"], "siid": p["siid"], "piid": p["piid"], "code": -704042011} if d.get("source", 0) > a.get("datasource", 0) else mi_exec(d, path.split("miotspec/")[1].replace("prop/", ""), p))
+            d = next(x for x in MI["devices"] if x["did"] == p["did"])
+            if d.get("where") == "cn" and region != "us": d = dict(d, v={}, code=-704010000) # jest w dwóch regionach, a odczyty podaje jeden
+            note("xiaomi chmura", path, json.dumps(p)); out.append({"did": p["did"], "siid": p["siid"], "piid": p["piid"], "code": -704042011} if d.get("source", 0) > a.get("datasource", 0) else mi_exec(d, path.split("miotspec/")[1].replace("prop/", ""), p))
         return out[0] if path.endswith("action") else out
     def song(self, t): return {"name": t, "uri": "spotify:track:" + t, "artists": [{"name": "Zespół"}], "album": {"images": [{"url": "https://i.scdn.co/image/" + urllib.parse.quote(t), "width": 300}]}}
     def spotify(self, m, u, q, b=""):

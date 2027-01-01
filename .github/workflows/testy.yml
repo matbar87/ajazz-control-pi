@@ -10,6 +10,11 @@ jobs:
   testy:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # Testy modułów czekają głównie na udawane urządzenia, więc idą w częściach na osobnych maszynach.
+        zakres: [system, 1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -18,5 +23,8 @@ jobs:
           python3 -m venv ~/v && ~/v/bin/pip -q install -r test/requirements.txt
           test -z "$(gofmt -l .)" && go vet ./...
       - run: sudo sysctl -w net.ipv4.ip_unprivileged_port_start=0 # atrapy urządzeń słuchają na portach 80 i 443
-      - run: go test ./...
+      - if: matrix.zakres == 'system'
+        run: go test $(go list ./... | grep -v /internal/modules$)
+      - if: matrix.zakres != 'system'
+        run: go test -v ./internal/modules -run "$(python3 test/ktore.py czesc ${{ matrix.zakres }} 4)"
         env: { FAKES_PYTHON: /home/runner/v/bin/python }
