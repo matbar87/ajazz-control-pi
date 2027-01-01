@@ -25,7 +25,7 @@ async function api(method, path, data) {
   let r;
   try {
     r = await fetch('/api/' + path, { method, headers: { 'X-Ajazz': '1', 'Content-Type': 'application/json' }, body: data === undefined ? undefined : typeof data === 'string' ? data : JSON.stringify(data) });
-  } catch (e) { throw new Error('Brak połączenia z panelem'); }
+  } catch (e) { throw Object.assign(new Error('Brak połączenia z panelem'), { lost: true }); }
   const j = await r.json().catch(() => ({ error: 'Błąd ' + r.status }));
   if (r.status === 401) { boot(); throw new Error('Zaloguj się ponownie'); }
   if (!r.ok) throw new Error(cap(j.error));
@@ -828,13 +828,20 @@ function kept(id, s) {
 // Pokazuje kod QR i pyta moduł, czy został już zeskanowany.
 function scan(id, r) {
   return new Promise((ok, no) => {
-    const end = Date.now() + 180000;
-    const box = h('dialog.qr', { onclose: () => { box.remove(); ok(null); } }, h('h2', null, r.message), h('img', { alt: 'Kod QR', src: '/api/qr.png?' + new URLSearchParams({ text: r.qr }) }),
-      h('p.hint', null, 'Konfigurator jest otwarty na tym samym telefonie? Zapisz kod jako obraz i wczytaj go w skanerze aplikacji z galerii.'), h('a.btn', { href: '/api/qr.png?' + new URLSearchParams({ text: r.qr }), download: 'kod-qr.png' }, 'Zapisz kod jako obraz'), h('button.btn', { type: 'button', onclick: () => box.close() }, 'Anuluj'));
+    const end = Date.now() + 180000, src = '/api/qr.png?' + new URLSearchParams({ text: r.qr }); let lost = 0;
+    const code = h('input', { type: 'text', readonly: true, value: r.qr, onfocus: () => code.select() });
+    const box = h('dialog.qr', { onclose: () => { box.remove(); ok(null); } }, h('h2', null, r.message), h('img', { alt: 'Kod QR', src }), r.help && h('p.hint', null, r.help),
+      h('h3', null, 'Masz tylko ten telefon?'), h('ol.hint', null, h('li', null, 'Zapisz kod jako obraz albo zrób zrzut ekranu.'), h('li', null, 'W skanerze aplikacji dotknij ikony galerii i wybierz ten obraz.'), h('li', null, 'Potwierdź i wróć tutaj. Kod jest ważny około 3 minut.')),
+      h('a.btn.main', { href: src, download: 'kod-qr.png' }, 'Zapisz kod jako obraz'),
+      h('details', null, h('summary', null, 'Treść kodu'), h('div.col', null, code, h('button.btn.small', { type: 'button', onclick: e => { code.focus(); code.select(); e.target.textContent = document.execCommand('copy') ? 'Skopiowano' : 'Zaznacz i skopiuj ręcznie'; } }, 'Kopiuj'))),
+      h('button.btn', { type: 'button', onclick: () => box.close() }, 'Anuluj'));
     document.body.append(box); box.showModal();
     const ask = async () => {
       if (!box.open) return;
-      let x; try { x = await api('POST', `modules/${id}/setup/${r.then}`, {}); } catch (e) { no(e); return box.close(); }
+      let x; try { x = await api('POST', `modules/${id}/setup/${r.then}`, {}); } catch (e) {
+        if (e.lost && lost++ < 10) return setTimeout(ask, 2500); // telefon usypia stronę, gdy na wierzchu jest inna aplikacja
+        no(e); return box.close();
+      }
       if (!x || !x.wait) { ok(x || {}); return box.close(); }
       if (Date.now() > end) { no(new Error('Kod stracił ważność. Spróbuj jeszcze raz')); return box.close(); }
       setTimeout(ask, 2500);

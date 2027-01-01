@@ -73,7 +73,7 @@ Hasła nie wracają do przeglądarki. Zmiana ustawień uruchamia moduł od nowa.
 | `level(id, level, value)` | pokrętło lub suwak ustawia poziom; wysyłana jest zawsze ostatnia wartość |
 | `play(id, media)` | *api 2*: inny moduł chce odtworzyć `media.url` (`type`, `title`) na głośniku, który ma `plays: true` |
 | `suggest(field, text, form)` | użytkownik pisze w polu z `suggest: true`; zwróć listę `{ value, label, note, row }` albo `null`, gdy tekst jest za krótki. `field` to `id` pola, a w liście z `columns` `id.numer`, wtedy `form.row` to cały wiersz, a `row` w podpowiedzi wypełnia go w całości |
-| `setup(step, input)` | użytkownik nacisnął przycisk z `setup`; zwróć `{ message: '…' }` albo `{ message, open: 'https://…' }`; *api 3*: `{ message, qr: 'tekst', then: 'krok' }` pokazuje kod QR i co 2,5 s woła `setup('krok')`, dopóki ten zwraca `{ wait: true }` |
+| `setup(step, input)` | użytkownik nacisnął przycisk z `setup`; zwróć `{ message: '…' }` albo `{ message, open: 'https://…' }`; *api 3*: `{ message, qr: 'tekst', then: 'krok' }` pokazuje kod QR i co 2,5 s woła `setup('krok')`, dopóki ten zwraca `{ wait: true }`; `help` dopisuje pod kodem, gdzie go zeskanować. Odpowiedź może nie dojść do przeglądarki, więc wynik ostatniego kroku zwróć też przy ponownym pytaniu |
 
 Polecenie musi skończyć się w 10 sekund. Moduł, który zajmie procesor na dłużej niż 10 sekund, zostanie zatrzymany
 i uruchomiony ponownie.

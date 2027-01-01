@@ -347,14 +347,20 @@ async function startLogin(code) {
   if (!/^\w{3,40}$/.test(code)) throw new Error('Wpisz kod użytkownika z aplikacji Smart Life');
   const j = await askQR(`${QR}?clientid=${CLIENT}&usercode=${code}&schema=haauthorize`, 'POST');
   if (!j.success || !j.result || !j.result.qrcode) throw new Error('Tuya nie przyjęła kodu użytkownika: ' + (j.msg || j.code));
-  login = { code, token: j.result.qrcode };
-  return { qr: 'tuyaSmart--qrLogin?token=' + login.token, then: 'scan', message: 'Zeskanuj ten kod w aplikacji Smart Life i potwierdź' };
+  login = { code, token: j.result.qrcode }; done = null;
+  return { qr: 'tuyaSmart--qrLogin?token=' + login.token, then: 'scan', message: 'Zeskanuj ten kod w aplikacji Smart Life i potwierdź', help: 'Skaner jest w samej aplikacji Smart Life: na ekranie głównym dotknij plusa w rogu, a potem ikony skanowania. Osobna aplikacja do kodów nie jest potrzebna.' };
 }
+let done = null; // wynik zostaje, bo telefon mógł nie odebrać odpowiedzi
 async function finishLogin() {
+  if (done) return done;
   if (!login) throw new Error('Zacznij łączenie od nowa');
   const j = await askQR(`${QR}/${encodeURIComponent(login.token)}?clientid=${CLIENT}&usercode=${login.code}`, 'GET');
+  if (done) return done;
   if (!j.success || !j.result || !j.result.access_token) return { wait: true };
-  const a = j.result; login = null;
+  login = null;
+  return done = collect(j.result);
+}
+async function collect(a) {
   const list = [];
   for (const h of await share(a, 'GET', '/v1.0/m/life/users/homes') || []) list.push(...(await share(a, 'GET', '/v1.0/m/life/ha/home/devices', { homeId: String(h.ownerId) }) || []));
   // Klucze już są, więc dostęp do konta nie jest dłużej potrzebny.

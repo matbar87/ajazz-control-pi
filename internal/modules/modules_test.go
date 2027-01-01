@@ -999,6 +999,7 @@ func TestTuyaAccount(t *testing.T) {
 	}
 	fake(t, obj{"tuyaqr": obj{"scanned": true}})
 	r.setup("tuya", "scan", nil, "Połączone urządzenia: 5. Pominięto urządzenia za bramką (Zigbee, Bluetooth): 1.")
+	r.setup("tuya", "scan", nil, "Połączone urządzenia: 5") // telefon nie odebrał odpowiedzi i pyta jeszcze raz
 	if fake(t, nil)["tuyaqr"]["expired"] != true {
 		t.Error("panel nie wylogował się z konta")
 	}

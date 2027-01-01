@@ -98,6 +98,7 @@ header .st{display:flex;align-items:center;gap:8px;font-size:14px;color:#C3CCD2}
 .sw .own.on,.sw .own:focus-within{box-shadow:0 0 0 2px var(--card),0 0 0 5px var(--blue)}
 .sw .auto{width:auto;height:38px;padding:0 12px}
 dialog.qr{border:0;border-radius:12px;padding:24px;max-width:min(400px,92vw);text-align:center;background:var(--card);color:inherit}
+dialog.qr h3{margin-top:20px}dialog.qr ol{text-align:left;margin:8px 0;padding-left:22px}dialog.qr details{margin-top:8px;text-align:left}
 dialog.qr::backdrop{background:#000a}
 dialog.qr img{width:min(280px,70vw);image-rendering:pixelated;margin:12px auto;display:block}
 .sw img{width:100%;height:100%;display:block}
