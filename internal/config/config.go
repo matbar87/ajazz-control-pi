@@ -95,7 +95,8 @@ type Panel struct {
 	SaverMin   int       `json:"saverMin"` // wygaszacz po tylu minutach, 0 = nigdy
 	SaverDay   int       `json:"saverDay"` // jasność wygaszacza w dzień i w nocy, w procentach
 	SaverNight int       `json:"saverNight"`
-	NightFrom  int       `json:"nightFrom"` // godziny; równe oznaczają, że nocy nie ma
+	SaverCover bool      `json:"saverCover,omitempty"` // gdy gra muzyka, wygaszacz sam pokazuje dużą okładkę
+	NightFrom  int       `json:"nightFrom"`            // godziny; równe oznaczają, że nocy nie ma
 	NightTo    int       `json:"nightTo"`
 	WakeActs   bool      `json:"wakeActs"`
 	LockAuto   bool      `json:"lockAuto,omitempty"` // blokuj panel, gdy włącza się wygaszacz albo gasną ekrany

@@ -128,7 +128,8 @@ Panel o nazwie „Kuchnia” otwiera się pod `http://klikaros-kuchnia.local`, a
 - **Okładki** z Sonos i Spotify: okładka tego, co gra, może być na klawiszu, a przy wybieraniu utworu lub albumu
   pokrętłem zajmuje cztery klawisze, obok tytułu i wykonawcy.
 - **Wygaszacz** po minucie bez używania pokazuje datę, godzinę, pogodę i okładkę. Klawisze, czas i jasność w dzień
-  oraz w nocy zmienisz w „Układ”, „Wygaszacz”. Naciśnięcie czegokolwiek wraca na ostatnią stronę.
+  oraz w nocy zmienisz w „Układ”, „Wygaszacz”. Naciśnięcie czegokolwiek wraca na ostatnią stronę,
+  a naciśnięcie klawisza z okładką powiększa ją i pokazuje tytuł. Duża okładka może też pojawiać się sama, gdy gra muzyka.
 - **Blokada panelu** pod klawiszem z kłódką: widać wygaszacz, a klawisze i pokrętła nic nie robią. Odblokowuje
   naciśnięcie czterech klawiszy po kolei, według numerów pokazanych na panelu albo własnego kodu. Zapomniany kod nie
   przeszkadza, bo panel odblokujesz też w przeglądarce.

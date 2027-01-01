@@ -9,6 +9,7 @@ import (
 
 	"github.com/matbar87/klikaros/internal/config"
 	"github.com/matbar87/klikaros/internal/lang"
+	"github.com/matbar87/klikaros/internal/panel"
 	"github.com/matbar87/klikaros/internal/render"
 )
 
@@ -73,8 +74,7 @@ func (e *Engine) showCard(c card, d time.Duration) {
 	e.touch()
 }
 
-func (e *Engine) cardLooks() []render.Look {
-	c := e.card
+func (e *Engine) cardLooks(c card) []render.Look {
 	x, _ := e.entity(c.entity)
 	o := Looks{{State: "info", Icon: cmp.Or(x.Icon, "note"), Label: x.Name}, {}, {State: "info", Text: c.item.Name}, {}, {}, {State: "info", Text: c.item.Detail, Label: c.note}}
 	if o[5].Text == "" {
@@ -101,6 +101,68 @@ func (e *Engine) showCover(entity string) error {
 	}
 	e.showCard(card{entity: entity, item: *x.Card}, coverTime)
 	return nil
+}
+
+// poster to okładka zamiast zwykłego wygaszacza: po naciśnięciu jej klawisza albo sama, jeśli tak jest ustawione.
+// Wymaga trzymania mu.
+func (e *Engine) poster() (card, bool) {
+	id := e.cover
+	if id == "" && e.pcfg.SaverCover && !e.noCover {
+		id = playing
+	}
+	x, ok := e.entity(id)
+	if !e.saver || !ok || x.State == "offline" || x.Card == nil {
+		return card{}, false
+	}
+	return card{entity: id, item: *x.Card}, true
+}
+
+// posterInput obsługuje wygaszacz i mówi, czy to już wszystko; wymaga trzymania mu.
+func (e *Engine) posterInput(ev panel.Event) bool {
+	_, big := e.poster()
+	defer e.touch()
+	if ev.Kind == panel.Turn { // działa od razu, a okładka znika dopiero przy zmianie strony, w goTo
+		if !big {
+			e.saver, e.cover, e.noCover = false, "", false
+		}
+		return false
+	}
+	if big {
+		if b := e.browse; b != nil && !b.picked && ev.Kind == panel.Knob && ev.Index == b.knob {
+			return false // zatwierdza to, co widać
+		}
+		e.dropBrowse()
+		e.overlay, e.cover, e.noCover = nil, "", true
+		return true
+	}
+	if keys := e.layout.Saver.Keys; ev.Kind == panel.Key && ev.Index < len(keys) && keys[ev.Index] != nil {
+		id := keys[ev.Index].Entity
+		if x, ok := e.entity(id); ok && x.Kind == "cover" && x.State != "offline" && x.Card != nil {
+			e.cover = id
+			return true
+		}
+	}
+	e.saver, e.cover, e.noCover = false, "", false
+	return true
+}
+
+// posterTick zapomina o wyborze, gdy wygaszacz zniknął albo od minuty jest cicho; wymaga trzymania mu.
+func (e *Engine) posterTick(now time.Time) {
+	if e.cover == "" && !e.noCover {
+		e.heard = now
+		return
+	}
+	_, on := e.playing()
+	if e.cover != "" && e.cover != playing { // tu liczy się tylko ten odtwarzacz
+		on = e.entities[e.cover].State == "info"
+	}
+	if on {
+		e.heard = now
+	}
+	if !e.saver || now.Sub(e.heard) > time.Minute {
+		e.cover, e.noCover = "", false
+		e.touch()
+	}
 }
 
 // followed pokazuje okładkę utworu, na który przełączyło pokrętło; wymaga trzymania mu.

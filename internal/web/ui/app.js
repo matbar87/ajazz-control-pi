@@ -523,6 +523,8 @@ function saverSettings() {
   const hour = (label, id) => field(label, select(Array.from({ length: 24 }, (_, i) => [i, i + ':00']), p[id], v => save({ [id]: +v })));
   return h('div.saver.col', null,
     h('p.dim', null, tr('Naciśnięcie czegokolwiek tylko wyłącza wygaszacz i pokazuje ostatnio używaną stronę. Pokrętło działa od razu.')),
+    h('p.dim', null, tr('Klawisz z okładką jest wyjątkiem: powiększa ją i pokazuje tytuł. Następne naciśnięcie czegokolwiek wraca do wygaszacza.')),
+    h('label.check', null, h('input', { type: 'checkbox', checked: !!p.saverCover, onchange: e => save({ saverCover: e.target.checked }) }), tr('Pokazuj dużą okładkę sam, gdy gra muzyka')),
     field(tr('Włącz wygaszacz po'), select([[1, tr('minucie')], [2, tr('2 minutach')], [5, tr('5 minutach')], [10, tr('10 minutach')], [20, tr('20 minutach')], [0, tr('nigdy')]], p.saverMin, v => save({ saverMin: +v }))),
     bar(tr('Jasność w dzień'), 'saverDay'), bar(tr('Jasność w nocy'), 'saverNight'),
     h('div.row', null, hour(tr('Noc od'), 'nightFrom'), hour(tr('Noc do'), 'nightTo')), lockSettings(true));

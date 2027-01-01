@@ -115,6 +115,8 @@ export default {
  "Blokuj sam, gdy włącza się wygaszacz lub gasną ekrany": "Lock automatically when the screensaver starts or the screens turn off",
  "Dodaj klawisz z kłódką": "Add a padlock key",
  "Naciśnięcie czegokolwiek tylko wyłącza wygaszacz i pokazuje ostatnio używaną stronę. Pokrętło działa od razu.": "Pressing anything only stops the screensaver and shows the last used page. A knob works right away.",
+ "Klawisz z okładką jest wyjątkiem: powiększa ją i pokazuje tytuł. Następne naciśnięcie czegokolwiek wraca do wygaszacza.": "The key with the cover is an exception: it enlarges the cover and shows the title. The next press of anything returns to the screensaver.",
+ "Pokazuj dużą okładkę sam, gdy gra muzyka": "Show the large cover automatically when music plays",
  "Włącz wygaszacz po": "Start the screensaver after",
  "minucie": "1 minute",
  "2 minutach": "2 minutes",

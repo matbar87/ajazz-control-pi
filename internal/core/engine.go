@@ -72,6 +72,9 @@ type Engine struct {
 	offLast     int             // ostatnio wybrany czas w sekundach
 	dial        *dial           // ustawianie czasu minutnika
 	saver       bool            // widać wygaszacz
+	cover       string          // urządzenie, którego dużą okładkę widać zamiast zwykłego wygaszacza
+	noCover     bool            // ktoś ją zamknął, więc sama nie wraca
+	heard       time.Time       // kiedy ostatnio coś grało, gdy cover albo noCover
 	locked      bool            // panel jest zablokowany; wtedy saver jest zawsze włączony
 	unlocking   *lockView       // zamiast wygaszacza widać informację o blokadzie albo odblokowywanie
 	wrong       int             // złe kody pod rząd
@@ -480,7 +483,7 @@ func (e *Engine) current(now time.Time) []render.Look {
 	}
 	if e.overlay != nil && now.Before(e.overEnd) {
 		if e.card != nil {
-			return e.cardLooks()
+			return e.cardLooks(*e.card)
 		}
 		return e.near(*e.overlay)
 	}
@@ -491,6 +494,9 @@ func (e *Engine) current(now time.Time) []render.Look {
 	}
 	if e.saver {
 		l := e.saverLooks()
+		if c, ok := e.poster(); ok {
+			l = e.cardLooks(c)
+		}
 		l[e.shape.Cols-1].Lock = e.locked
 		return l
 	}
@@ -690,6 +696,7 @@ func (e *Engine) Run(ctx context.Context) {
 					e.touch()
 				}
 			}
+			e.posterTick(now)
 			idle := e.pcfg.SleepMin > 0 && now.Sub(e.lastInput) > time.Duration(e.pcfg.SleepMin)*time.Minute
 			if !idle && !e.saver && !e.asleep && e.edit == nil && e.calib == nil && e.dial == nil && e.control == nil && e.pcfg.SaverMin > 0 && now.Sub(e.lastInput) > time.Duration(e.pcfg.SaverMin)*time.Minute {
 				e.saver = true
@@ -967,9 +974,7 @@ func (e *Engine) Input(ev panel.Event) {
 		return
 	}
 	if e.saver && !e.asleep && down {
-		e.saver = false // obrót od razu działa, np. zmienia głośność, a naciśnięcie tylko odsłania stronę
-		e.touch()
-		if ev.Kind != panel.Turn {
+		if e.posterInput(ev) {
 			e.swallow[id] = !moves
 			e.mu.Unlock()
 			return
@@ -1196,6 +1201,9 @@ func (e *Engine) goTo(i int) {
 	}
 	n := len(e.layout.Pages)
 	e.page = ((i % n) + n) % n
+	if _, big := e.poster(); big && !e.locked {
+		e.saver, e.cover, e.noCover = false, "", false
+	}
 	e.overlay, e.dial, e.control = nil, nil, nil
 	e.dropBrowse()
 	clear(e.failed)

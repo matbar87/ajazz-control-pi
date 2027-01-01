@@ -127,7 +127,8 @@ A panel named "Kitchen" opens at `http://klikaros-kitchen.local`, and `http://kl
 - **Covers** from Sonos and Spotify: the cover of what is playing can be shown on a key. When you pick a track or album
   with a knob, it takes up four keys, next to the title and artist.
 - **Screensaver:** after a minute without use it shows the date, time, weather and cover. Change its keys, delay and the brightness by day
-  and at night in *Layout*, *Screensaver*. Pressing anything goes back to the last page.
+  and at night in *Layout*, *Screensaver*. Pressing anything goes back to the last page,
+  and pressing the key with the cover enlarges it and shows the title. The large cover can also appear by itself when music plays.
 - **Panel lock** under a padlock key: you see the screensaver, and the keys and knobs do nothing. Press four keys in order to unlock it,
   following numbers shown on the panel or your own code. A forgotten code is no problem, because you can also unlock the panel in the browser.
 - **Setup on the panel itself:** hold the middle round button for 2 seconds, then press a key. On a screen without buttons hold an empty key.

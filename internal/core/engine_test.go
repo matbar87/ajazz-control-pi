@@ -1128,6 +1128,115 @@ func TestSaver(t *testing.T) {
 	}
 }
 
+// Okładka na wygaszaczu: klawisz ją powiększa, tytuł się odświeża, a naciśnięcie czegokolwiek wraca do wygaszacza.
+func TestPoster(t *testing.T) {
+	e, _, _ := setup(t, true)
+	e.Picture = func(mod, url string) string { return url }
+	play := func(state, name string) {
+		x := Entity{ID: "okl", Name: "Okładka", Kind: "cover", State: state, Label: name}
+		if name != "" {
+			x.Card = &Item{Name: name, Detail: "Wykonawca", Art: name}
+		}
+		e.SetEntities("m", []Entity{{ID: "lampa", Name: "Lampa", State: "on", Levels: []Level{{ID: "jasnosc", Value: 40}}}, x})
+	}
+	saver := func() {
+		t.Helper()
+		if err := e.Do(config.Action{Entity: "core:panel", Do: "saver"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	big := func(name string) bool {
+		l := e.View().Looks
+		return e.View().Saver && l[2].Text == name && l[5].Text == "Wykonawca" && l[0].Icon == name && l[0].Part == 1 && l[4].Part == 4
+	}
+	small := func() bool { v := e.View(); return v.Saver && v.Looks[0].Big != "" }
+	play("info", "Jeden")
+	saver()
+	if !small() {
+		t.Fatalf("bez opcji od razu widać okładkę: %+v", e.View().Looks)
+	}
+	e.press(panel.Key, 5, 0)
+	if !big("Jeden") {
+		t.Fatalf("po naciśnięciu okładki: %+v", e.View().Looks)
+	}
+	if play("info", "Dwa"); !big("Dwa") {
+		t.Error("nowy utwór")
+	}
+	e.Input(panel.Event{Kind: panel.Turn, Index: 1, Delta: 1})
+	if !e.View().Saver {
+		t.Error("obrót pokrętła zamknął okładkę")
+	}
+	if err := e.Do(config.Action{Entity: "core:nav", Do: "next"}); err != nil {
+		t.Fatal(err)
+	}
+	if e.View().Saver {
+		t.Error("zmiana strony pod okładką")
+	}
+	saver()
+	e.press(panel.Key, 5, 0)
+	e.mu.Lock()
+	e.cover = "m:okl" // klawisz tego jednego odtwarzacza, a gra inny
+	e.mu.Unlock()
+	e.SetEntities("m", []Entity{{ID: "okl", Kind: "cover", State: "off", Card: &Item{Name: "Dwa"}}, {ID: "inny", Kind: "cover", State: "info", Card: &Item{Name: "Inny"}}})
+	e.mu.Lock()
+	e.posterTick(time.Now().Add(2 * time.Minute))
+	kept := e.cover
+	e.cover = playing
+	e.mu.Unlock()
+	if kept != "" {
+		t.Error("okładka zatrzymanego odtwarzacza została")
+	}
+	play("info", "Dwa")
+	for _, kind := range []panel.Kind{panel.Key, panel.Round, panel.Knob} {
+		if e.press(kind, 1, 0); !small() {
+			t.Errorf("wyjście, %v: %+v", kind, e.View())
+		}
+		e.press(panel.Key, 5, 0)
+	}
+	if play("off", ""); !small() {
+		t.Error("okładka w ciszy")
+	}
+	e.press(panel.Key, 5, 0) // nie ma czego powiększyć
+	if e.View().Saver {
+		t.Error("naciśnięcie w ciszy nie wyłączyło wygaszacza")
+	}
+
+	if err := e.Cfg.Update(func(c *config.Config) error { c.Panel.SaverCover = true; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	e.Reload()
+	if saver(); !small() {
+		t.Error("okładka sama, choć nic nie gra")
+	}
+	if play("info", "Trzy"); !big("Trzy") {
+		t.Error("okładka nie pokazała się sama")
+	}
+	if e.press(panel.Key, 0, 0); !small() {
+		t.Error("zamknięta okładka")
+	}
+	if play("info", "Cztery"); !small() {
+		t.Error("zamknięta okładka wróciła z następnym utworem")
+	}
+	e.press(panel.Key, 0, 0)
+	if e.View().Saver {
+		t.Error("drugie naciśnięcie nie pokazało strony")
+	}
+	if saver(); !big("Cztery") {
+		t.Error("przy następnym wygaszaczu")
+	}
+	if err := e.Do(config.Action{Entity: "core:lock", Do: "lock"}); err != nil {
+		t.Fatal(err)
+	}
+	if !big("Cztery") || !e.View().Looks[2].Lock {
+		t.Error("okładka na zablokowanym panelu")
+	}
+	e.press(panel.Key, 5, 0)
+	if v := e.View(); !v.Locked || big("Cztery") {
+		t.Error("zablokowany panel po naciśnięciu")
+	}
+	saved(t, e, true)
+}
+
 func TestDial(t *testing.T) {
 	e, m, _ := setup(t, true)
 	set := func(state string) {
