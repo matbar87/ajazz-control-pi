@@ -1,3 +1,7 @@
+1.5.0
+- Blokada panelu: nowy klawisz z kłódką włącza wygaszacz i wyłącza klawisze oraz pokrętła. Żeby odblokować, naciśnij cztery klawisze po kolei.
+- Numery do naciśnięcia pokazuje panel albo ustawiasz własny kod. Panel może też blokować się sam razem z wygaszaczem. Układ, Wygaszacz, Blokada panelu.
+
 1.4.9
 - Tuya: po zgodzie w aplikacji Smart Life panel łączy się sam, także wtedy, gdy telefon zamknie w tym czasie jego stronę.
 - Tuya: pod kodem QR jest instrukcja, jak wczytać go na tym samym telefonie, oraz treść kodu do skopiowania.

@@ -101,6 +101,8 @@ func (e *Engine) free() error {
 		return errors.New("na panelu trwa ustawianie klawiszy")
 	case e.calib != nil:
 		return errors.New("na panelu trwa kalibracja")
+	case e.locked:
+		return errors.New("panel jest zablokowany")
 	}
 	return nil
 }

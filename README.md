@@ -53,6 +53,9 @@ hasło awaryjne jest w pliku `HASLO.txt` na karcie.
   pokrętłem zajmuje cztery klawisze, obok tytułu i wykonawcy.
 - **Wygaszacz** po minucie bez używania pokazuje datę, godzinę, pogodę i okładkę. Klawisze, czas i jasność w dzień
   oraz w nocy zmienisz w „Układ”, „Wygaszacz”. Naciśnięcie czegokolwiek wraca na ostatnią stronę.
+- **Blokada panelu** pod klawiszem z kłódką: widać wygaszacz, a klawisze i pokrętła nic nie robią. Odblokowuje
+  naciśnięcie czterech klawiszy po kolei, według numerów pokazanych na panelu albo własnego kodu. Zapomniany kod nie
+  przeszkadza, bo panel odblokujesz też w przeglądarce.
 - **Ustawianie na samym panelu:** przytrzymaj środkowy okrągły przycisk przez 2 sekundy, a potem naciśnij klawisz.
   Na wolnym wybierasz moduł i urządzenie, a zajęty możesz zmienić, przenieść, usunąć albo ustawić jego działanie i wygląd.
   Każdy wybór zapisuje się od razu. Lewy dolny klawisz i lewy przycisk cofają, a pokrętła przewijają strony.

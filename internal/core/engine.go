@@ -67,6 +67,11 @@ type Engine struct {
 	offLast     int                  // ostatnio wybrany czas w sekundach
 	dial        *dial                // ustawianie czasu minutnika
 	saver       bool                 // widać wygaszacz
+	locked      bool                 // panel jest zablokowany; wtedy saver jest zawsze włączony
+	unlocking   *lockView            // zamiast wygaszacza widać informację o blokadzie albo odblokowywanie
+	wrong       int                  // złe kody pod rząd
+	lockSave    sync.Mutex           // zapisy blokady po kolei, ostatni z aktualnym stanem
+	lockedOut   time.Time            // do kiedy nie można próbować dalej
 	lastInput   time.Time
 	swallow     map[string]bool // naciśnięcia, które tylko obudziły panel
 	holds       map[string]*hold
@@ -106,6 +111,8 @@ func New(cfg *config.Store) *Engine {
 		jobs: map[string]*levelJob{}, swallow: map[string]bool{}, holds: map[string]*hold{},
 		subs: map[chan struct{}]bool{}, dirty: make(chan struct{}, 1), offAt: map[string]time.Time{}, offLast: 1800, lastInput: time.Now(),
 	}
+	e.locked = cfg.Get().Locked
+	e.saver = e.locked
 	e.Reload()
 	return e
 }
@@ -147,7 +154,7 @@ func (e *Engine) glow() int {
 	switch {
 	case e.asleep:
 		return 0
-	case e.saver && e.takeover == nil && e.alert == nil && e.overlay == nil && e.edit == nil && e.calib == nil:
+	case e.saver && e.unlocking == nil && e.takeover == nil && e.alert == nil && e.overlay == nil && e.edit == nil && e.calib == nil:
 		if e.pcfg.Night(time.Now().In(e.loc).Hour()) {
 			return e.pcfg.SaverNight
 		}
@@ -198,6 +205,11 @@ func (e *Engine) refreshCore() {
 		Levels:  []Level{brightness(e.pcfg.Brightness)}})
 	add(Entity{ID: "lights", Name: "Zgaś światła", Kind: "scene", State: "info", Icon: "power",
 		Actions: []Choice{{ID: "run", Label: "Zgaś wszystkie lampy"}}})
+	lock := Entity{ID: "lock", Name: "Blokada panelu", Kind: "button", State: "info", Icon: "lock", Label: "Zablokuj", Status: "Wyłączona", Actions: []Choice{{ID: "lock", Label: "Zablokuj panel"}}}
+	if e.locked {
+		lock.State, lock.Label, lock.Status = "on", "Zablokowany", "Włączona"
+	}
+	add(lock)
 	now := time.Now().In(e.loc)
 	day := []string{"niedziela", "poniedz.", "wtorek", "środa", "czwartek", "piątek", "sobota"}[now.Weekday()]
 	add(Entity{ID: "clock", Name: "Zegar", Kind: "value", State: "info", Icon: "clock", Big: now.Format("15:04"), Label: day})
@@ -403,6 +415,9 @@ func (e *Engine) current(now time.Time) Looks {
 	if e.dial != nil {
 		return e.dialLooks()
 	}
+	if e.unlocking != nil {
+		return e.lockLooks(now)
+	}
 	if e.overlay != nil && now.Before(e.overEnd) {
 		if e.card != nil {
 			return e.cardLooks()
@@ -415,7 +430,9 @@ func (e *Engine) current(now time.Time) Looks {
 		return e.gridLooks(tiles)
 	}
 	if e.saver {
-		return e.saverLooks()
+		l := e.saverLooks()
+		l[2].Lock = e.locked
+		return l
 	}
 	var out Looks
 	for i, k := range e.layout.Pages[e.page].Keys {
@@ -437,6 +454,7 @@ type View struct {
 	Asleep   bool   `json:"asleep"`
 	Takeover bool   `json:"takeover"`
 	Saver    bool   `json:"saver,omitempty"`
+	Locked   bool   `json:"locked,omitempty"`
 	Editing  bool   `json:"editing,omitempty"` // trwa ustawianie na panelu
 	Layout   int    `json:"layout"`            // zmienia się, gdy układ zapisano na panelu
 	Calib    *Calib `json:"calib,omitempty"`
@@ -445,7 +463,7 @@ type View struct {
 func (e *Engine) View() View {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	v := View{Version: e.version, Page: e.layout.Pages[e.page].ID, Looks: e.current(time.Now()), Asleep: e.asleep, Takeover: e.takeover != nil, Saver: e.saver, Editing: e.edit != nil, Layout: e.layoutRev}
+	v := View{Version: e.version, Page: e.layout.Pages[e.page].ID, Looks: e.current(time.Now()), Asleep: e.asleep, Takeover: e.takeover != nil, Saver: e.saver, Locked: e.locked, Editing: e.edit != nil, Layout: e.layoutRev}
 	if v.Takeover {
 		v.Looks = Looks{} // kod dostępu nie może trafić do przeglądarki
 	}
@@ -517,7 +535,8 @@ func (e *Engine) sleep() {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if !e.asleep && e.takeover == nil {
-		e.asleep, e.dial, e.control = true, nil, nil
+		e.autoLock()
+		e.asleep, e.dial, e.control, e.unlocking = true, nil, nil, nil
 		e.touch()
 	}
 }
@@ -569,6 +588,15 @@ func (e *Engine) Run(ctx context.Context) {
 				e.closeControl()
 				e.touch()
 			}
+			if e.unlocking != nil {
+				if now.Sub(e.lastInput) > lockIdle {
+					e.unlocking = nil
+					e.touch()
+				} else if now.Second() != second && now.Before(e.lockedOut.Add(time.Second)) { // widać, ile trzeba czekać
+					second = now.Second()
+					e.touch()
+				}
+			}
 			if e.edit != nil && !e.edit.title.IsZero() && now.After(e.edit.title) {
 				e.edit.title, e.edit.bad = time.Time{}, false
 				e.touch()
@@ -583,6 +611,7 @@ func (e *Engine) Run(ctx context.Context) {
 			idle := e.pcfg.SleepMin > 0 && now.Sub(e.lastInput) > time.Duration(e.pcfg.SleepMin)*time.Minute
 			if !idle && !e.saver && !e.asleep && e.edit == nil && e.calib == nil && e.dial == nil && e.control == nil && e.pcfg.SaverMin > 0 && now.Sub(e.lastInput) > time.Duration(e.pcfg.SaverMin)*time.Minute {
 				e.saver = true
+				e.autoLock()
 				e.touch()
 			}
 			e.mu.Unlock()
@@ -824,6 +853,13 @@ func (e *Engine) Input(ev panel.Event) {
 		e.mu.Unlock()
 		return
 	}
+	if e.locked {
+		if down && (ev.Kind != panel.Turn || ev.Delta != 0) {
+			e.lockInput(ev)
+		}
+		e.mu.Unlock()
+		return
+	}
 	if e.saver && !e.asleep && down {
 		e.saver = false // obrót od razu działa, np. zmienia głośność, a naciśnięcie tylko odsłania stronę
 		e.touch()
@@ -1019,7 +1055,7 @@ func (e *Engine) show(o Looks) {
 func (e *Engine) wake() {
 	e.lastInput = time.Now()
 	if e.asleep {
-		e.asleep, e.saver, e.shown = false, false, nil // po obudzeniu od razu widać stronę
+		e.asleep, e.saver, e.shown = false, e.locked, nil // po obudzeniu od razu widać stronę
 		e.touch()
 	}
 }
@@ -1121,6 +1157,16 @@ func (e *Engine) doCore(id string, a config.Action, depth int) error {
 			}
 		}
 		return errors.New("nie ma takiej strony")
+	case "lock":
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		if a.Do == "unlock" { // z przeglądarki, np. gdy ktoś zapomniał kodu
+			e.unlock()
+			e.wake()
+			return nil
+		}
+		e.wake()
+		return e.lock()
 	case "panel":
 		if a.Do == "sleep" {
 			e.sleep()
@@ -1129,6 +1175,10 @@ func (e *Engine) doCore(id string, a config.Action, depth int) error {
 		if a.Do == "saver" {
 			e.mu.Lock()
 			defer e.mu.Unlock()
+			if e.locked || e.pcfg.LockAuto {
+				e.wake()
+				return e.lock()
+			}
 			if err := e.free(); err != nil {
 				return err
 			}
@@ -1140,8 +1190,8 @@ func (e *Engine) doCore(id string, a config.Action, depth int) error {
 		if a.Do == "setup" {
 			e.mu.Lock()
 			defer e.mu.Unlock()
-			if e.takeover != nil || e.calib != nil {
-				return errors.New("panel pokazuje teraz coś innego")
+			if err := e.free(); err != nil && e.edit == nil {
+				return err
 			}
 			e.startEdit()
 			return nil

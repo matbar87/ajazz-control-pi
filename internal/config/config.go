@@ -95,6 +95,8 @@ type Panel struct {
 	NightFrom  int       `json:"nightFrom"` // godziny; równe oznaczają, że nocy nie ma
 	NightTo    int       `json:"nightTo"`
 	WakeActs   bool      `json:"wakeActs"`
+	LockAuto   bool      `json:"lockAuto,omitempty"` // blokuj panel, gdy włącza się wygaszacz albo gasną ekrany
+	LockCode   string    `json:"lockCode,omitempty"` // numery klawiszy do odblokowania; "" = panel pokazuje je sam
 	Fill       string    `json:"fill,omitempty"`     // "" = całe klawisze, FillTiles albo FillOld
 	IconSize   int       `json:"iconSize,omitempty"` // bok rysunku w pikselach; 0 = na cały klawisz
 	ShiftX     int       `json:"shiftX,omitempty"`   // przesunięcie wszystkich rysunków w prawo i w dół
@@ -104,6 +106,12 @@ type Panel struct {
 	Rotate     *int      `json:"rotate,omitempty"`
 	Theme      string    `json:"theme,omitempty"` // motyw ikon
 }
+
+// CodeLen to liczba klawiszy, które odblokowują panel.
+const CodeLen = 4
+
+// CodeOK mówi, czy kod da się nacisnąć: cztery cyfry od 1 do 6 albo nic.
+func CodeOK(s string) bool { return s == "" || len(s) == CodeLen && strings.Trim(s, "123456") == "" }
 
 // MaxFit to największa poprawka klawisza w pikselach.
 const MaxFit = 12
@@ -172,6 +180,7 @@ type Config struct {
 	Updates  Updates            `json:"updates"`
 	Password string             `json:"password,omitempty"` // skrót hasła
 	TimeZone string             `json:"timeZone"`
+	Locked   bool               `json:"locked,omitempty"` // panel jest zablokowany, także po ponownym uruchomieniu
 }
 
 // Night mówi, czy o tej godzinie wygaszacz ma świecić słabiej.

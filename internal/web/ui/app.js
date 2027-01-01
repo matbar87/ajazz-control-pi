@@ -368,10 +368,39 @@ function drawStage() {
     h('div.row.between', null, h('h1', null, page === SAVER ? 'Wygaszacz ekranu' : 'Strona ' + pg.name), page === SAVER ? act('Pokaż na panelu', 'small', () => api('POST', 'do', { entity: 'core:panel', do: 'saver' }), { disabled: dirty, title: dirty ? 'Najpierw zapisz zmiany' : undefined }) : h('div.row', null,
       h('button.btn.small', { type: 'button', onclick: () => { sel = { t: 'p' }; draw(); openSheet(); } }, 'Nazwa i kolejność'),
       act('Pokaż na panelu', 'small', () => api('POST', 'do', { entity: 'core:page.' + pg.id, do: 'open' }), { disabled: dirty, title: dirty ? 'Najpierw zapisz zmiany' : undefined }))),
-    h('div.scroll', null, drawPanel()),
+    lockBand(), h('div.scroll', null, drawPanel()),
     page === SAVER && saverSettings(),
     page !== SAVER && h('p.dim', { style: 'text-align:center' }, touchy.matches ? 'Dotknij klawisza, przycisku albo pokrętła, aby je ustawić. Przytrzymaj klawisz, żeby przeciągnąć go w inne miejsce lub na inną stronę.'
       : 'Kliknij klawisz, przycisk albo pokrętło, aby je ustawić. Klawisz możesz przeciągnąć w inne miejsce lub na nazwę strony, a z wciśniętym Ctrl skopiować.'));
+}
+// Kto zapomniał kodu, widzi na górze układu, że panel jest zablokowany, i odblokuje go stąd.
+function lockBand() {
+  const band = h('div.locked', { role: 'status' }, h('span', null, 'Panel jest zablokowany.'), act('Odblokuj panel', 'small', () => api('POST', 'do', { entity: 'core:lock', do: 'unlock' })));
+  const show = () => { band.hidden = !view.locked; };
+  show.stage = true; live.push(show); show();
+  return band;
+}
+function lockSettings(save) {
+  const p = cfg.panel, own = !!p.lockCode;
+  const code = h('input', { inputmode: 'numeric', autocomplete: 'off', maxlength: 4, value: p.lockCode || '', placeholder: 'np. 1346', oninput: async e => { // zapisuje się po czwartej cyfrze
+    const v = e.target.value.trim();
+    if (/^[1-6]{4}$/.test(v)) { if (await save({ lockCode: v })) toast('Kod zapisany'); } else if (v.length > 3 || /[^1-6]/.test(v)) toast('Kod to cztery cyfry od 1 do 6.', true);
+  } });
+  const box = field('Kod', code, 'Cztery cyfry od 1 do 6, czyli numery klawiszy: 1, 2, 3 u góry i 4, 5, 6 na dole. Jeśli zapomnisz kodu, odblokujesz panel na tej stronie.');
+  box.hidden = !own;
+  const placed = JSON.stringify(layout.pages.concat({ rounds: layout.rounds, knobs: layout.knobs })).includes('"entity":"core:lock"');
+  const now = act('Zablokuj teraz', 'small', () => api('POST', 'do', { entity: 'core:lock', do: 'lock' }));
+  const show = () => { now.hidden = view.locked; };
+  show.stage = true; live.push(show); show();
+  return [h('h2', null, 'Blokada panelu'),
+    h('p.dim', null, 'Zablokowany panel pokazuje wygaszacz z małą kłódką, a klawisze i pokrętła nic nie robią. Po naciśnięciu czegokolwiek pojawia się klawisz Odblokuj. Przypomnienia, np. koniec odliczania, nadal widać.'),
+    field('Odblokowanie', select([['', 'Numery widoczne na panelu'], ['1', 'Własny kod']], own ? '1' : '', async v => {
+      box.hidden = !v;
+      if (v) code.focus(); else if (p.lockCode) { code.value = ''; await save({ lockCode: '' }); }
+    }), 'Zawsze naciskasz cztery klawisze po kolei. Numery na panelu chronią przed przypadkowym naciśnięciem i małymi dziećmi, a własny kod zna tylko ten, komu go podasz.'),
+    box,
+    h('label.check', null, h('input', { type: 'checkbox', checked: !!p.lockAuto, onchange: e => save({ lockAuto: e.target.checked }) }), 'Blokuj sam, gdy włącza się wygaszacz lub gasną ekrany'),
+    h('div.col', null, now, !placed && h('button.btn.small', { type: 'button', onclick: () => { place(byId['core:lock']); wantSheet = false; draw(); openSheet(); } }, 'Dodaj klawisz z kłódką'))];
 }
 // Działa od razu, bez „Zapisz na panelu”.
 function saverSettings() {
@@ -385,7 +414,7 @@ function saverSettings() {
     h('p.dim', null, 'Naciśnięcie czegokolwiek tylko wyłącza wygaszacz i pokazuje ostatnio używaną stronę. Pokrętło działa od razu.'),
     field('Włącz wygaszacz po', select([[1, 'minucie'], [2, '2 minutach'], [5, '5 minutach'], [10, '10 minutach'], [20, '20 minutach'], [0, 'nigdy']], p.saverMin, v => save({ saverMin: +v }))),
     bar('Jasność w dzień', 'saverDay'), bar('Jasność w nocy', 'saverNight'),
-    h('div.row', null, hour('Noc od', 'nightFrom'), hour('Noc do', 'nightTo')));
+    h('div.row', null, hour('Noc od', 'nightFrom'), hour('Noc do', 'nightTo')), lockSettings(save));
 }
 function drawLayout() {
   page = Math.min(page, layout.pages.length - 1);
@@ -970,7 +999,7 @@ function drawSystem() {
   const panelCard = h('section.card', null, h('h2', null, 'Panel'), h('p.dim', null, view.panel ? 'Podłączony: AKP03E, ' + view.panel : 'Panel nie jest podłączony.'),
     field('Jasność', h('input', { type: 'range', min: 5, max: 100, value: ((byId['core:panel'] || {}).levels || [{ value: p.brightness }])[0].value, onchange: quiet(e => savePanel({ brightness: +e.target.value })) })),
     field('Wygaś ekrany po', select([[5, '5 minutach'], [10, '10 minutach'], [30, '30 minutach'], [60, 'godzinie'], [0, 'nigdy']], p.sleepMin, v => savePanel({ sleepMin: +v }).catch(x => toast(x.message, true)))),
-    h('p.dim', null, 'Czas i jasność wygaszacza ustawisz w zakładce Układ, pod nazwą Wygaszacz.'),
+    h('p.dim', null, 'Wygaszacz i blokadę panelu ustawisz w zakładce Układ, pod nazwą Wygaszacz.'),
     act('Ustaw klawisze na samym panelu', 'small', () => api('POST', 'do', { entity: 'core:panel', do: 'setup' }), { disabled: !view.panel }),
     h('p.dim', null, 'To samo otwiera przytrzymanie środkowego okrągłego przycisku przez 2 sekundy.'),
     field('Pierwsze naciśnięcie po wygaszeniu', select([['', 'Tylko budzi panel'], ['1', 'Budzi i działa']], p.wakeActs ? '1' : '', v => savePanel({ wakeActs: !!v }).catch(x => toast(x.message, true)))),

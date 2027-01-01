@@ -303,6 +303,9 @@ func (s *Server) private(m *http.ServeMux) {
 		if p.Rotate != nil && *p.Rotate%90 != 0 {
 			return nil, errors.New("niedozwolony obrót")
 		}
+		if !config.CodeOK(p.LockCode) {
+			return nil, errors.New("kod to cztery cyfry od 1 do 6")
+		}
 		if !render.ThemeOK(p.Theme) {
 			return nil, errors.New("nie ma takiego motywu")
 		}

@@ -618,6 +618,10 @@ func TestCalibrateAPI(t *testing.T) {
 		t.Errorf("zapisane %v", got)
 	}
 	r.call(c, "PUT", "/api/panel", map[string]any{"window": [][4]int{{0, 0, 13, 0}}}, 400)
+	for _, code := range []string{"123", "12345", "1278", "abcd"} {
+		r.call(c, "PUT", "/api/panel", map[string]any{"lockCode": code}, 400)
+	}
+	r.call(c, "PUT", "/api/panel", map[string]any{"lockCode": "1661"}, 200)
 	r.call(c, "PUT", "/api/panel", map[string]any{"iconSize": 62}, 200) // inne ustawienie nie kasuje kalibracji
 	if got := r.s.Cfg.Get().Panel; got.KeyFit[2] != (config.Fit{3, -1, 0, 2}) || got.IconSize != 62 {
 		t.Errorf("po zmianie wielkości %+v", got)

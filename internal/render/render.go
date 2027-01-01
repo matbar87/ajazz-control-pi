@@ -39,6 +39,7 @@ type Look struct {
 	Part  int    `json:"part,omitempty"`  // 1–4: ćwiartka obrazka rozłożonego na cztery klawisze
 	Text  string `json:"text,omitempty"`  // tekst w kilku wierszach zamiast ikony
 	Frame bool   `json:"frame,omitempty"` // ramka wokół klawisza wybranego podczas ustawiania
+	Lock  bool   `json:"lock,omitempty"`  // mała kłódka w rogu, gdy panel jest zablokowany
 	bare  bool   // samo tło
 }
 
@@ -213,6 +214,22 @@ func marks(im *image.RGBA, l Look, w image.Rectangle, out int) {
 		for _, r := range []image.Rectangle{{all.Min, image.Pt(all.Max.X, in.Min.Y)}, {image.Pt(all.Min.X, in.Max.Y), all.Max}, {all.Min, image.Pt(in.Min.X, all.Max.Y)}, {image.Pt(in.Max.X, all.Min.Y), all.Max}} {
 			fill(im, r, c)
 		}
+	}
+	if l.Lock {
+		r := float64(w.Dx()) * 0.15
+		x, y := float64(w.Max.X)-r, float64(w.Min.Y)+r
+		dark, _ := Color("#14181B")
+		for py := int(y - r - 1); py <= int(y+r+1); py++ {
+			for px := int(x - r - 1); px <= int(x+r+1); px++ {
+				k := min(max(r+0.5-math.Hypot(float64(px)+0.5-x, float64(py)+0.5-y), 0), 1)
+				if c := im.RGBAAt(px, py); k > 0 && image.Pt(px, py).In(im.Rect) {
+					mix := func(a, b uint8) uint8 { return uint8(float64(a)*(1-k) + float64(b)*k) }
+					im.SetRGBA(px, py, color.RGBA{mix(c.R, dark.R), mix(c.G, dark.G), mix(c.B, dark.B), 255})
+				}
+			}
+		}
+		amber, _ := Color("#FFB020")
+		theme("").icon(im, Icons["lock"], x-r*0.75, y-r*0.75, r*1.5/24, 2.6, amber)
 	}
 	if l.Bar != nil && l.Big != "" { // poziom, który zmienia pokrętło: wartość i cienki pasek u góry
 		amber, _ := Color("#FFB020")
