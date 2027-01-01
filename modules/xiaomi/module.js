@@ -125,7 +125,7 @@ async function loadDevices() {
   const played = [];
   const silent = {}; // regiony, które nie odpowiedziały; ich urządzenia zostają z poprzedniego razu
   await Promise.all(REGIONS.map(async region => {
-    const add = d => { if (d && d.did && !/^group\./.test(d.did)) found[d.did] = Object.assign(found[d.did] || {}, { did: String(d.did), name: d.name, model: d.model, region, token: d.token, ip: d.localip, mac: String(d.mac || '').toLowerCase().replace(/:/g, ''), online: d.isOnline !== false, urn: d.spec_type }); };
+    const add = d => { if (d && d.did && !/^group\./.test(d.did) && !(d.isOnline === false && found[d.did] && found[d.did].online && found[d.did].region !== region)) found[d.did] = Object.assign(found[d.did] || {}, { did: String(d.did), name: d.name, model: d.model, region, token: d.token, ip: d.localip, mac: String(d.mac || '').toLowerCase().replace(/:/g, ''), online: d.isOnline !== false, urn: d.spec_type }); };
     try {
       ((await cloud(region, 'home/device_list', { getVirtualModel: false, getHuamiDevices: 1, get_split_device: false, support_smart_home: true })).list || []).forEach(add);
       answered = true;
@@ -550,8 +550,15 @@ function listen() {
   ears = ble.listen(0xFE95, onBeacon); eager(20);
 }
 const ago = t => { const m = Math.max(1, Math.round((now() - t) / 60000)); return m < 120 ? tr`${m} min temu` : m < 2880 ? tr`${Math.round(m / 60)} godz. temu` : tr`${Math.round(m / 1440)} dni temu`; };
+// Konto potrafi latami trzymać wpis czujnika, do którego nie ma już dostępu, na przykład w regionie używanym dawniej.
+const gone = d => isBlt(d) && st(eid(d)).code === -704010000 && !alive(d, st(eid(d)));
+function current(d) { // działający czujnik o podobnej nazwie: „Teo” przy „Czujnik Teo”
+  const words = x => String(x.name).toLowerCase().split(/[\s:,.-]+/).filter(Boolean), mine = words(d);
+  return devices.find(x => { const w = words(x); return x !== d && sensor(x) && !gone(x) && w.length && (w.every(y => mine.includes(y)) || mine.every(y => w.includes(y))); });
+}
 function silence(d, s) { // dlaczego nie ma odczytu
   if (isBlt(d) && ears && s.heard > time.mono() - 900000) return s.locked ? tr('Słychać czujnik, ale klucz od Xiaomi nie pasuje') : tr`Słychać czujnik, czekam na odczyt. Sygnał ${s.rssi} dBm`;
+  if (gone(d)) { const x = current(d); return (x ? tr`Nieaktualny wpis. Działający czujnik na koncie to „${x.name}”, wybierz go dla klawisza` : tr('Nieaktualny wpis. Konto Xiaomi nie ma już dostępu do tego czujnika')) + tr` (region ${d.region})`; }
   if (isBlt(d) && s.last) return tr`Ostatni odczyt przez bramkę Xiaomi był ${ago(s.last)}. Sprawdź baterię czujnika i bramkę`;
   if (isBlt(d) && s.hub) return tr`Chmura Xiaomi nie podaje odczytów czujnika: ${s.hub}`;
   if (isBlt(d) && s.told) { // szczegóły w nawiasie są po to, żeby ze zrzutu ekranu było wiadomo, co się dzieje
@@ -622,7 +629,7 @@ function publish() {
   entities.set(out);
   if (login > now()) return status(tr('Czekam, aż zalogujesz się na stronie Xiaomi'), 'busy');
   if (!auth) return status(failed || tr('Zaloguj się do Xiaomi'), false);
-  status(failed || (devices.length ? tr`Połączone urządzenia: ${ok} z ${devices.length}` : tr('Na koncie nie ma urządzeń, które potrafię obsłużyć')), !failed && ok > 0);
+  status(failed || (devices.length ? tr`Połączone urządzenia: ${ok} z ${devices.filter(d => !gone(d)).length}` : tr('Na koncie nie ma urządzeń, które potrafię obsłużyć')), !failed && ok > 0);
 }
 
 let again = false; // lista się nie pobrała, np. tuż po starcie, gdy nie ma jeszcze sieci

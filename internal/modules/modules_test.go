@@ -1073,7 +1073,9 @@ func TestXiaomi(t *testing.T) {
 	}
 	rpc := old("blt.1.rpc", "A4:C1:38:88:88:88") // ten odpowiada dopiero, gdy chmura zapyta bramkę
 	rpc["source"], rpc["v"] = 1, obj{"2.1": 18.5, "2.2": 44, "3.1": 70}
-	fake(t, obj{"mi": obj{"twin": []obj{old("blt.1.old", "A4:C1:38:77:77:77"), old("blt.1.lost", "A4:C1:38:99:99:99"), rpc}}})
+	stale := old("blt.1.gone", "A4:C1:38:66:66:66") // wpis, do którego konto nie ma już dostępu
+	stale["name"], stale["code"] = "Stary czujnik", -704010000
+	fake(t, obj{"mi": obj{"twin": []obj{old("blt.1.old", "A4:C1:38:77:77:77"), old("blt.1.lost", "A4:C1:38:99:99:99"), rpc, stale}}})
 	if _, err := r.m.Setup("xiaomi", "refresh", nil); err != nil {
 		t.Error(err)
 	}
@@ -1081,6 +1083,9 @@ func TestXiaomi(t *testing.T) {
 		x := r.ent("xiaomi:blt.1.old.t")
 		return x.Name == "Stary: temperatura" && x.Big == "" && x.State == "offline" && strings.Contains(x.Status, "ten sam adres co dla: Czujnik") && r.ent(far+".t").Big == "−5,1°" &&
 			strings.HasPrefix(r.ent("xiaomi:blt.1.lost.t").Status, "Konto Xiaomi nie ma odczytu tego czujnika (kod -704040003, offline, region de)")
+	})
+	r.until("nieaktualny wpis", func() bool {
+		return r.ent("xiaomi:blt.1.gone.t").Status == "Nieaktualny wpis. Działający czujnik na koncie to „Czujnik”, wybierz go dla klawisza (region de)"
 	})
 	r.until("czujnik pytany przez bramkę", func() bool {
 		x := r.ent("xiaomi:blt.1.rpc.t")

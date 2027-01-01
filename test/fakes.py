@@ -511,7 +511,7 @@ def mi_exec(d, what, p):
         if new is not None: v["2.1"] = new
         return {"code": 0, "did": p["did"], "siid": p["siid"], "aiid": p["aiid"], "out": []}
     k, r = f"{p['siid']}.{p['piid']}", {"did": p["did"], "siid": p["siid"], "piid": p["piid"]}
-    if k not in v: return {**r, "code": -704040003}
+    if k not in v: return {**r, "code": d.get("code", -704040003)}
     if what in ("set", "set_properties"): v[k] = p["value"]; return {**r, "code": 0}
     return {**r, "value": v[k], "code": 0, "updateTime": int(time.time())}
 
