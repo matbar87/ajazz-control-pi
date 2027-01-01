@@ -98,7 +98,7 @@ function describe(d) { // „exposes” → części, które umiemy pokazać
       parts.push({ kind: x.type, prop: f.state.property, on: f.state.value_on, off: f.state.value_off, end: x.endpoint, bri: f.brightness && f.brightness.property, max: f.brightness && f.brightness.value_max || 254, ct: f.color_temp && f.color_temp.property, lo: f.color_temp && f.color_temp.value_min || 153, hi: f.color_temp && f.color_temp.value_max || 500, pos: f.position && f.position.property });
       if (!out.get && f.state.access & 4) out.get = f.state.property;
     } else if (x.type === 'cover' && f.position) parts.push({ kind: 'cover', prop: '', pos: f.position.property, end: x.endpoint });
-    else if (x.type === 'numeric' && VALUES[x.name]) parts.push({ kind: 'value', prop: x.property, what: x.name });
+    else if (x.type === 'numeric' && VALUES[x.name]) parts.push({ kind: 'value', prop: x.property, what: x.name, end: x.endpoint });
     else if (x.type === 'binary' && BITS[x.name]) parts.push({ kind: 'bit', prop: x.property, what: x.name, on: x.value_on });
   }
   return out;
@@ -124,7 +124,7 @@ function showNow() {
         out.push({ id, name, kind: 'switch', icon: 'gate', detail: tr('roleta'), link: 'MQTT', state: gone ? 'offline' : (v === undefined ? s[p.prop] === 'CLOSE' : v === 0) ? 'off' : 'on', status: gone ? tr('Brak odpowiedzi') : v === undefined ? tr('Stan nieznany') : v === 0 ? tr('Zamknięta') : tr`Otwarta na ${v}%`,
           actions: [{ id: 'toggle', label: tr('Otwórz lub zamknij') }, { id: 'open', label: tr('Otwórz') }, { id: 'close', label: tr('Zamknij') }, { id: 'stop', label: tr('Zatrzymaj') }], levels: p.pos ? [{ id: 'position', label: tr('Otwarcie'), value: v || 0 }] : [] });
       } else if (p.kind === 'value') {
-        const [label, icon, unit] = VALUES[p.what], v = s[p.prop], other = { temperature: 'humidity', humidity: 'temperature' }[p.what], q = other && d.parts.find(x => x.what === other && s[x.prop] != null);
+        const [label, icon, unit] = VALUES[p.what], v = s[p.prop], other = { temperature: 'humidity', humidity: 'temperature' }[p.what], q = other && d.parts.find(x => x.what === other && x.end === p.end && s[x.prop] != null);
         if (v == null) continue;
         const text = (Math.abs(v) < 100 && p.what !== 'humidity' && p.what !== 'battery' && p.what !== 'power' ? num(Math.round(v * 10) / 10) : String(Math.round(v))).replace('-', '−') + unit;
         out.push({ id, name: `${d.name}: ${label}`, label: d.name, kind: 'value', icon, detail: label, link: 'MQTT', state: gone ? 'offline' : 'info', big: text, status: text, swap: q ? `${d.id}.${q.prop}` : '' });

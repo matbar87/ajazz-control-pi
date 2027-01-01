@@ -269,6 +269,12 @@ func TestSwap(t *testing.T) {
 	if l := e.View().Looks[4]; l.Big != "45%" || l.Label != "Pokój" {
 		t.Errorf("własna nazwa: %+v", l)
 	}
+	e.mu.Lock()
+	e.layout.Saver.Keys[0] = &config.Key{Entity: "s:t"}
+	if l := e.saverLooks()[0]; l.Big != "21°" {
+		t.Errorf("zmiana na stronie przeszła na wygaszacz: %+v", l)
+	}
+	e.mu.Unlock()
 }
 
 // Ekrany mają wspólny wyłącznik czasowy, a aktualizacja czeka, aż nikt nie używa żadnego z nich.

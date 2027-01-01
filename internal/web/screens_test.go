@@ -130,12 +130,15 @@ func TestBackupJoined(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "spotify", "data.json"), []byte(`{"token":"x"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(dir, "spotify", "package.json"), []byte(`{"manifest":{"id":"spotify","api":9999}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	cfg, err := config.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	b, err := (&Backup{Cfg: cfg, Modules: &modules.Manager{Dir: dir}}).Export()
-	if err != nil || !strings.Contains(string(b), `"token": "x"`) {
+	if err != nil || !strings.Contains(string(b), `"token": "x"`) || strings.Contains(string(b), "9999") {
 		t.Errorf("%v %s", err, b)
 	}
 }

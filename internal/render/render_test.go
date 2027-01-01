@@ -224,3 +224,18 @@ func TestTileCover(t *testing.T) {
 		}
 	}
 }
+
+// Gęsto podzielony łuk ma wyglądać tak samo jak narysowany z długich kawałków, bez zgrubień na stykach.
+func TestStroke(t *testing.T) {
+	draw := func(d string) *image.RGBA {
+		im := image.NewRGBA(image.Rect(0, 0, 48, 48))
+		strokePath(im, d, 0, 0, 2, 2, color.White)
+		return im
+	}
+	a, b := draw("M4 7L20 15"), draw("M4 7L6 8L8 9L10 10L12 11L14 12L16 13L18 14L20 15")
+	for i := range a.Pix {
+		if d := int(a.Pix[i]) - int(b.Pix[i]); max(d, -d) > 2 {
+			t.Fatalf("bajt %d: %d i %d", i, a.Pix[i], b.Pix[i])
+		}
+	}
+}

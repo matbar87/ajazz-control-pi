@@ -29,7 +29,7 @@ type message struct {
 	Gone    []string    `json:"gone,omitempty"` // moduły, których już nie ma
 	Alert   *core.Alert `json:"alert,omitempty"`
 	Hush    bool        `json:"hush,omitempty"`
-	Modules []string    `json:"modules,omitempty"` // wszystkie włączone, także te, które jeszcze nie ruszyły; idzie na początku połączenia
+	Modules []string    `json:"modules,omitempty"` // zawsze z „core”, żeby pusta lista też doszła; wszystkie włączone, także te, które jeszcze nie ruszyły; idzie na początku połączenia
 	Do      string      `json:"do,omitempty"`      // update, copy, unlink
 	To      string      `json:"to,omitempty"`      // ekran dla copy
 }
@@ -297,7 +297,7 @@ func (h *Home) stream(w http.ResponseWriter, r *http.Request, id string) {
 	defer stop()
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
-	if h.Modules != nil && !out(message{Modules: h.Modules()}) {
+	if h.Modules != nil && !out(message{Modules: append(h.Modules(), "core")}) {
 		return
 	}
 	seen, sent, said, last := map[string]int{}, map[string]bool{}, hello{}, time.Now()

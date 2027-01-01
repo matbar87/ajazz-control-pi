@@ -295,11 +295,12 @@ func TestImpostor(t *testing.T) {
 	}))
 	defer bad.Close()
 	// Panel główny uruchomił się ponownie bez jednego modułu.
+	only := []string{"dom"}
 	a.Engine = core.New(a.Cfg)
 	a.Engine.Title = func(m string) string { return m }
 	a.Engine.SetProvider("dom", l)
 	a.Engine.SetEntities("dom", []core.Entity{{ID: "x", Name: "dom", Kind: "value", State: "info"}})
-	a.Modules = func() []string { return []string{"dom"} }
+	a.Modules = func() []string { return only }
 	c, err := config.Open(dir)
 	if err != nil {
 		t.Fatal(err)

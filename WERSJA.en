@@ -6,6 +6,7 @@
 - You can set up Wi-Fi and everything else with a phone even when no screen shows anything.
 - A key that changes the page now shows the right arrow and a shorter label.
 - New "Simple" theme: coloured icons like in Neon, without the glow.
+- Icons have smoother edges in all themes.
 - Pressing a key with a temperature shows the humidity from the same sensor, and the next press shows the temperature again. Works with Xiaomi, Shelly, Tasmota and Zigbee2MQTT when the key has no other action.
 - Xiaomi: a sensor added again in the app, for example after a battery change, returns to its key by itself. The module also understands newer Bluetooth sensors and says when a sensor cannot be heard.
 - Tuya: the instructions say exactly where the scanner is in the app.

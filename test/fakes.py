@@ -377,6 +377,7 @@ class Internet(Web):
         if path in ("/home/device_list",): return {"list": [{k: v for k, v in d.items() if k != "v"} for d in MI["devices"][:2]] if region == "de" else []}
         if path == "/v2/homeroom/gethome": return {"homelist": [{"id": "55", "uid": 777, "name": "Dom"}] if region == "de" else []}
         if path == "/v2/home/home_device_list": return {"device_info": [{k: v for k, v in d.items() if k != "v"} for d in MI["devices"][1:]]}
+        if path == "/v2/device/blt_get_beaconkey" and a["did"] not in [d["did"] for d in MI["devices"]]: raise ConnectionError("nie ma takiego czujnika")
         if path == "/v2/device/blt_get_beaconkey": return {"beaconkey": MI.get("bkey") or "e9ea895fac7cca6d30532432a516f3a8"}
         out = []
         for p in a["params"] if isinstance(a["params"], list) else [a["params"]]:

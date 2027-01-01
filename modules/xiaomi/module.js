@@ -8,6 +8,9 @@ const now = () => Date.now();
 let auth = store.get('auth');           // {userId, cUserId, passToken, ssecurity, token}
 let devices = store.get('devices') || []; // [{did, name, model, region, token, ip, key, map, online}]
 const maps = store.get('maps2') || {};   // model → {prop: {nazwa: [siid, piid]}, act: {...}, list: {...}}
+// Urządzenie dodane w aplikacji od nowa ma inny numer i klucz. Klawisze znają ten pierwszy, więc zostaje w pamięci na stałe.
+const ids = store.get('ids') || {};     // mac → numer, pod którym urządzenie jest na klawiszach
+for (const d of devices) if (d.mac && !ids[d.mac]) ids[d.mac] = d.did;
 const state = {};                       // did → {v: {nazwa: wartość}, seen, ble, miss}
 const local = {};                       // did → {id, ts, at, dead}
 let failed = '', login = 0;
@@ -126,15 +129,15 @@ async function loadDevices() {
   const out = Object.values(found);
   nomap = false;
   for (const d of out) {
-    // Urządzenie dodane w aplikacji od nowa ma inny numer i klucz. Klawisze znają ten pierwszy, więc on zostaje.
-    const old = devices.find(x => x.did === d.did) || d.mac && devices.find(x => x.mac === d.mac && !found[x.did]) || {};
-    if (old.did && old.did !== d.did) log(d.name + ': ' + tr('dodane w aplikacji od nowa'));
-    if (old.did && (old.id || old.did) !== d.did) d.id = old.id || old.did;
+    const old = devices.find(x => x.did === d.did) || {};
+    if (d.mac && !ids[d.mac]) ids[d.mac] = d.did;
+    d.id = d.mac && ids[d.mac] !== d.did && !found[ids[d.mac]] ? ids[d.mac] : undefined;
+    if (d.id && !old.did) log(d.name + ': ' + tr('dodane w aplikacji od nowa'));
     d.key = old.key; d.map = await mapFor(d);
-    if (/^blt\./.test(d.did) && (!d.key || old.did !== d.did || !(st(eid(d)).ble > now() - 3600000))) try { d.key = (await cloud(d.region, 'v2/device/blt_get_beaconkey', { did: d.did, pdid: 1 })).beaconkey || d.key; } catch (e) { log(tr('klucz czujnika:'), e.message); }
+    if (/^blt\./.test(d.did) && (!d.key || !(st(eid(d)).ble > now() - 3600000))) try { d.key = (await cloud(d.region, 'v2/device/blt_get_beaconkey', { did: d.did, pdid: 1 })).beaconkey || d.key; } catch (e) { log(tr('klucz czujnika:'), e.message); }
   }
   devices = out.filter(d => d.map && Object.keys(d.map.prop).length);
-  store.set('devices', devices);
+  store.set('devices', devices); store.set('ids', ids);
   listen();
 }
 
@@ -245,7 +248,7 @@ function newKey(d) { // czujnik słychać, ale klucz nie pasuje, bo dodano go w 
   cloud(d.region, 'v2/device/blt_get_beaconkey', { did: d.did, pdid: 1 }).then(r => {
     if (!r.beaconkey || r.beaconkey === d.key) return refresh(); // może mieć też nowy numer
     d.key = r.beaconkey; store.set('devices', devices);
-  }).catch(e => log(tr('klucz czujnika:'), e.message));
+  }).catch(e => { log(tr('klucz czujnika:'), e.message); refresh(); });
 }
 function onBeacon(mac, b, rssi) {
   if (b.length < 5) return;

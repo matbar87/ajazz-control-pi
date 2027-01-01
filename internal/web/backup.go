@@ -37,6 +37,9 @@ func (b *Backup) Export() ([]byte, error) {
 		}
 		for name, dst := range map[string]map[string]json.RawMessage{"data.json": f.Data, "package.json": f.Package} {
 			if x, err := os.ReadFile(filepath.Join(b.Modules.Dir, id, name)); err == nil && json.Valid(x) {
+				if p, err := modules.ParsePackage(x); name == "package.json" && (err != nil || p.Manifest.ID != id) {
+					continue // moduł dla innej wersji systemu; z nim kopia nie dałaby się wczytać
+				}
 				dst[id] = x
 			}
 		}

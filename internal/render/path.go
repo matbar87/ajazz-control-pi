@@ -171,40 +171,37 @@ func arc(p, q pt, rx, ry float64, large, sweep bool) []pt {
 // strokePath rysuje ścieżkę kreską o zaokrąglonych końcach.
 func strokePath(dst *image.RGBA, d string, x, y, scale, width float64, c color.Color) {
 	b := dst.Bounds()
-	r := vector.NewRasterizer(b.Dx(), b.Dy())
+	mask := image.NewAlpha(b)
 	w := width * scale / 2
-	// Każdy kawałek ma ten sam kierunek obiegu, więc nakładanie się nie wycina dziur.
-	poly := func(ps ...pt) {
-		r.MoveTo(float32(ps[0].x), float32(ps[0].y))
-		for _, q := range ps[1:] {
-			r.LineTo(float32(q.x), float32(q.y))
-		}
-		r.ClosePath()
-	}
-	dot := make([]pt, 12)
+	// Pokrycie piksela wynika z jego odległości od środka kreski. Kawałki się nie sumują, więc ich styki nie robią zgrubień
+	// i krawędź jest gładka także na łukach.
 	for _, l := range flatten(d) {
-		for i := range l {
-			p := pt{x + l[i].x*scale, y + l[i].y*scale}
-			for k := range dot {
-				s, c := math.Sincos(float64(k) * 2 * math.Pi / float64(len(dot)))
-				dot[k] = pt{p.x + w*c, p.y + w*s}
+		for i, p := range l {
+			a := l[max(i-1, 0)]
+			ax, ay, px, py := x+a.x*scale, y+a.y*scale, x+p.x*scale, y+p.y*scale
+			dx, dy := px-ax, py-ay
+			n := dx*dx + dy*dy
+			r := image.Rect(int(math.Floor(min(ax, px)-w-1)), int(math.Floor(min(ay, py)-w-1)), int(math.Ceil(max(ax, px)+w+1)), int(math.Ceil(max(ay, py)+w+1))).Intersect(b)
+			for v := r.Min.Y; v < r.Max.Y; v++ {
+				row := mask.Pix[mask.PixOffset(b.Min.X, v):]
+				for u := r.Min.X; u < r.Max.X; u++ {
+					qx, qy := float64(u)+0.5-ax, float64(v)+0.5-ay
+					if n > 0 {
+						t := min(max((qx*dx+qy*dy)/n, 0), 1)
+						qx, qy = qx-t*dx, qy-t*dy
+					}
+					k := w + 0.5 - math.Sqrt(qx*qx+qy*qy)
+					if k <= 0 {
+						continue
+					}
+					if k := uint8(min(k, 1)*255 + 0.5); k > row[u-b.Min.X] {
+						row[u-b.Min.X] = k
+					}
+				}
 			}
-			poly(dot...)
-			if i == 0 {
-				continue
-			}
-			o := pt{x + l[i-1].x*scale, y + l[i-1].y*scale}
-			dx, dy := p.x-o.x, p.y-o.y
-			n := math.Hypot(dx, dy)
-			if n < 1e-6 {
-				continue
-			}
-			nx, ny := -dy/n*w, dx/n*w
-			poly(pt{o.x - nx, o.y - ny}, pt{p.x - nx, p.y - ny}, pt{p.x + nx, p.y + ny}, pt{o.x + nx, o.y + ny})
 		}
 	}
-	r.DrawOp = draw.Over
-	r.Draw(dst, b, image.NewUniform(c), image.Point{})
+	draw.DrawMask(dst, b, image.NewUniform(c), image.Point{}, mask, b.Min, draw.Over)
 }
 
 // fillPath wypełnia wnętrze zamkniętych i prawie zamkniętych części ścieżki.

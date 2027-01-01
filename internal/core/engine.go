@@ -68,7 +68,7 @@ type Engine struct {
 	canvas      *image.RGBA     // ekran panelu; tylko dla draw
 	control     *control        // ekran sterowania jednym urządzeniem
 	offs        *offs           // wyłącznik czasowy
-	swapped     map[string]bool // czujniki, na których klawiszu widać drugi odczyt
+	swapped     map[string]bool // klawisze czujników, na których widać drugi odczyt
 	offLast     int             // ostatnio wybrany czas w sekundach
 	dial        *dial           // ustawianie czasu minutnika
 	saver       bool            // widać wygaszacz
@@ -379,12 +379,6 @@ func (e *Engine) resolve(k *config.Key, state string) render.Look {
 	if !ok {
 		x = Entity{Name: cmp.Or(e.names[k.Entity], k.Name), Icon: k.Icon, State: "offline"}
 	}
-	if y, ok := e.entity(x.Swap); ok && k.Press == nil && e.swapped[k.Entity] {
-		if e.names[k.Entity] != "" { // czujnik ma nazwę od użytkownika
-			y.Name, y.Label = x.Name, ""
-		}
-		x = y
-	}
 	l := render.Look{State: x.State, Icon: x.Icon, Big: x.Big, Label: x.Label}
 	if l.Label == "" {
 		l.Label = x.Name
@@ -502,7 +496,7 @@ func (e *Engine) current(now time.Time) []render.Look {
 	}
 	out := make([]render.Look, e.shape.Keys())
 	for i := range out {
-		out[i] = e.resolve(e.keyAt(i), "")
+		out[i] = e.resolve(e.swap(e.keyAt(i), i), "")
 		if now.Before(e.failed[i]) {
 			out[i] = render.Look{State: "offline", Icon: "alert", Label: lang.T("Błąd"), Theme: e.pcfg.Theme}
 		}
@@ -1050,7 +1044,9 @@ func (e *Engine) Input(ev panel.Event) {
 		if k := pg.Keys[ev.Index]; k != nil {
 			press, long, key = k.Press, k.Hold, ev.Index
 			if press == nil && e.swaps(k) {
-				press = &config.Action{Entity: k.Entity, Do: swapDo}
+				at := e.spot(k, key)
+				e.swapped[at] = !e.swapped[at]
+				e.touch()
 			}
 			if long == nil {
 				long = e.held(k)
@@ -1212,12 +1208,6 @@ func (e *Engine) do(a config.Action, depth int) error {
 		return e.showCover(a.Entity)
 	case controlDo:
 		return e.openControl(a.Entity)
-	case swapDo:
-		e.mu.Lock()
-		defer e.mu.Unlock()
-		e.swapped[a.Entity] = !e.swapped[a.Entity]
-		e.touch()
-		return nil
 	}
 	if lv, ok := strings.CutPrefix(a.Do, "level:"); ok {
 		v, err := strconv.ParseFloat(strings.Replace(a.Value, ",", ".", 1), 64)

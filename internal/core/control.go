@@ -28,8 +28,25 @@ const (
 	offWait     = 15 * time.Minute // tyle wyłącznik czasowy czeka na niedostępne urządzenie
 )
 
-// swapDo zamienia na klawiszu czujnika temperaturę na wilgotność i odwrotnie. Robi to naciśnięcie, któremu nic nie przypisano.
-const swapDo = "@swap"
+// Klawisz czujnika pokazuje na zmianę temperaturę i wilgotność. Robi to naciśnięcie, któremu nic nie przypisano.
+
+// spot wskazuje klawisz na tej stronie, dopóki jest na nim to samo urządzenie.
+func (e *Engine) spot(k *config.Key, i int) string {
+	return fmt.Sprint(e.layout.Pages[e.page].ID, "/", i, "/", k.Entity)
+}
+
+// swap zwraca klawisz i z drugim odczytem, jeśli ma go teraz pokazywać; wymaga trzymania mu.
+func (e *Engine) swap(k *config.Key, i int) *config.Key {
+	if k == nil || k.Press != nil || len(e.swapped) == 0 || !e.swapped[e.spot(k, i)] || !e.swaps(k) {
+		return k
+	}
+	n := *k
+	n.Entity = e.entities[k.Entity].Swap
+	if name := e.names[k.Entity]; n.Label == nil && name != "" { // czujnik ma nazwę od użytkownika
+		n.Label = &name
+	}
+	return &n
+}
 
 // swaps mówi, czy klawisz ma drugi odczyt do pokazania; wymaga trzymania mu.
 func (e *Engine) swaps(k *config.Key) bool { _, ok := e.entities[e.entities[k.Entity].Swap]; return ok }
