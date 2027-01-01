@@ -496,7 +496,7 @@ func TestStore(t *testing.T) {
 		t.Fatal(v)
 	}
 	r.publish("1.1.0")
-	r.s.check(context.Background())
+	r.call(c, "POST", "/api/store/minutnik", nil, 200)
 	if v := r.s.Modules.Versions()["minutnik"]; v != "1.1.0" {
 		t.Fatalf("nie zaktualizowano: %s", v)
 	}
@@ -747,6 +747,40 @@ func TestFromAP(t *testing.T) {
 		if got := fromAP(q.WithContext(context.WithValue(q.Context(), http.LocalAddrContextKey, net.Addr(to)))); got != x.want {
 			t.Errorf("%+v: %v", x, got)
 		}
+	}
+}
+
+// Moduły aktualizują się same, a zepsuty nie zatrzymuje pozostałych.
+func TestAutoModules(t *testing.T) {
+	r := newRig(t, "127.0.0.1:0")
+	c := r.enter()
+	r.publish("1.0.0")
+	r.call(c, "POST", "/api/store/minutnik", nil, 200)
+	if r.s.modulesDue() {
+		t.Error("aktualizacja, gdy ktoś używa panelu")
+	}
+	was := modulesIdle
+	modulesIdle = 0
+	defer func() { modulesIdle = was }()
+	if !r.s.modulesDue() {
+		t.Error("bezczynny panel")
+	}
+	good := r.publish("1.1.0")
+	bad := good
+	bad.ID, bad.Version, bad.File = "tuya", "99.0.0", "tuya-99.0.0.json"
+	k, _ := json.Marshal(map[string]any{"modules": []update.Item{bad, good}})
+	r.sign(update.KindStore, storePath+"katalog.json", k)
+	err := r.s.updateModules(context.Background())
+	if v := r.s.Modules.Versions(); err == nil || !strings.Contains(err.Error(), "tuya") || v["minutnik"] != "1.1.0" || v["tuya"] == "99.0.0" {
+		t.Errorf("%v %v", err, v)
+	}
+	if modulesWait(time.Minute, nil) != 30*time.Minute || modulesWait(5*time.Hour, nil) != 24*time.Hour || modulesWait(5*time.Hour, err) != 30*time.Minute {
+		t.Error("zła przerwa")
+	}
+	r.call(c, "PUT", "/api/updates", map[string]any{"modules": false}, 200)
+	r.publish("1.2.0")
+	if _ = r.s.updateModules(context.Background()); r.s.modulesDue() || r.s.Modules.Versions()["minutnik"] != "1.1.0" {
+		t.Error("aktualizacja mimo wyłączenia")
 	}
 }
 

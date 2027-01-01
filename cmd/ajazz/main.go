@@ -174,6 +174,7 @@ func run(data, bootDir string, port int, pi bool, logs *ring) error {
 		go watchdog(ctx, engine)
 		go h.confirm(ctx)
 		go srv.AutoUpdate(ctx)
+		go srv.AutoModules(ctx)
 	}
 
 	pkgs, err := modules.LoadDir(builtin.FS)

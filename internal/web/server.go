@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"rsc.io/qr"
@@ -68,6 +69,9 @@ type Server struct {
 	mu  sync.Mutex
 	upd UpdateState
 	rel *update.Release
+
+	faulty map[string]string         // wersje modułów, które się nie uruchomiły; używa ich tylko updateModules
+	busyAt atomic.Pointer[time.Time] // kiedy ktoś ostatnio coś zrobił w konfiguratorze
 }
 
 // UpdateState to stan aktualizacji pokazywany w konfiguratorze.
@@ -283,6 +287,11 @@ func (s *Server) Handler() http.Handler {
 		if !s.authed(r) {
 			s.json(func(*http.Request) (any, error) { return nil, httpError{401, lang.T("zaloguj się")} })(w, r)
 			return
+		}
+		// Otwarta strona sama pyta o stan i obrazki, więc to jeszcze nie znaczy, że ktoś przy niej siedzi.
+		if p := r.URL.Path; r.Method != "GET" || p == "/api/modules" || p == "/api/store" || p == "/api/config" {
+			now := time.Now()
+			s.busyAt.Store(&now)
 		}
 		priv.ServeHTTP(w, r)
 	}))
@@ -789,28 +798,45 @@ func (s *Server) check(ctx context.Context) {
 		s.upd.Latest, s.upd.Notes, s.rel = rel.Version, rel.NotesSince(s.Version), rel
 	}
 	s.mu.Unlock()
-	if s.Cfg.Get().Updates.Modules {
-		if err := s.updateModules(ctx); err != nil {
-			log.Printf(lang.T("aktualizacja modułów: %v"), err)
-		}
-	}
 }
 
+// updateModules pobiera nowsze wersje zainstalowanych modułów. Kłopot z jednym nie zatrzymuje pozostałych, a gdy ktoś zacznie
+// używać panelu, reszta czeka na następny raz.
 func (s *Server) updateModules(ctx context.Context) error {
+	if s.Modules.Remote != nil { // moduły działają na panelu głównym
+		return nil
+	}
 	items, err := s.Client.Store(ctx)
 	if err != nil {
 		return err
 	}
 	have := s.Modules.Versions()
+	var bad []error
 	for _, it := range items {
-		if v, ok := have[it.ID]; ok && modules.Newer(it.Version, v) && it.API <= modules.APIVersion {
-			if err := s.install(ctx, it.ID); err != nil {
-				return err
+		v, ok := have[it.ID]
+		if !ok || !modules.Newer(it.Version, v) || it.API > modules.APIVersion || s.faulty[it.ID] == it.Version {
+			continue
+		}
+		b, err := s.Client.Module(ctx, it)
+		if err != nil {
+			bad = append(bad, fmt.Errorf("%s: %w", it.ID, err))
+			continue
+		}
+		done, err := s.Modules.Upgrade(b, s.modulesDue)
+		switch {
+		case err != nil: // bez kolejnych prób, bo każda wyłącza na chwilę działającą wersję
+			if s.faulty == nil {
+				s.faulty = map[string]string{}
 			}
+			s.faulty[it.ID] = it.Version
+			bad = append(bad, fmt.Errorf("%s: %w", it.ID, err))
+		case done:
 			log.Printf(lang.T("moduł %s zaktualizowany do %s"), it.ID, it.Version)
+		case !s.modulesDue():
+			return errors.Join(append(bad, errors.New(lang.T("ktoś używa panelu, więc nowa wersja poczeka")))...)
 		}
 	}
-	return nil
+	return errors.Join(bad...)
 }
 
 func (s *Server) install(ctx context.Context, id string) error {
@@ -828,6 +854,48 @@ func (s *Server) install(ctx context.Context, id string) error {
 		}
 	}
 	return errors.New(lang.T("nie ma takiego modułu w sklepie"))
+}
+
+// AutoModules aktualizuje moduły po uruchomieniu panelu, czyli także po aktualizacji systemu, a potem raz na dobę.
+func (s *Server) AutoModules(ctx context.Context) {
+	start := time.Now()
+	next := start.Add(2 * time.Minute)
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Minute):
+		}
+		if time.Now().Before(next) || !s.modulesDue() {
+			continue
+		}
+		c, cancel := context.WithTimeout(ctx, 10*time.Minute)
+		err := s.updateModules(c)
+		cancel()
+		if err != nil {
+			log.Printf(lang.T("aktualizacja modułów: %v"), err)
+		}
+		next = time.Now().Add(modulesWait(time.Since(start), err))
+	}
+}
+
+var modulesIdle = time.Minute
+
+// modulesDue: nowa wersja uruchamia moduł od nowa, więc nie wtedy, gdy ktoś go ustawia, używa panelu albo coś odlicza.
+func (s *Server) modulesDue() bool {
+	if at := s.busyAt.Load(); at != nil && time.Since(*at) < 10*modulesIdle {
+		return false
+	}
+	return s.Cfg.Get().Updates.Modules && !s.Boot.Trial() && s.updateState().Stage == "" && s.Engine.Idle(modulesIdle) && s.Home.Idle(modulesIdle)
+}
+
+// modulesWait mówi, kiedy zajrzeć do sklepu znowu. Moduły pojawiają się w nim trochę później niż wydanie systemu, więc przez
+// pierwsze godziny po uruchomieniu częściej.
+func modulesWait(up time.Duration, err error) time.Duration {
+	if err != nil || up < 3*time.Hour {
+		return 30 * time.Minute
+	}
+	return 24 * time.Hour
 }
 
 // AutoUpdate raz na dobę o wybranej godzinie szuka nowej wersji systemu i ją instaluje, jeśli użytkownik to włączył.

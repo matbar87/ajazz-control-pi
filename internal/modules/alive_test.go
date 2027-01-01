@@ -2,7 +2,10 @@ package modules
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
+	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -202,6 +205,65 @@ func TestCrashes(t *testing.T) {
 		t.Errorf("ustawienia nie uruchomiły modułu: %v", err)
 	}
 	until("działa", func() bool { s := m.States()["proba"]; return s.OK && s.Status == "Działa" })
+}
+
+// Aktualizacja w tle: urządzenia zostają na klawiszach, zepsuta wersja się nie przyjmuje, a usunięty moduł nie wraca.
+func TestUpgrade(t *testing.T) {
+	cfg, err := config.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	m := &Manager{Cfg: cfg, Engine: core.New(cfg), Dir: t.TempDir(), Host: &Host{Client: http.DefaultClient, MDNS: mdns.New(ctx, 80, "ajazz-upgrade"), Boards: NewBoards(1)}}
+	m.Init(nil)
+	defer m.StopAll()
+	pkg := func(version, code string) []byte {
+		b, err := json.Marshal(Package{Manifest: Manifest{ID: "proba", Name: "Próba", Version: version, API: 1}, Code: code})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	yes := func() bool { return true }
+	names := func() string {
+		out := ""
+		for _, x := range m.Engine.Entities() {
+			if strings.HasPrefix(x.ID, "proba:") {
+				out += x.Name + " " + x.State + ";"
+			}
+		}
+		return out
+	}
+	if done, err := m.Upgrade(pkg("1.0.0", "module.exports={start(){}}"), yes); done || err != nil {
+		t.Error("aktualizacja zainstalowała moduł, którego nie ma")
+	}
+	if err := m.Install(pkg("1.0.0", "module.exports={start(){entities.set([{id:'a',name:'Lampa',state:'on'}]);status('ok')}}")); err != nil {
+		t.Fatal(err)
+	}
+	for end := time.Now().Add(5 * time.Second); names() != "Lampa on;" && time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+	}
+	if done, err := m.Upgrade(pkg("1.1.0", "module.exports={start(){}}"), func() bool { return false }); done || err != nil || m.Versions()["proba"] != "1.0.0" {
+		t.Error("aktualizacja, gdy ktoś używa panelu", err)
+	}
+	if done, err := m.Upgrade(pkg("1.1.0", "module.exports={start(){}}"), yes); !done || err != nil || names() != "Lampa offline;" {
+		t.Errorf("po aktualizacji: %v %v %q", done, err, names())
+	}
+	done, err := m.Upgrade(pkg("1.2.0", "throw new Error('zepsuty')"), yes)
+	b, _ := os.ReadFile(m.pkgPath("proba"))
+	if done || err == nil || m.Versions()["proba"] != "1.1.0" || m.mod["proba"].run == nil || !strings.Contains(string(b), "1.1.0") || names() != "Lampa offline;" {
+		t.Errorf("zepsuta wersja: %v %v %s %q", done, err, b, names())
+	}
+	if err := m.Remove("proba"); err != nil {
+		t.Fatal(err)
+	}
+	if done, _ := m.Upgrade(pkg("1.3.0", "module.exports={start(){}}"), yes); done || m.Versions()["proba"] != "" {
+		t.Error("usunięty moduł wrócił")
+	}
+	m.StopAll()
+	if err := m.Install(pkg("1.4.0", "module.exports={start(){}}")); err == nil {
+		t.Error("instalacja po zatrzymaniu")
+	}
 }
 
 func TestGhost(t *testing.T) {

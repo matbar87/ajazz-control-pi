@@ -1,7 +1,8 @@
 2.1.1
 - Devices and the Store have a search box and filters, for example: unavailable, not in layout, to set up, updates.
 - Bluetooth sensors: the panel listens much longer, especially after starting and when one is silent, so readings arrive sooner.
-- Xiaomi: the last sensor readings stay after the panel restarts, and for a silent sensor you can see whether the panel hears it at all and how strong the signal is. Update the module in the Store.
+- Xiaomi: the last sensor readings stay after the panel restarts, and for a silent sensor you can see whether the panel hears it at all and how strong the signal is.
+- Modules update by themselves after a system update and once a day. You can turn this off in the System tab.
 2.1.0
 - Several panels at home: panels on the same network find each other. You can join a new panel to the main one, so it has all devices right away without signing in again, or let it work on its own. Names, copying a layout and updating all of them at once are in the System tab, Panels at home.
 - Waveshare touch screens on the GPIO header: 3.2 inch (B) with three buttons, 3.5 inch (A), (B) and (C), and 4 inch (A) and (C). Choose the model from a list: System, Connected screens. You divide the screen into 6, 12 or 15 keys.

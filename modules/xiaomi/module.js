@@ -116,6 +116,7 @@ const renew = () => renewing = renewing || (async () => {
 })().finally(() => { renewing = null; });
 
 async function loadDevices() {
+  const mine = auth; // po wylogowaniu wynik jest już niczyj
   const found = {};
   let error = null, answered = false;
   const silent = {}; // regiony, które nie odpowiedziały; ich urządzenia zostają z poprzedniego razu
@@ -141,6 +142,7 @@ async function loadDevices() {
     d.key = old.key; d.map = await mapFor(d);
     if (/^blt\./.test(d.did) && (!d.key || !since(st(eid(d)).ble, 3600000))) try { d.key = (await cloud(d.region, 'v2/device/blt_get_beaconkey', { did: d.did, pdid: 1 })).beaconkey || d.key; } catch (e) { log(tr('klucz czujnika:'), e.message); }
   }
+  if (!auth || mine && mine.userId !== auth.userId) return;
   const fresh = out.some(d => /^blt\./.test(d.did) && !devices.some(x => x.did === d.did));
   devices = out.filter(d => d.map && Object.keys(d.map.prop).length);
   store.set('devices', devices); store.set('ids', ids);

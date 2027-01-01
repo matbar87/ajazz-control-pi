@@ -1,7 +1,8 @@
 2.1.1
 - Urządzenia i Sklep mają wyszukiwarkę oraz filtry, na przykład: niedostępne, poza układem, do ustawienia, do aktualizacji. Polskich znaków nie trzeba wpisywać.
 - Czujniki Bluetooth: panel słucha ich znacznie dłużej, zwłaszcza po uruchomieniu i gdy któryś milczy, więc odczyty przychodzą szybciej.
-- Xiaomi: po ponownym uruchomieniu panelu zostają ostatnie odczyty czujników, a przy milczącym czujniku widać, czy panel w ogóle go słyszy i jak silny ma sygnał. Zaktualizuj moduł w Sklepie.
+- Xiaomi: po ponownym uruchomieniu panelu zostają ostatnie odczyty czujników, a przy milczącym czujniku widać, czy panel w ogóle go słyszy i jak silny ma sygnał.
+- Moduły aktualizują się same po aktualizacji systemu i raz na dobę. Wyłączysz to w zakładce System.
 2.1.0
 - Kilka paneli w domu: panele w jednej sieci znajdują się same. Nowy panel możesz dołączyć do głównego, wtedy od razu ma wszystkie urządzenia bez ponownego logowania, albo zostawić samodzielny. Nazwy, kopiowanie układu i aktualizacja wszystkich naraz są w zakładce System, Panele w domu.
 - Ekrany dotykowe Waveshare na złączu GPIO: 3,2 cala (B) z trzema przyciskami, 3,5 cala (A), (B) i (C) oraz 4 cale (A) i (C). Model wybierasz z listy: System, Podpięte ekrany. Ekran dzielisz na 6, 12 albo 15 klawiszy.

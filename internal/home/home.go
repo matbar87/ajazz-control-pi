@@ -71,6 +71,7 @@ type Home struct {
 	link    linkState
 	job     job
 	kick    chan struct{}
+	used    time.Time // ostatnie polecenie z dołączonego panelu
 }
 
 // member to dołączony panel z punktu widzenia głównego.

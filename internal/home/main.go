@@ -204,6 +204,13 @@ func (h *Home) admit(secret, id, name, addr string) (string, error) {
 }
 
 // obey wykonuje polecenie dołączonego panelu.
+// Idle mówi, czy od czasu d nikt nie sterował niczym z dołączonych paneli.
+func (h *Home) Idle(d time.Duration) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return time.Since(h.used) >= d
+}
+
 func (h *Home) obey(ctx context.Context, from string, c command) error {
 	switch {
 	case c.Hush:
@@ -221,6 +228,9 @@ func (h *Home) obey(ctx context.Context, from string, c command) error {
 		h.Engine.Touch()
 		return nil
 	}
+	h.mu.Lock()
+	h.used = time.Now()
+	h.mu.Unlock()
 	p := h.Engine.Provider(c.Module)
 	if p == nil {
 		return errors.New(lang.T("moduł nie działa"))

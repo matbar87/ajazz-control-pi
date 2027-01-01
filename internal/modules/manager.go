@@ -212,10 +212,10 @@ func (m *Manager) States() map[string]State {
 	return out
 }
 
-func (m *Manager) start(id string) {
+func (m *Manager) start(id string) error {
 	c := m.Cfg.Get().Modules[id]
 	if m.Remote != nil || c != nil && c.Off {
-		return
+		return nil
 	}
 	var settings map[string]any
 	if c != nil {
@@ -225,7 +225,7 @@ func (m *Manager) start(id string) {
 	e := m.mod[id]
 	if e == nil || e.run != nil {
 		m.mu.Unlock()
-		return
+		return nil
 	}
 	e.status, e.ok, e.busy, e.final = lang.T("Uruchamianie"), true, true, false
 	pkg := e.pkg
@@ -242,13 +242,14 @@ func (m *Manager) start(id string) {
 		log.Printf(lang.T("moduł %s: %v"), id, err)
 		m.setStatus(id, State{Status: lang.T("Błąd: ") + err.Error()})
 		m.Engine.SetProvider(id, nil)
-		return
+		return err
 	}
 	proxy.set(run)
 	m.mu.Lock()
 	e.run = run
 	m.mu.Unlock()
 	go m.watch(id, run)
+	return nil
 }
 
 // proxy pozwala zarejestrować moduł, zanim jego kod zacznie zgłaszać urządzenia.
@@ -347,7 +348,7 @@ func (m *Manager) KeepDefaults(c *config.Config) {
 	}
 }
 
-// Relaunch uruchamia od nowa działające moduły, np. po zmianie języka. Urządzenia zostają na klawiszach.
+// Relaunch uruchamia od nowa działające moduły, np. po zmianie języka.
 func (m *Manager) Relaunch() {
 	go func() {
 		for id := range m.Versions() {
@@ -355,24 +356,28 @@ func (m *Manager) Relaunch() {
 				return
 			}
 			m.op.Lock()
-			m.mu.Lock()
-			e := m.mod[id]
-			on := e != nil && e.run != nil
-			var ghosts []core.Entity
-			if on {
-				ghosts = remember(e.merged())
-			}
-			m.mu.Unlock()
-			if on {
-				m.stop(id)
-				m.mu.Lock()
-				e.ghosts = ghosts
-				m.mu.Unlock()
-				m.start(id)
+			if e, err := m.get(id); err == nil && e.run != nil {
+				_ = m.renew(id, e.pkg)
 			}
 			m.op.Unlock()
 		}
 	}()
+}
+
+// renew uruchamia moduł od nowa z pakietem p. Urządzenia zostają na klawiszach, także te, które odzywają się rzadko.
+func (m *Manager) renew(id string, p Package) error {
+	m.mu.Lock()
+	e := m.mod[id]
+	var ghosts []core.Entity
+	if e.run != nil || e.crashes > 0 || len(e.ghosts) > 0 {
+		ghosts = remember(e.merged())
+	}
+	m.mu.Unlock()
+	m.stop(id)
+	m.mu.Lock()
+	e.pkg, e.ghosts = p, ghosts
+	m.mu.Unlock()
+	return m.start(id)
 }
 
 func (m *Manager) restart(id string) { m.stop(id); m.start(id) }
@@ -537,24 +542,59 @@ func (m *Manager) Install(raw []byte) error {
 	if err != nil {
 		return err
 	}
-	id := p.Manifest.ID
 	m.op.Lock()
 	defer m.op.Unlock()
-	if err := os.MkdirAll(filepath.Dir(m.pkgPath(id)), 0o700); err != nil {
+	return m.install(p, raw)
+}
+
+// Upgrade zastępuje starszą wersję zainstalowanego modułu, jeśli ready dalej pozwala. Od pobrania mogło minąć trochę czasu
+// i użytkownik mógł moduł usunąć albo zacząć coś robić.
+func (m *Manager) Upgrade(raw []byte, ready func() bool) (done bool, err error) {
+	p, err := ParsePackage(raw)
+	if err != nil {
+		return false, err
+	}
+	m.op.Lock()
+	defer m.op.Unlock()
+	if e, err := m.get(p.Manifest.ID); err != nil || !Newer(p.Manifest.Version, e.pkg.Manifest.Version) || !ready() {
+		return false, nil
+	}
+	err = m.install(p, raw)
+	return err == nil, err
+}
+
+// install wymaga blokady op. Gdy nowa wersja nie rusza, wraca poprzednia.
+func (m *Manager) install(p Package, raw []byte) error {
+	if m.stopped() { // na przykład kopia ustawień jest właśnie wczytywana
+		return errors.New(lang.T("panel się wyłącza"))
+	}
+	id, path := p.Manifest.ID, m.pkgPath(p.Manifest.ID)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	if err := config.WriteFile(m.pkgPath(id), raw); err != nil {
+	before, _ := os.ReadFile(path) // brak pliku: nowy moduł albo ten z obrazu systemu
+	if err := config.WriteFile(path, raw); err != nil {
 		return err
 	}
-	m.stop(id)
 	m.mu.Lock()
-	if m.mod[id] == nil {
-		m.mod[id] = &entry{}
+	e := m.mod[id]
+	known := e != nil
+	if !known {
+		m.mod[id] = &entry{pkg: p}
 	}
-	m.mod[id].pkg = p
+	old := m.mod[id].pkg
 	m.mu.Unlock()
-	m.start(id)
-	return nil
+	err := m.renew(id, p)
+	if err == nil || !known {
+		return err
+	}
+	if before != nil {
+		_ = config.WriteFile(path, before)
+	} else {
+		_ = os.Remove(path)
+	}
+	_ = m.renew(id, old)
+	return fmt.Errorf(lang.T("nowa wersja nie działa, została poprzednia: %w"), err)
 }
 
 // Remove usuwa moduł razem z jego danymi. Moduł z obrazu systemu tylko się wyłącza.

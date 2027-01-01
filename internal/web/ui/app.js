@@ -1247,7 +1247,8 @@ function drawSystem() {
     tr('Panel sam pobierze nową wersję i uruchomi się ponownie, jeśli nikt go wtedy nie używa i nie działa minutnik. Gdy nowa wersja nie zadziała, wróci poprzednia.')));
   const updCard = h('section.card', null, h('h2', null, tr('Aktualizacje i kopia')),
     h('label.check', null, h('input', { type: 'checkbox', checked: u.check, onchange: quiet(e => saveUpd({ check: e.target.checked })) }), tr('Sprawdzaj, czy jest nowa wersja, po wejściu do konfiguracji')),
-    h('label.check', null, h('input', { type: 'checkbox', checked: u.modules, onchange: quiet(e => saveUpd({ modules: e.target.checked })) }), tr('Aktualizuj też moduły')),
+    h('label.check', null, h('input', { type: 'checkbox', checked: u.modules, onchange: quiet(e => saveUpd({ modules: e.target.checked })) }), tr('Aktualizuj moduły automatycznie')),
+    h('p.hint', null, tr('Po uruchomieniu panelu, także po aktualizacji systemu, a potem raz na dobę. Tylko gdy nikt nie używa panelu.')),
     h('label.check', null, h('input', { type: 'checkbox', checked: u.auto, onchange: quiet(async e => { await saveUpd({ auto: e.target.checked }); autoBox.hidden = !u.auto; }) }), tr('Aktualizuj system automatycznie')), autoBox,
     h('hr'), h('p.hint', null, tr('Kopia zawiera klucze urządzeń, zapisane hasła i dostęp do kont z modułów. Nikomu jej nie wysyłaj.')),
     h('div.row', null, h('a.btn.small', { href: '/api/backup', style: 'display:flex;align-items:center;text-decoration:none;color:inherit' }, tr('Pobierz kopię')), h('button.btn.small', { type: 'button', onclick: () => file.click() }, tr('Wczytaj kopię')), file),
