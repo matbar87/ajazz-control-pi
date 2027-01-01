@@ -1,7 +1,7 @@
 {
   "id": "wled",
   "name": "WLED",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "api": 2,
   "icon": "strip",
   "description": "Taśmy LED z programem WLED.",

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"os/exec"
@@ -180,6 +181,7 @@ func called(t *testing.T, want string) bool {
 type obj = map[string]any
 
 func TestTuya(t *testing.T) {
+	homeNet(t)
 	r := newRig(t)
 	ids := []string{"bfgniazdko33aaaa", "bflampa34bbbbbbb", "bflistwa35cccccc", "20031eccccdddddd", "bfsciemniaczeeee"}
 	fake(t, obj{ids[4]: obj{"1": true, "2": 505, "3": 10}, ids[0]: obj{"1": false}, ids[1]: obj{"20": true, "22": 505}, ids[2]: obj{"1": true, "2": false}, ids[3]: obj{"1": false}})
@@ -985,6 +987,7 @@ func TestMideaCloud(t *testing.T) {
 
 // Konto Smart Life łączy się kodem QR, bez przepisywania identyfikatorów i kluczy.
 func TestTuyaAccount(t *testing.T) {
+	homeNet(t)
 	r := newRig(t)
 	fake(t, obj{"tuyaqr": obj{"scanned": false, "expired": false}})
 	r.until("wykrycie bez kluczy", func() bool { return r.ent("tuya:bfgniazdko33aaaa").Status == "Czeka na klucz" })
@@ -998,16 +1001,69 @@ func TestTuyaAccount(t *testing.T) {
 		t.Fatal(res, err)
 	}
 	r.until("stan w trakcie", func() bool { return r.status("tuya") == "Czekam na potwierdzenie w aplikacji Smart Life" })
-	fake(t, obj{"tuyaqr": obj{"scanned": true}})
+	if !r.m.States()["tuya"].Busy {
+		t.Error("oczekiwanie nie jest oznaczone jako łączenie")
+	}
+	fake(t, obj{"tuyaqr": obj{"scanned": true, "life": 30}}) // dostęp zaraz wygaśnie, więc panel musi go odnowić
 	// Telefon zamknął stronę, gdy na wierzchu była Smart Life, więc nikt nie pyta o wynik.
-	r.until("połączenie bez udziału strony", func() bool { return strings.HasPrefix(r.status("tuya"), "Połączone urządzenia:") })
-	r.setup("tuya", "scan", nil, "Połączone urządzenia: 5. Pominięto urządzenia za bramką (Zigbee, Bluetooth): 1.")
-	r.setup("tuya", "scan", nil, "Połączone urządzenia: 5") // telefon nie odebrał odpowiedzi i pyta jeszcze raz
+	r.until("połączenie bez udziału strony", func() bool { return r.status("tuya") == "Połączone urządzenia: 8 z 8" })
+	r.setup("tuya", "scan", nil, "Znalezione urządzenia: 8. Łączę się z nimi. Pominięto czujniki i inne urządzenia za bramką: 1.")
+	r.setup("tuya", "scan", nil, "Znalezione urządzenia: 8") // telefon nie odebrał odpowiedzi i pyta jeszcze raz
+	for id, link := range map[string]string{"bfgniazdko33aaaa": "Lokalnie", "bflistwa35cccccc": "Lokalnie", "bfchmura66ffffff": "Przez internet", "bfzarowkaggggggg": "Przez internet", "sub2": "Przez internet"} {
+		if x := r.ent("tuya:" + id); x.Link != link || x.State != "on" && x.State != "off" {
+			t.Errorf("%s: %s %s, oczekiwano %s", id, x.State, x.Link, link)
+		}
+	}
+	if x := r.ent("tuya:sub1"); x.ID != "" {
+		t.Errorf("czujnik bez włącznika: %+v", x)
+	}
+	// Czego nie ma w sieci domowej, tym panel steruje przez konto.
+	far := func(id string) map[string]any { return fake(t, nil)["tuyafar"][id].(map[string]any) }
+	r.do("tuya:bfchmura66ffffff", "toggle", "")
+	r.until("gniazdko przez konto", func() bool {
+		return far("bfchmura66ffffff")["switch_1"] == true && r.ent("tuya:bfchmura66ffffff").Status == "Włączone, 12 W"
+	})
+	if x := r.ent("tuya:bfzarowkaggggggg"); x.Kind != "light" || x.Big != "51%" {
+		t.Errorf("żarówka przez konto: %+v", x)
+	}
+	r.do("tuya:bfzarowkaggggggg", "level:brightness", "100")
+	if far("bfzarowkaggggggg")["bright_value"] != 255.0 {
+		t.Errorf("jasność przez konto: %v", far("bfzarowkaggggggg"))
+	}
+	if !called(t, "tuya konto GET /v1.0/m/token/RT") {
+		t.Error("panel nie odnowił dostępu do konta")
+	}
+	// Lokalne urządzenie znika z sieci i przejmuje je konto, a potem wraca.
+	fake(t, obj{"tuyafar": obj{"bfgniazdko33aaaa": obj{"switch_1": true}}, "bfgniazdko33aaaa": obj{"up": false}})
+	r.until("przejęcie przez konto", func() bool { return r.ent("tuya:bfgniazdko33aaaa").Link == "Przez internet" })
+	fake(t, obj{"bfgniazdko33aaaa": obj{"up": true}})
+	r.until("powrót do sieci domowej", func() bool { return r.ent("tuya:bfgniazdko33aaaa").Link == "Lokalnie" })
+	// Cudze urządzenie i takie, którego nie ma już na koncie, nie psują reszty.
+	r.setup("tuya", "manual", obj{"id": "bfobceeeeeeeeeeeeeee", "key": "0123456789abcdef", "name": "Obce"}, "")
+	fake(t, obj{"tuyaqr": obj{"deny": "sub2"}})
+	// Po ponownym uruchomieniu panel łączy się sam, bez logowania.
+	if err := r.m.Enable("tuya", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.m.Enable("tuya", true); err != nil {
+		t.Fatal(err)
+	}
+	r.until("po restarcie", func() bool {
+		return strings.HasSuffix(r.status("tuya"), ": 7 z 9") || strings.HasSuffix(r.status("tuya"), ": 7 z 8")
+	})
+	r.setup("tuya", "logout", nil, "Odłączono konto")
 	if fake(t, nil)["tuyaqr"]["expired"] != true {
 		t.Error("panel nie wylogował się z konta")
 	}
-	r.until("urządzenie działa", func() bool {
-		x := r.ent("tuya:bfgniazdko33aaaa")
-		return x.Name == "Lampka biurko" && (x.State == "on" || x.State == "off")
+	r.until("bez konta", func() bool {
+		x := r.ent("tuya:bfchmura66ffffff")
+		return x.State == "offline" && r.ent("tuya:sub2").ID == ""
 	})
+}
+
+// homeNet udaje, że atrapy są w sieci domowej.
+func homeNet(t *testing.T) {
+	old := homeNets
+	homeNets = func() []netip.Addr { return []netip.Addr{netip.MustParseAddr("127.0.0.250")} }
+	t.Cleanup(func() { homeNets = old })
 }

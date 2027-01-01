@@ -1,7 +1,7 @@
 {
   "id": "sinclair",
   "name": "Klimatyzacja Sinclair",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "api": 1,
   "icon": "ac",
   "description": "Sinclair i Gree z aplikacji Gree+ lub EWPE Smart.",

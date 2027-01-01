@@ -301,7 +301,7 @@ function publish() {
     if (m.prop.humidity) add(d.did + '.h', { name: d.name + ': wilgotność', label: d.name, kind: 'value', icon: 'drop', detail: 'odczyt', state: 'info', big: v.humidity === undefined ? '' : Math.round(v.humidity) + '%', status: v.humidity === undefined ? 'Czeka na odczyt' : [shown(v.humidity) + '% wilgotności', bat].filter(Boolean).join(', ') });
   }
   entities.set(out);
-  if (login > now()) return status('Czekam, aż zalogujesz się na stronie Xiaomi', false);
+  if (login > now()) return status('Czekam, aż zalogujesz się na stronie Xiaomi', 'busy');
   if (!auth) return status(failed || 'Zaloguj się do Xiaomi', false);
   status(failed || (devices.length ? `Połączone urządzenia: ${ok} z ${devices.length}` : 'Na koncie nie ma urządzeń, które potrafię obsłużyć'), !failed && ok > 0);
 }

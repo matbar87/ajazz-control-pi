@@ -155,6 +155,7 @@ const scan = () => { for (const ip of ['255.255.255.255'].concat(manual)) for (c
 
 const online = d => !!d.st && (d.miss || 0) < 3, setTemp = t => ({ set: Math.min(Math.max(Math.round(t * 2) / 2, 16), 30), fahr: 0 });
 const deg = t => String(t).replace('.', ',').replace('-', '−') + '°';
+const born = time.mono(), early = () => time.mono() - born < 12000; // tuż po starcie urządzenia dopiero się zgłaszają
 function publish() {
   const out = [], ids = Object.keys(devs);
   for (const id of ids) {
@@ -173,6 +174,8 @@ function publish() {
   }
   entities.set(out);
   const ok = ids.filter(id => online(devs[id])).length, needs = ids.some(id => locked(saved[id], devs[id])), lost = ids.find(id => saved[id].cloud && devs[id].why && !online(devs[id]));
+  if (ids.length && !needs && !lost && ok < ids.length && early()) return status('Łączę się z klimatyzatorem', 'busy');
+  if (lost && refused && refused.until === Infinity) return status(`${saved[lost].name}: ${devs[lost].why}`, 'stop');
   status(!ids.length || needs ? 'Zaloguj się do NetHome Plus' : lost ? `${saved[lost].name}: ${devs[lost].why}` : `Połączone klimatyzatory: ${ok} z ${ids.length}`, ids.length > 0 && ok === ids.length);
 }
 
@@ -354,7 +357,7 @@ module.exports = {
   start() {
     sock = net.udp(0, onPacket);
     for (const id in saved) if (saved[id].ip || saved[id].cloud) { devs[id] = {}; ask(id); }
-    publish(); scan(); setTimeout(scan, 2000);
+    publish(); scan(); setTimeout(scan, 2000); setTimeout(publish, 12500);
     let n = 0;
     setInterval(() => {
       if (++n % 30 === 0 || !Object.keys(devs).length || Object.keys(devs).some(id => !saved[id].cloud && !online(devs[id]))) scan();

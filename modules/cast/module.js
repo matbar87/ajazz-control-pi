@@ -163,7 +163,7 @@ function publishNow() {
 
 module.exports = {
   start() {
-    status('Szukam ekranów');
+    status('Szukam ekranów', 'busy');
     setInterval(publish, 60000);
     net.mdns('_googlecast._tcp', s => {
       const id = s.txt.id || s.name;

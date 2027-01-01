@@ -6,12 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
 
 // APIVersion to wersja funkcji dostępnych dla modułów.
-const APIVersion = 7
+const APIVersion = 8
 
 // Field to pole formularza w ustawieniach modułu.
 type Field struct {
@@ -167,3 +168,8 @@ func ParsePackage(b []byte) (Package, error) {
 
 // ValidID mówi, czy tekst może być identyfikatorem modułu (i nazwą katalogu).
 func ValidID(id string) bool { return idRE.MatchString(id) && id != "core" }
+
+// removes mówi, czy ten krok usuwa urządzenia albo odłącza konto.
+func (m *Manifest) removes(step string) bool {
+	return step == "logout" || slices.ContainsFunc(m.Setup, func(s Step) bool { return s.ID == step && s.List })
+}

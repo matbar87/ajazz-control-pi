@@ -154,6 +154,7 @@ function publish() {
   });
   entities.set(list);
   const n = rooms().length;
+  if (!n && early()) return status('Szukam głośników', 'busy');
   status(n ? `Głośniki: ${rooms().map(z => z.name).join(', ')}` : 'Nie widzę głośników w sieci', n > 0);
 }
 
@@ -169,10 +170,11 @@ async function playFav(f, z) {
 }
 const room = id => { const z = zones.find(x => x.uuid === id); if (!z) throw new Error('Głośnik jest niedostępny'); return z; };
 
+const born = time.mono(), early = () => time.mono() - born < 12000; // tuż po starcie urządzenia dopiero się zgłaszają
 module.exports = {
   start() {
     if (settings.ip) hosts.add(String(settings.ip).trim());
-    status('Szukam głośników');
+    status('Szukam głośników', 'busy');
     const hit = ip => { if (!hosts.has(ip)) { hosts.add(ip); if (!zones.length) poll(); } };
     net.mdns('_sonos._tcp', s => hit(s.ip));
     const ssdp = net.udp(0, (b, ip) => { if (/Sonos|ZonePlayer/.test(bytes.text(b))) hit(ip); });

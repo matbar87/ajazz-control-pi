@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	_ "time/tzdata"
@@ -120,6 +121,12 @@ func run(data, bootDir string, port int, pi bool, logs *ring) error {
 	go engine.Run(ctx)
 	go panels(ctx, engine)
 	if pi {
+		ready := make(chan struct{})
+		var once sync.Once
+		mgr.Ready = ready
+		// Moduły ruszają, gdy jest sieć i dobra godzina; jeśli serwer czasu milczy, wystarczy sama sieć.
+		start := func() { once.Do(func() { close(ready) }) }
+		var ip atomic.Value
 		n := netcfg.Init(&netcfg.Manager{Dir: data, Boot: bootDir, Hostname: hostname})
 		n.OnChange = func(s netcfg.Status) {
 			log.Printf("sieć: %s %s %s %s", s.Mode, s.SSID, s.IP, s.Error)
@@ -133,6 +140,13 @@ func run(data, bootDir string, port int, pi bool, logs *ring) error {
 			}
 			if s.Mode == "online" {
 				console("Konfiguracja: http://" + hostname + ".local albo http://" + s.IP)
+				if old := ip.Swap(s.IP); old == nil {
+					time.AfterFunc(20*time.Second, start)
+				} else if old != s.IP {
+					mgr.Kick()
+				}
+			} else if ip.Load() != nil {
+				ip.Store("") // po powrocie sieci warto od razu sprawdzić moduły
 			}
 		}
 		srv.Net, h.net, srv.CardPass = n, n, n.Pass
@@ -141,7 +155,7 @@ func run(data, bootDir string, port int, pi bool, logs *ring) error {
 		go c.run(ctx)
 		go n.Run(ctx)
 		// Klawisze z godziną i datą od razu pokazują dobry czas.
-		go netcfg.SyncTime(ctx, func() { log.Print("zegar ustawiony"); engine.Reload() })
+		go netcfg.SyncTime(ctx, func() { log.Print("zegar ustawiony"); engine.Reload(); start(); mgr.Kick() })
 		go watchdog(ctx, engine)
 		go h.confirm(ctx)
 		go srv.AutoUpdate(ctx)

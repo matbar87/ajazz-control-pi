@@ -71,6 +71,7 @@ function onPacket(b, ip, port) {
 // Czujnik podaje temperaturę powiększoną o 40, ale niektóre wersje podają ją wprost.
 const room = st => st.TemSen > 0 ? st.TemSen >= 40 ? st.TemSen - 40 : st.TemSen : null;
 const online = d => d.seen > 0 && (d.miss || 0) < 3;
+const born = time.mono(), early = () => time.mono() - born < 12000; // tuż po starcie urządzenia dopiero się zgłaszają
 function publish() {
   const out = [];
   for (const mac in devs) {
@@ -90,6 +91,7 @@ function publish() {
   }
   entities.set(out);
   const all = Object.values(devs), ok = all.filter(online).length;
+  if (ok < (all.length || 1) && early()) return status('Szukam klimatyzatora', 'busy');
   status(all.length ? `Połączone klimatyzatory: ${ok} z ${all.length}` : 'Nie widzę klimatyzatora w sieci', all.length > 0 && ok === all.length);
 }
 

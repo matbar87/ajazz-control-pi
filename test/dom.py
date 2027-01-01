@@ -233,18 +233,32 @@ def tuya_qr():
         if h.command == "POST": assert p["schema"] == "haauthorize"; return h.reply({"success": True, "result": {"qrcode": "tok-1"}})
         assert u.path.endswith("/tokens/tok-1")
         if not q["scanned"]: return h.reply({"success": False, "code": "E0020003", "msg": "token not scanned"})
-        h.reply({"success": True, "t": int(time.time() * 1000), "result": {"access_token": "AT", "refresh_token": "RT", "uid": "u", "expire_time": 7200, "terminal_id": "term", "endpoint": "https://apigw.tuyaeu.com", "username": "x"}})
+        h.reply({"success": True, "t": int(time.time() * 1000), "result": {"access_token": "AT", "refresh_token": "RT", "uid": "u", "expire_time": q["life"], "terminal_id": "term", "endpoint": "https://apigw.tuyaeu.com", "username": "x"}})
+    far = STATE["tuyafar"] = {"bfchmura66ffffff": {"switch_1": False, "cur_power": 123, "countdown_1": 0}, "bfzarowkaggggggg": {"switch_led": True, "work_mode": "white", "bright_value": 140}, "sub2": {"switch_1": True}, "sub1": {"battery": 80}}
+    names = {"bfgniazdko33aaaa": ("Lampka biurko", "cz"), "bflampa34bbbbbbb": ("Lampa salon", "dj"), "bflistwa35cccccc": ("Listwa TV", "pc"), "20031eccccdddddd": ("Stare gniazdko", "cz"), "bfsciemniaczeeee": ("Ściemniacz", "tgq"),
+             "bfchmura66ffffff": ("Choinka", "cz"), "bfzarowkaggggggg": ("Stara żarówka", "dj"), "sub1": ("Czujnik", "mcs"), "sub2": ("Gniazdko Zigbee", "cz")}
+    def item(i):
+        d = {"id": i, "name": names[i][0], "category": names[i][1], "local_key": fakes.TUYA[i].key.decode() if i in fakes.TUYA else "y" * 16, "sub": i.startswith("sub"), "online": i not in q.get("off", []), "status": [{"code": k, "value": v} for k, v in far.get(i, {}).items()]}
+        return d
+    q["rt"], q["at"], q["life"] = "RT", "AT", 7200
     def apigw(h, u, p):
-        H = h.headers; rid = H["X-requestId"]; hk = hashlib.md5((rid + "RT").encode()).hexdigest(); sec = C._secret_generating(rid, "", hk)
+        H = h.headers; rid = H["X-requestId"]; hk = hashlib.md5((rid + q["rt"]).encode()).hexdigest(); sec = C._secret_generating(rid, "", hk)
         body = json.loads(h.sent)["encdata"] if h.command == "POST" else ""; enc = p.get("encdata", "")
-        if H["X-sign"] != C._restful_sign(hk, enc, body, {k: H.get(k, "") for k in ("X-appKey", "X-requestId", "X-sid", "X-time", "X-token")}): return h.reply({"success": False, "code": "1004", "msg": "sign invalid"})
-        arg = json.loads(C._aex_gcm_decrypt(enc or body, sec)) if enc or body else {}; note("tuya konto", u.path, json.dumps(arg))
+        if q.get("gone") or H["X-sign"] != C._restful_sign(hk, enc, body, {k: H.get(k, "") for k in ("X-appKey", "X-requestId", "X-sid", "X-time", "X-token")}): return h.reply({"success": False, "code": "1004", "msg": "sign invalid"})
+        arg = json.loads(C._aex_gcm_decrypt(enc or body, sec)) if enc or body else {}; note("tuya konto", h.command, u.path, json.dumps(arg))
         out = lambda o: h.reply({"success": True, "t": 1, "result": str(C._aes_gcm_encrypt(json.dumps(o), sec), "utf8")})
         if u.path == "/v1.0/m/life/users/homes": return out([{"ownerId": 11, "name": "Dom"}, {"ownerId": 12, "name": "Działka"}])
-        if u.path == "/v1.0/m/token/terminal/expire": q["expired"] = arg == {"accessToken": "AT", "terminalId": "term"}; return out(True)
+        if u.path == "/v1.0/m/token/terminal/expire": q["expired"] = arg == {"accessToken": q["at"], "terminalId": "term"}; return out(True)
+        if u.path == "/v1.0/m/token/" + q["rt"]:
+            res = {"expireTime": 7200, "uid": "u", "accessToken": "AT2", "refreshToken": "RT2"}; out(res); q["rt"], q["at"] = "RT2", "AT2"; return
+        if u.path == "/v1.0/m/life/ha/devices/detail" and not set(arg["devIds"].split(",")) <= set(names) - {q.get("deny")}: return h.reply({"success": False, "code": "1106", "msg": "permission deny"})
+        if u.path == "/v1.0/m/life/ha/devices/detail": return out([item(i) for i in arg["devIds"].split(",")])
+        if u.path.startswith("/v1.1/m/thing/"):
+            i = u.path.split("/")[4]
+            for c in arg["commands"]: assert c["code"] in far[i]; far[i][c["code"]] = c["value"]
+            return out(True)
         assert u.path == "/v1.0/m/life/ha/home/devices"
-        names = {"bfgniazdko33aaaa": ("Lampka biurko", "cz"), "bflampa34bbbbbbb": ("Lampa salon", "dj"), "bflistwa35cccccc": ("Listwa TV", "pc"), "20031eccccdddddd": ("Stare gniazdko", "cz"), "bfsciemniaczeeee": ("Ściemniacz", "tgq")}
-        out([] if arg["homeId"] == "12" else [{"id": i, "name": n, "category": c, "local_key": fakes.TUYA[i].key.decode(), "sub": False, "status": []} for i, (n, c) in names.items()] + [{"id": "sub1", "name": "Czujnik", "category": "mcs", "local_key": "y" * 16, "sub": True, "status": []}])
+        out([] if arg["homeId"] == "12" else [item(i) for i in names])
     fakes.HOSTS["apigw.iotbing.com"] = login; fakes.HOSTS["apigw.tuyaeu.com"] = apigw
 
 

@@ -39,11 +39,11 @@ function toast(text, bad) {
   t.textContent = text; t.className = 'show' + (bad ? ' bad' : '');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.className = '', bad ? 6000 : 3000);
 }
-// Przycisk, który blokuje się na czas pracy i pokazuje błąd.
+// Przycisk, który blokuje się na czas pracy, pokazuje, że coś się dzieje, i zgłasza błąd.
 function act(label, cls, fn, props) {
   const b = h('button.btn', { type: 'button', class: cls, ...props, onclick: async () => {
-    b.disabled = true;
-    try { await fn(); } catch (e) { toast(e.message, true); } finally { b.disabled = false; }
+    b.disabled = true; b.classList.add('busy'); b.setAttribute('aria-busy', 'true');
+    try { await fn(); } catch (e) { toast(e.message, true); } finally { b.disabled = false; b.classList.remove('busy'); b.removeAttribute('aria-busy'); }
   } }, label);
   return b;
 }
@@ -54,7 +54,7 @@ const select = (list, value, onchange) => h('select', { onchange: e => onchange 
 
 // ---- stan ----
 let cfg, view, ents = [], byId = {}, layout, dirty = false, page = 0, sel = { t: 'k', i: 0 }, look = 'on', mods = [];
-let live = [], events, tab = 'uklad';
+let live = [], events, lost = false, tab = 'uklad';
 
 const MODULE = id => id.split(':')[0];
 const modName = id => MODULE(id) === 'core' ? 'Panel' : (mods.find(m => m.id === MODULE(id)) || { name: MODULE(id) }).name;
@@ -63,6 +63,9 @@ async function loadState() {
   const s = await api('GET', 'state'), rev = view && view.layout;
   if (layout && rev !== undefined && rev !== s.view.layout) await panelEdited();
   view = s.view; ents = s.entities; byId = Object.fromEntries(ents.map(e => [e.id, e]));
+  const now = s.modules || {};
+  if (mods.length !== Object.keys(now).length || mods.some(m => !now[m.id])) mods = await api('GET', 'modules'); // coś doszło albo ubyło
+  else for (const m of mods) Object.assign(m, { busy: false }, now[m.id]);
   for (const f of live) f();
 }
 // Klawisze zmieniono na samym panelu.
@@ -93,10 +96,18 @@ async function boot(forgot) {
   [cfg, mods] = await Promise.all([api('GET', 'config'), api('GET', 'modules')]);
   layout = clone(cfg.layout); dirty = false;
   await loadState();
-  events = new EventSource('/api/events');
-  events.onmessage = onEvent;
+  listen();
   route();
 }
+function listen() {
+  if (events) events.close();
+  events = new EventSource('/api/events');
+  const say = gone => { if (lost !== gone) { lost = gone; for (const f of live) f(); } };
+  events.onopen = () => say(false); events.onerror = () => say(true);
+  events.onmessage = onEvent; // przychodzi też zaraz po połączeniu
+}
+// Telefon usypia stronę w tle, a po powrocie ma być widać, co się w tym czasie zmieniło.
+document.addEventListener('visibilitychange', () => { if (!document.hidden && events) { if (events.readyState === 2) listen(); else onEvent(); } });
 
 function gate(title, ...kids) { put(app, h('form.gate', { onsubmit: e => e.preventDefault() }, h('h1', null, title), ...kids)); }
 
@@ -176,7 +187,7 @@ function draw() {
   live = [];
   const old = document.querySelector('.pane'), top = old ? old.scrollTop : 0;
   const dot = h('span.dot', { 'aria-hidden': 'true' }), st = h('span');
-  live.push(() => { dot.className = 'dot' + (view.panel ? ' on' : ''); st.textContent = view.panel ? 'Panel podłączony' : 'Panel odłączony'; });
+  live.push(() => { dot.className = 'dot' + (view.panel && !lost ? ' on' : ''); st.textContent = lost ? 'Brak połączenia z panelem' : view.panel ? 'Panel podłączony' : 'Panel odłączony'; });
   const main = { uklad: drawLayout, urzadzenia: drawDevices, sklep: drawShop, system: drawSystem }[tab]();
   put(app, h('header', null, h('b', null, 'Ajazz Control Pi'),
     h('nav', { 'aria-label': 'Główna' }, TABS.map(t => h('a', { href: '#' + t[0], 'aria-current': t[0] === tab ? 'page' : undefined }, t[1]))),
@@ -380,9 +391,9 @@ function lockBand() {
   show.stage = true; live.push(show); show();
   return band;
 }
-function lockSettings(save) {
-  const p = cfg.panel, own = !!p.lockCode;
-  const code = h('input', { inputmode: 'numeric', autocomplete: 'off', maxlength: 4, value: p.lockCode || '', placeholder: 'np. 1346', oninput: async e => { // zapisuje się po czwartej cyfrze
+function lockSettings(stage) {
+  const p = cfg.panel, save = savePanel, own = !!p.lockCode;
+  const code = h('input', { type: 'text', inputmode: 'numeric', autocomplete: 'off', maxlength: 4, value: p.lockCode || '', placeholder: 'np. 1346', oninput: async e => { // zapisuje się po czwartej cyfrze
     const v = e.target.value.trim();
     if (/^[1-6]{4}$/.test(v)) { if (await save({ lockCode: v })) toast('Kod zapisany'); } else if (v.length > 3 || /[^1-6]/.test(v)) toast('Kod to cztery cyfry od 1 do 6.', true);
   } });
@@ -391,20 +402,21 @@ function lockSettings(save) {
   const placed = JSON.stringify(layout.pages.concat({ rounds: layout.rounds, knobs: layout.knobs })).includes('"entity":"core:lock"');
   const now = act('Zablokuj teraz', 'small', () => api('POST', 'do', { entity: 'core:lock', do: 'lock' }));
   const show = () => { now.hidden = view.locked; };
-  show.stage = true; live.push(show); show();
+  show.stage = stage; live.push(show); show();
   return [h('h2', null, 'Blokada panelu'),
     h('p.dim', null, 'Zablokowany panel pokazuje wygaszacz z małą kłódką, a klawisze i pokrętła nic nie robią. Po naciśnięciu czegokolwiek pojawia się klawisz Odblokuj. Przypomnienia, np. koniec odliczania, nadal widać.'),
-    field('Odblokowanie', select([['', 'Numery widoczne na panelu'], ['1', 'Własny kod']], own ? '1' : '', async v => {
+    field('Odblokowanie', select([['', 'Numery widoczne na panelu'], ['1', 'Własny kod (PIN)']], own ? '1' : '', async v => {
       box.hidden = !v;
       if (v) code.focus(); else if (p.lockCode) { code.value = ''; await save({ lockCode: '' }); }
     }), 'Zawsze naciskasz cztery klawisze po kolei. Numery na panelu chronią przed przypadkowym naciśnięciem i małymi dziećmi, a własny kod zna tylko ten, komu go podasz.'),
     box,
     h('label.check', null, h('input', { type: 'checkbox', checked: !!p.lockAuto, onchange: e => save({ lockAuto: e.target.checked }) }), 'Blokuj sam, gdy włącza się wygaszacz lub gasną ekrany'),
-    h('div.col', null, now, !placed && h('button.btn.small', { type: 'button', onclick: () => { place(byId['core:lock']); wantSheet = false; draw(); openSheet(); } }, 'Dodaj klawisz z kłódką'))];
+    h('div.col', null, now, !placed && h('button.btn.small', { type: 'button', onclick: () => { const here = tab === 'uklad'; place(byId['core:lock']); if (here) { wantSheet = false; draw(); openSheet(); } } }, 'Dodaj klawisz z kłódką'))];
 }
 // Działa od razu, bez „Zapisz na panelu”.
+const savePanel = v => api('PUT', 'panel', v).then(() => Object.assign(cfg.panel, v)).catch(x => toast(x.message, true));
 function saverSettings() {
-  const p = cfg.panel, save = v => api('PUT', 'panel', v).then(() => Object.assign(p, v)).catch(x => toast(x.message, true));
+  const p = cfg.panel, save = savePanel;
   const bar = (label, id) => {
     const text = v => `${label}: ${v}%`, out = h('span', null, text(p[id]));
     return h('label.f', null, out, h('input', { type: 'range', min: 1, max: 100, value: p[id], oninput: e => { out.textContent = text(e.target.value); }, onchange: e => save({ [id]: +e.target.value }) }));
@@ -414,7 +426,7 @@ function saverSettings() {
     h('p.dim', null, 'Naciśnięcie czegokolwiek tylko wyłącza wygaszacz i pokazuje ostatnio używaną stronę. Pokrętło działa od razu.'),
     field('Włącz wygaszacz po', select([[1, 'minucie'], [2, '2 minutach'], [5, '5 minutach'], [10, '10 minutach'], [20, '20 minutach'], [0, 'nigdy']], p.saverMin, v => save({ saverMin: +v }))),
     bar('Jasność w dzień', 'saverDay'), bar('Jasność w nocy', 'saverNight'),
-    h('div.row', null, hour('Noc od', 'nightFrom'), hour('Noc do', 'nightTo')), lockSettings(save));
+    h('div.row', null, hour('Noc od', 'nightFrom'), hour('Noc do', 'nightTo')), lockSettings(true));
 }
 function drawLayout() {
   page = Math.min(page, layout.pages.length - 1);
@@ -517,7 +529,8 @@ function keyForm() {
   const big = h('input', { value: o.big || '', maxlength: 6, onchange: x => setLook({ big: x.target.value, icon: undefined, full: undefined }) });
   return [
     h('div.row', { style: 'flex-wrap:nowrap;gap:16px' }, img, h('div', null, h('h2', null, e.name || 'Klawisz'), h('span.dim', null, modName(k.entity)))),
-    what, field('Nazwa na klawiszu', name),
+    what, k.entity === 'core:lock' && page !== SAVER && h('div.step', null, lockSettings(), h('p.hint', null, 'Blokada działa od razu, bez „Zapisz na panelu”. Sam klawisz trzeba zapisać.'), h('hr')),
+    field('Nazwa na klawiszu', name),
     h('div.f', null, h('span', null, 'Wygląd w stanie'), h('div.seg', null, states.map(s => h('button', { type: 'button', 'aria-pressed': String(s === look), onclick: () => { look = s; draw(); } }, STATES[s] || 'Zwykły')))),
     colorRow('Kolor ikony', INK, o.tint, v => setLook({ tint: v })),
     colorRow('Kolor napisu', INK, o.fg, v => setLook({ fg: v })),
@@ -676,11 +689,30 @@ function sceneForm() {
 }
 
 // ---- urządzenia ----
+const song = e => e.detail === 'playlista' || e.detail === 'ulubione Sonos';
+const toggler = e => (e.actions || []).some(a => a.id === 'toggle') && e.state !== 'offline' ? act('Przełącz', 'small', () => api('POST', 'do', { entity: e.id, do: 'toggle' }), { 'aria-label': 'Przełącz: ' + e.name }) : null;
+// Urządzenia jednego modułu, na żywo: od razu widać, co już się połączyło, a co nie i dlaczego.
+function devicesOf(id, changed) {
+  const rows = h('div.col.kept'), sum = h('summary'), box = h('details.step', null, sum, rows);
+  let last = '', ids = '';
+  const show = () => {
+    const list = ents.filter(e => MODULE(e.id) === id && !song(e)), key = JSON.stringify(list.map(e => [e.id, e.name, e.state, e.status, e.link, !!(e.actions || []).length]));
+    if (key === last) return;
+    if (!ids && list.length) box.open = list.length <= 8 && list.some(e => e.kind !== 'value'); // długa lista odsunęłaby ustawienia
+    last = key; box.hidden = !list.length; sum.textContent = `Urządzenia i odczyty: ${list.length}`;
+    put(rows, list.map(e => h('div.row.between', null, h('span.grow', null, e.name, h('small', null, [e.link, e.state === 'offline' ? '' : e.detail].filter(Boolean).join(', '))), h('span.tag', { class: e.state }, e.status || STATES[e.state] || ''), toggler(e))));
+    const now = list.map(e => e.id).join('|');
+    if (changed && ids && ids !== now) changed();
+    ids = now;
+  };
+  live.push(show); show();
+  return box;
+}
 function drawDevices() {
   const body = h('tbody'), bands = h('div.col'), empty = h('p.dim', null, 'Nie znalazłem jeszcze żadnych urządzeń. Włącz i ustaw moduły w ', h('a', { href: '#sklep' }, 'Sklepie'), '.');
   let last = '';
   const fill = () => {
-    const list = ents.filter(e => MODULE(e.id) !== 'core' && e.detail !== 'playlista' && e.detail !== 'ulubione Sonos')
+    const list = ents.filter(e => MODULE(e.id) !== 'core' && !song(e))
       .sort((a, b) => (a.kind === 'value') - (b.kind === 'value')); // najpierw urządzenia, potem same odczyty
     const key = JSON.stringify(list);
     if (key === last) return;
@@ -690,20 +722,22 @@ function drawDevices() {
       const on = layout.pages.filter(p => p.keys.some(k => k && k.entity === e.id)).map(p => p.name).join(', ');
       return h('tr', { class: on ? '' : 'loose' }, h('th', { scope: 'row' }, e.name, ' ', h('span.dim', { style: 'font-weight:500' }, e.orig || e.detail || '')), h('td', null, modName(e.id)), h('td', null, e.link || ''),
         h('td', null, h('span.tag', { class: e.state }, e.status || '')), h('td.on', null, on || h('button.btn.small', { type: 'button', onclick: () => place(e) }, 'Dodaj do układu')),
-        h('td', null, h('div.row', { style: 'flex-wrap:nowrap' }, act('Zmień nazwę', 'small', () => rename(e)), (e.actions || []).some(a => a.id === 'toggle') && e.state !== 'offline' ? act('Przełącz', 'small', () => api('POST', 'do', { entity: e.id, do: 'toggle' })) : null)));
+        h('td', null, h('div.row', { style: 'flex-wrap:nowrap' }, act('Zmień nazwę', 'small', () => rename(e)), toggler(e))));
     }));
   };
   live.push(fill);
-  let opened;
+  let opened, drawn = '';
   const drawBands = () => {
-    const todo = mods.filter(m => m.enabled && !m.ok);
-    put(bands, todo.length > 0 && h('details.card.todo', { open: opened ?? (todo.length < 4 || !ents.some(e => MODULE(e.id) !== 'core' && MODULE(e.id) !== 'timer')), ontoggle: e => { opened = e.target.open; } },
+    const wait = mods.filter(m => m.enabled && m.busy), todo = mods.filter(m => m.enabled && !m.ok && !m.busy), key = JSON.stringify([wait, todo].map(l => l.map(m => [m.id, m.status])));
+    if (key === drawn) return;
+    drawn = key;
+    put(bands, wait.length > 0 && h('section.card', { role: 'status' }, wait.map(m => h('div.run', null, h('span.spin', { 'aria-hidden': 'true' }), h('span', null, h('b', null, m.name), ': ' + m.status)))), todo.length > 0 && h('details.card.todo', { open: opened ?? (todo.length < 4 || !ents.some(e => MODULE(e.id) !== 'core' && MODULE(e.id) !== 'timer')), ontoggle: e => { opened = e.target.open; } },
       h('summary', null, `Moduły do ustawienia: ${todo.length}`),
       h('ul', null, todo.map(m => h('li', null, h('div.grow', null, h('b', null, m.name), h('span.dim', null, m.status)),
         act('Nie używam', 'small', async () => { await api('POST', `modules/${m.id}/enable`, { on: false }); await reload(); toast(`Moduł ${m.name} jest wyłączony. Włączysz go w Sklepie.`); }),
         h('button.btn.small.amber', { type: 'button', onclick: () => { shopSel = m.id; wantSheet = true; location.hash = '#sklep'; } }, 'Ustaw'))))));
   };
-  drawBands();
+  live.push(drawBands);
   const reload = async () => { mods = await api('GET', 'modules'); drawBands(); };
   reload().catch(() => {});
   return h('main.wrap', null, h('div.row.between', null, h('h1', null, 'Urządzenia'), act('Odśwież', 'small', reload)), bands,
@@ -726,41 +760,47 @@ let shopSel = sessionStorage.getItem('modul') || '', store = null, storeErr = ''
 const HTTP = p => ((p || {}).http || []);
 function drawShop() {
   const grid = h('div.mods'), body = h('div.col'), aside = h('aside.card.pane', null, sheetBar('Wróć do listy'), body), note = h('p.dim');
-  const refresh = async () => { mods = await api('GET', 'modules'); fill(); };
+  const refresh = async () => { mods = await api('GET', 'modules'); fill(); onEvent(); };
+  let marks = {}, shown = '';
+  // Stan modułów zmienia się też bez udziału tej strony, na przykład po zgodzie w aplikacji na telefonie.
+  const mark = () => { for (const m of mods) if (marks[m.id]) { marks[m.id].textContent = !m.enabled ? 'Wyłączony' : m.status || 'Działa'; marks[m.id].className = 'stt' + (!m.enabled ? '' : m.busy ? ' wait' : m.ok ? '' : ' err'); } };
+  live.push(() => { const key = mods.map(m => m.id + m.enabled + m.version).join(); if (shown && key !== shown) fill(); mark(); });
   const list = () => mods.concat((store || []).filter(s => !mods.some(m => m.id === s.id)).map(s => ({ ...s, away: true })));
   const fill = () => {
     note.textContent = store ? 'Moduły pochodzą z publicznego repozytorium na GitHubie.' : storeErr ? 'Sklep jest niedostępny: ' + storeErr + '. Moduły dostarczone z systemem działają normalnie.' : 'Sprawdzam sklep…';
+    marks = {}; shown = mods.map(m => m.id + m.enabled + m.version).join();
     put(grid, ...list().map(m => h('button.mod', { type: 'button', class: m.away || !m.enabled ? 'away' : '', 'aria-pressed': String(m.id === shopSel), onclick: () => { shopSel = m.id; sessionStorage.setItem('modul', m.id); fill(); detail(); aside.scrollTop = 0; openSheet(); } },
       h('div.row', null, h('img', { alt: '', width: 40, height: 40, style: 'border-radius:7px', src: '/api/key.png?' + new URLSearchParams({ look: JSON.stringify({ icon: m.icon || 'puzzle', state: m.away || !m.enabled ? 'off' : 'on' }), size: 80 }) }), h('h3', null, m.name)),
-      h('span', null, m.description), h('span.stt', null, m.away ? 'Do pobrania' : !m.enabled ? 'Wyłączony' : m.status || 'Działa'))));
+      h('span', null, m.description), marks[m.id] = h('span.stt', null, 'Do pobrania'))));
+    mark();
   };
-  // Stan modułu zmienia się też bez udziału tej strony, na przykład po zgodzie w aplikacji na telefonie.
-  let status = () => {};
-  const tick = setInterval(async () => {
-    if (!aside.isConnected) return clearInterval(tick);
-    if (document.hidden) return;
-    const was = JSON.stringify(mods);
-    try { mods = await api('GET', 'modules'); } catch (e) { return; }
-    if (JSON.stringify(mods) !== was) { status(); fill(); }
-  }, 4000);
+  let mine = [], drawn = '';
   const detail = () => {
+    live = live.filter(f => !mine.includes(f)); // poprzedni moduł już nie słucha
+    const before = live.length, opened = drawn === shopSel ? [...body.querySelectorAll('details')].map(d => d.open) : null, top = aside.scrollTop;
     const m = list().find(x => x.id === shopSel) || list()[0];
     if (!m) return;
     shopSel = m.id;
     const up = store && store.find(s => s.id === m.id && !m.away && newer(s.version, m.version));
-    const state = h('p');
-    status = () => { const x = mods.find(y => y.id === m.id); state.textContent = x && x.enabled ? x.status : ''; state.className = x && x.enabled && !x.ok ? 'err' : 'dim'; };
-    status();
+    const spin = h('span.spin', { 'aria-hidden': 'true' }), said = h('span'), state = h('div.run', { role: 'status' }, spin, said), needs = m.needs && h('div', null, h('h3', null, 'Czego potrzebuje'), h('p', null, m.needs));
+    const status = () => {
+      const x = mods.find(y => y.id === m.id) || {};
+      state.hidden = !x.enabled || !x.status; spin.hidden = !x.busy; said.className = x.ok && !x.busy ? 'good' : x.busy ? '' : 'err';
+      if (said.textContent !== x.status) said.textContent = x.status || '';
+      if (needs) needs.hidden = !!x.enabled && (x.ok || (m.setup || []).length > 0);
+    };
+    live.push(status); status();
     const ready = !m.away && m.enabled, rights = h('ul', { style: 'margin:6px 0 0;padding-left:20px' }, m.permissions.lan && h('li', null, 'łączyć się z urządzeniami w sieci domowej'), m.permissions.ble && h('li', null, 'odbierać dane czujników Bluetooth'), m.permissions.own && h('li', null, 'łączyć się z adresami, które wpiszesz w jego ustawieniach'), m.permissions.players && h('li', null, 'odtwarzać na głośnikach i ekranach z innych modułów'), HTTP(m.permissions).map(x => h('li', null, x.startsWith('*.') ? 'łączyć się z serwerami ' + x.slice(2) : 'łączyć się z ' + x)), !m.permissions.lan && !m.permissions.own && !HTTP(m.permissions).length && h('li', null, 'działać bez dostępu do sieci'));
     const fields = m.settings || [], main = fields.some(f => !f.more);
-    const form = () => moduleForm(fields, m, 'Zapisz ustawienia', async v => { await api('POST', 'modules/' + m.id, v); toast('Zapisano'); setTimeout(() => refresh().then(status), 1500); });
+    const form = () => moduleForm(fields, m, 'Zapisz ustawienia', async v => { await api('POST', 'modules/' + m.id, v); await refresh(); detail(); aside.scrollTop = 0; toast('Zapisano. Moduł łączy się od nowa.'); }); // na górze widać, jak idzie
     // Najpierw to, co trzeba zrobić, żeby moduł działał, a opis uprawnień i rzadkie ustawienia na końcu.
     put(body, h('div', null, h('h2', null, m.name), h('span.dim', null, 'Wersja ' + m.version)), state, !ready && h('p', null, m.about || m.description),
-      m.needs && !(ready && (m.ok || (m.setup || []).length)) && h('div', null, h('h3', null, 'Czego potrzebuje'), h('p', null, m.needs)),
+      needs,
       !ready && h('div', null, h('h3', null, 'Ten moduł może'), rights),
       m.away ? act('Zainstaluj', 'main', async () => { await api('POST', 'store/' + m.id, {}); await refresh(); detail(); toast('Zainstalowano ' + m.name); })
         : m.enabled ? [
           up && act('Aktualizuj do ' + up.version, 'main', async () => { await api('POST', 'store/' + m.id, {}); await refresh(); detail(); }),
+          devicesOf(m.id, () => { for (const x of body.querySelectorAll('.step')) if (x.reload) x.reload(); }),
           main && form(),
           steps(m.setup || [], s => { if (s.list && s.fields) return kept(m.id, s); const box = moduleForm(s.fields || [], null, s.label, async v => {
             const win = s.id === 'login' ? window.open('about:blank', '_blank') : null;
@@ -768,7 +808,7 @@ function drawShop() {
             if (r && r.qr) r = await scan(m.id, r);
             if (!r) return;
             if (r && r.open) { if (win) { win.opener = null; win.location = r.open; } else location.href = r.open; }
-            toast((r && r.message) || 'Gotowe'); setTimeout(() => refresh().then(status), 1000);
+            toast((r && r.message) || 'Gotowe'); onEvent(); if (!r.open) aside.scrollTop = 0;
             for (const x of body.querySelectorAll('.step')) if (x.reload) x.reload();
             const next = r && r.open && box.nextElementSibling && box.nextElementSibling.querySelector('input'); // dalszy ciąg po powrocie ze strony logowania
             if (next) { next.focus({ preventScroll: true }); box.nextElementSibling.scrollIntoView({ block: 'start' }); }
@@ -778,6 +818,8 @@ function drawShop() {
           h('div.step', null, h('div.row', null, m.builtin ? act('Wyłącz moduł', '', async () => { await api('POST', `modules/${m.id}/enable`, { on: false }); await refresh(); detail(); })
             : act('Usuń moduł', 'danger', async () => { if (confirm(`Usunąć moduł ${m.name} i jego dane?`)) { await api('DELETE', 'modules/' + m.id); await refresh(); detail(); } })))]
           : act('Włącz moduł', 'main', async () => { await api('POST', `modules/${m.id}/enable`, { on: true }); await refresh(); detail(); }));
+    mine = live.slice(before); drawn = m.id;
+    if (opened) { const now = body.querySelectorAll('details'); if (now.length === opened.length) now.forEach((d, i) => { d.open = opened[i]; }); aside.scrollTop = top; }
   };
   fill(); detail();
   if (!store) api('GET', 'store').then(s => { store = s; storeErr = ''; }, e => { storeErr = e.message[0].toLowerCase() + e.message.slice(1); }).then(() => { if (tab === 'sklep') { fill(); if (store && store.some(s => !mods.some(m => m.id === s.id))) return; } });
@@ -986,7 +1028,7 @@ function drawSystem() {
       act('Wyloguj', 'small', async () => { await api('POST', 'logout', {}); boot(); }));
     if (!netBox.contains(document.activeElement)) put(netBox, ...kids.filter(Boolean));
   };
-  const p = cfg.panel, savePanel = async v => { await api('PUT', 'panel', v); Object.assign(p, v); };
+  const p = cfg.panel, savePanel = async v => { await api('PUT', 'panel', v); Object.assign(p, v); }; // ta wersja zgłasza błąd dalej
   const quiet = f => e => f(e).catch(x => toast(x.message, true));
   const saveImage = v => savePanel(v).catch(x => toast(x.message, true));
   const sizes = [[0, 'Dobierz automatycznie']].concat([60, 64, 68, 72, 76, 80, 84, 88, 96, 104, 112, 126].map(n => [n, `${n} × ${n} pikseli`]));
@@ -999,7 +1041,7 @@ function drawSystem() {
   const panelCard = h('section.card', null, h('h2', null, 'Panel'), h('p.dim', null, view.panel ? 'Podłączony: AKP03E, ' + view.panel : 'Panel nie jest podłączony.'),
     field('Jasność', h('input', { type: 'range', min: 5, max: 100, value: ((byId['core:panel'] || {}).levels || [{ value: p.brightness }])[0].value, onchange: quiet(e => savePanel({ brightness: +e.target.value })) })),
     field('Wygaś ekrany po', select([[5, '5 minutach'], [10, '10 minutach'], [30, '30 minutach'], [60, 'godzinie'], [0, 'nigdy']], p.sleepMin, v => savePanel({ sleepMin: +v }).catch(x => toast(x.message, true)))),
-    h('p.dim', null, 'Wygaszacz i blokadę panelu ustawisz w zakładce Układ, pod nazwą Wygaszacz.'),
+    h('p.dim', null, 'Wygaszacz ustawisz w zakładce Układ, pod nazwą Wygaszacz.'),
     act('Ustaw klawisze na samym panelu', 'small', () => api('POST', 'do', { entity: 'core:panel', do: 'setup' }), { disabled: !view.panel }),
     h('p.dim', null, 'To samo otwiera przytrzymanie środkowego okrągłego przycisku przez 2 sekundy.'),
     field('Pierwsze naciśnięcie po wygaszeniu', select([['', 'Tylko budzi panel'], ['1', 'Budzi i działa']], p.wakeActs ? '1' : '', v => savePanel({ wakeActs: !!v }).catch(x => toast(x.message, true)))),
@@ -1018,7 +1060,7 @@ function drawSystem() {
     h('label.check', null, h('input', { type: 'checkbox', checked: u.check, onchange: quiet(e => saveUpd({ check: e.target.checked })) }), 'Sprawdzaj, czy jest nowa wersja, po wejściu do konfiguracji'),
     h('label.check', null, h('input', { type: 'checkbox', checked: u.modules, onchange: quiet(e => saveUpd({ modules: e.target.checked })) }), 'Aktualizuj też moduły'),
     h('label.check', null, h('input', { type: 'checkbox', checked: u.auto, onchange: quiet(async e => { await saveUpd({ auto: e.target.checked }); autoBox.hidden = !u.auto; }) }), 'Aktualizuj system automatycznie'), autoBox,
-    h('hr'), h('p.hint', null, 'Kopia zawiera klucze urządzeń. Trzymaj ją w bezpiecznym miejscu.'),
+    h('hr'), h('p.hint', null, 'Kopia zawiera klucze urządzeń, zapisane hasła i dostęp do kont z modułów. Nikomu jej nie wysyłaj.'),
     h('div.row', null, h('a.btn.small', { href: '/api/backup', style: 'display:flex;align-items:center;text-decoration:none;color:inherit' }, 'Pobierz kopię'), h('button.btn.small', { type: 'button', onclick: () => file.click() }, 'Wczytaj kopię'), file),
     h('hr'), h('div.row', null, act('Uruchom ponownie', 'small', async () => { if (confirm('Uruchomić panel ponownie?')) { await api('POST', 'restart', {}); waitForReboot(); } }),
       act('Pokaż dziennik', 'small', async () => { log.textContent = await (await fetch('/api/log')).text(); log.hidden = false; log.scrollTop = log.scrollHeight; })), log);
@@ -1029,7 +1071,7 @@ function drawSystem() {
       if (u.check && !checkedOnce && !sys.update.stage) { checkedOnce = true; sys.update = await api('POST', 'update/check', {}); band(); }
     } catch (e) { toast(e.message, true); }
   });
-  return h('main.wrap', null, h('h1', null, 'System'), top, h('div.grid', null, panelCard, netBox, updCard));
+  return h('main.wrap', null, h('h1', null, 'System'), top, h('div.grid', null, panelCard, h('section.card', null, lockSettings()), netBox, updCard));
 }
 
 function waitForReboot() {

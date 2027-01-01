@@ -65,7 +65,7 @@ hasło awaryjne jest w pliku `HASLO.txt` na karcie.
 - **Własny minutnik:** naciśnij jego klawisz, pokrętłem ustaw minuty, naciśnij pokrętło, ustaw sekundy i naciśnij jeszcze raz.
   Naciśnięcie klawisza w trakcie odliczania zatrzymuje je.
 - **Sceny** wykonują kilka poleceń naraz.
-- **Kopia ustawień** zapisuje się do pliku. Są w niej też klucze urządzeń, więc przechowuj ją jak hasło.
+- **Kopia ustawień** zapisuje się do pliku. Są w niej też klucze urządzeń, hasła i dostęp do kont z modułów, więc przechowuj ją jak hasło.
 
 | Moduł | Co obsługuje | Czego wymaga |
 |---|---|---|
@@ -103,7 +103,7 @@ Ze sklepu:
 ### Czego nie potrafi
 
 - Google nie udostępnia listy urządzeń z Google Home, dlatego panel łączy się z urządzeniami bezpośrednio.
-- Urządzeń Tuya podłączonych przez bramkę Zigbee lub Bluetooth moduł Tuya nie obsługuje.
+- Urządzenia Tuya, których panel nie widzi w sieci domowej, oraz gniazdka i lampy za bramką Zigbee lub Bluetooth działają przez internet, przez konto Smart Life. Czujników za bramką moduł nie pokazuje.
 - Moduł Sonoff steruje tylko w sieci domowej, więc urządzenie musi mieć w eWeLink włączone sterowanie LAN.
 - Moduł hON korzysta z nieoficjalnego połączenia z serwerem Haier, więc może przestać działać po zmianie po ich stronie.
 - Albumy Sonos to albumy z ulubionych w aplikacji Sonos, a albumy Spotify to zapisane w bibliotece.

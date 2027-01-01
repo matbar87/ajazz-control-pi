@@ -153,7 +153,7 @@ function add(ip) {
 
 module.exports = {
   start() {
-    status('Szukam urządzeń');
+    status('Szukam urządzeń', 'busy');
     String(settings.ips || '').split(/[\s,;]+/).filter(Boolean).forEach(add);
     (store.get('found') || []).forEach(add);
     net.mdns('_shelly._tcp', s => add(s.ip));

@@ -54,7 +54,7 @@ type Host struct {
 	MDNS     *mdns.Server
 	BLE      *ble.Scanner
 	Entities func(module string, list []core.Entity)
-	Status   func(module, text string, ok bool)
+	Status   func(module string, s State)
 	Load     func(module string) map[string]any
 	Save     func(module string, data map[string]any) error
 	Boards   *Boards
@@ -105,7 +105,7 @@ func Start(pkg Package, settings map[string]any, host *Host) (*Runtime, error) {
 	go r.loop()
 	go func() {
 		if _, err := r.call(r.ctx, "start"); err != nil && r.ctx.Err() == nil {
-			host.Status(pkg.Manifest.ID, "Błąd: "+err.Error(), false)
+			host.Status(pkg.Manifest.ID, State{Status: "Błąd: " + err.Error()})
 			log.Printf("moduł %s: %v", pkg.Manifest.ID, err)
 		}
 	}()
@@ -142,7 +142,7 @@ func (r *Runtime) loop() {
 				return nil
 			}); err != nil {
 				log.Printf("moduł %s: %v", r.pkg.Manifest.ID, err)
-				r.host.Status(r.pkg.Manifest.ID, "Moduł się zawiesił i został zatrzymany", false)
+				r.host.Status(r.pkg.Manifest.ID, State{Status: "Moduł się zawiesił i został zatrzymany"})
 				r.cancel(err)
 				r.closeAll()
 				return
@@ -310,7 +310,16 @@ func (r *Runtime) bind(settings map[string]any) {
 		return nil
 	})
 	set("status", func(text string, ok goja.Value) {
-		r.host.Status(id, text, ok == nil || goja.IsUndefined(ok) || ok.ToBoolean())
+		s := State{Status: text, OK: ok == nil || goja.IsUndefined(ok) || ok.ToBoolean()}
+		if ok != nil && ok.ExportType() != nil {
+			switch ok.Export() {
+			case "busy":
+				s.Busy = true
+			case "stop":
+				s.OK, s.stop = false, true
+			}
+		}
+		r.host.Status(id, s)
 	})
 	set("__host", map[string]any{
 		"utf8":     func(s string) goja.Value { return r.u8([]byte(s)) },
@@ -432,7 +441,7 @@ func (r *Runtime) bind(settings map[string]any) {
 		context.AfterFunc(r.ctx, stop)
 		return stop
 	}})
-	set("net", map[string]any{"tcp": r.tcp, "udp": r.udp, "alive": r.alive, "scan": r.scan, "mdns": func(typ string, fn goja.Callable) func() {
+	set("net", map[string]any{"tcp": r.tcp, "udp": r.udp, "alive": r.alive, "scan": r.scan, "addresses": r.addresses, "mdns": func(typ string, fn goja.Callable) func() {
 		r.throw(r.needLAN())
 		stop := r.host.MDNS.Browse(typ, func(s mdns.Service) { r.post(func() { r.emit(fn, s) }) })
 		context.AfterFunc(r.ctx, stop)

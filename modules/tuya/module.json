@@ -1,11 +1,11 @@
 {
   "id": "tuya",
   "name": "Tuya",
-  "version": "1.1.2",
-  "api": 3,
+  "version": "1.2.0",
+  "api": 8,
   "icon": "plug",
   "description": "Gniazdka, lampy i taśmy Tuya / Smart Life.",
-  "about": "Włącza, ściemnia i mierzy pobór mocy. Po pobraniu kluczy łączy się z urządzeniami bezpośrednio w sieci domowej, bez chmury.",
+  "about": "Włącza, ściemnia i mierzy pobór mocy. Z urządzeniami łączy się bezpośrednio w sieci domowej. Gdy któreś tam nie odpowiada, steruje nim przez konto Smart Life. Dostęp do konta jest zapisany na panelu i w kopii ustawień, a hasła panel nie zna.",
   "needs": "Konta w aplikacji Smart Life albo Tuya Smart. Wystarczy raz zeskanować kod.",
   "permissions": {
     "lan": true,
@@ -38,6 +38,7 @@
         { "id": "ip", "type": "text", "label": "Adres IP", "help": "Możesz zostawić puste. Panel sam znajdzie urządzenie w sieci." }
       ]
     },
+    { "id": "logout", "more": true, "label": "Odłącz konto Smart Life", "help": "Panel przestanie sterować przez internet. Urządzenia w sieci domowej działają dalej." },
     { "id": "forget", "more": true, "label": "Zapisane urządzenia", "fields": [{"id": "id", "type": "text", "label": "ID urządzenia (Device ID)"}], "list": true, "button": "Usuń" }
   ]
 }

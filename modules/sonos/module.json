@@ -1,7 +1,7 @@
 {
   "id": "sonos",
   "name": "Sonos",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "api": 4,
   "icon": "speaker",
   "description": "Głośniki Sonos i IKEA Symfonisk.",

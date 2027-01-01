@@ -163,7 +163,7 @@ module.exports = {
     if (!host) return status('Wpisz adres IP serwera MQTT', false);
     for (let n = 1; ; n++) {
       const at = Date.now();
-      status('Łączę z serwerem MQTT', false);
+      if (n === 1) status('Łączę z serwerem MQTT', 'busy');
       try { await session(); } catch (e) { status(String(e.message || e), false); }
       if (Date.now() - at > 60000) n = 1;
       show();

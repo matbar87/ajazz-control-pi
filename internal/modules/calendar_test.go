@@ -20,7 +20,7 @@ func TestCalendarRules(t *testing.T) {
 	}
 	p := pkgs[slices.IndexFunc(pkgs, func(p Package) bool { return p.Manifest.ID == "calendar" })]
 	p.Code += "\nmodule.exports = { setup: (s, i) => parse(i.ics, i.from, i.to).map(e => [e.at, e.title]).sort((a, b) => a[0] - b[0]) };"
-	r, err := Start(p, nil, &Host{Status: func(string, string, bool) {}, Entities: func(string, []core.Entity) {}, Load: func(string) map[string]any { return nil }, Zone: func() *time.Location { l, _ := time.LoadLocation("Europe/Warsaw"); return l }})
+	r, err := Start(p, nil, &Host{Status: func(string, State) {}, Entities: func(string, []core.Entity) {}, Load: func(string) map[string]any { return nil }, Zone: func() *time.Location { l, _ := time.LoadLocation("Europe/Warsaw"); return l }})
 	if err != nil {
 		t.Fatal(err)
 	}

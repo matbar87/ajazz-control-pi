@@ -24,6 +24,7 @@ function onService(s) {
   publish();
 }
 
+const born = time.mono(), early = () => time.mono() - born < 12000; // tuż po starcie urządzenia dopiero się zgłaszają
 function publish() {
   const out = [];
   let ok = 0;
@@ -43,6 +44,7 @@ function publish() {
   }
   entities.set(out);
   const n = Object.keys(devs).length;
+  if (ok < (n || 1) && early() && !Object.values(devs).some(d => d.why)) return status('Szukam urządzeń', 'busy');
   status(n ? `Połączone urządzenia: ${ok} z ${n}` : 'Nie widzę urządzeń Sonoff w sieci', n > 0 && ok === n);
 }
 
@@ -93,7 +95,7 @@ async function finish(input) {
 }
 
 module.exports = {
-  start() { publish(); net.mdns('_ewelink._tcp', onService); setInterval(publish, 60000); },
+  start() { publish(); setTimeout(publish, 12500); net.mdns('_ewelink._tcp', onService); setInterval(publish, 60000); },
   async action(eid, what) {
     const [id, o] = [eid.split('.')[0], +(eid.split('.')[1] || 0)], d = devs[id];
     if (!d) throw new Error('Urządzenie jest niedostępne');

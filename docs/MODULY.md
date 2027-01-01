@@ -113,7 +113,7 @@ heart scene clock key puzzle check alert`, a w *api 2* także `trash bus compute
 | Funkcja | Opis |
 |---|---|
 | `settings` | wartości z formularza |
-| `status(text, ok = true)` | stan modułu w konfiguratorze |
+| `status(text, ok = true)` | stan modułu w konfiguratorze; `'busy'` zamiast `true` mówi, że moduł jeszcze się łączy, a `'stop'` (*api 8*) zamiast `false`, że bez użytkownika nic się nie zmieni, np. po odrzuconym haśle. Ustawiony moduł, który przez kilka minut ma `false` i żadnego działającego urządzenia, jest uruchamiany ponownie, a po `'stop'` nie |
 | `log(…)` | wpis w dzienniku; nie zapisuj tu kluczy ani haseł |
 | `store.get(k)`, `store.set(k, v)` | trwały zapis; trafia na kartę SD, więc nie rób tego co chwilę |
 | `sleep(ms)`, `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval` | czas |
@@ -121,6 +121,7 @@ heart scene clock key puzzle check alert`, a w *api 2* także `trash bus compute
 | `net.tcp({ host, port, tls, timeout })` | obietnica połączenia: `write(dane)`, `close()`, `localIP`, `onData = b => …`, `onClose = () => …` |
 | `net.udp(port, (dane, ip, port) => …)` | gniazdo z `send(dane, ip, port)` i `close()`; port `0` wybiera system |
 | `net.alive(ip)` | *api 2*: obietnica `{ state, mac }`; `up` odpowiada, `silent` jest w sieci, ale zapora milczy, `down` nie ma go |
+| `net.addresses()` | *api 8*: adresy IPv4 panelu w domowej sieci |
 | `net.scan(port)` | *api 2*: obietnica adresów w domowej sieci, które przyjmują połączenia na tym porcie; trwa kilka sekund, więc używaj go w `setup` |
 | `ws({ host, port, path, tls, timeout })` | *api 2*: obietnica połączenia WebSocket: `send(tekst)`, `close()`, `onMessage`, `onClose` |
 | `players.list()` | *api 2*: głośniki i ekrany `{ id, name, state, media }` |

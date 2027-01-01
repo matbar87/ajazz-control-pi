@@ -54,7 +54,7 @@ const find = id => { const d = Object.values(devs).find(x => x.id === id && x.ok
 
 module.exports = {
   start() {
-    status('Szukam taśm');
+    status('Szukam taśm', 'busy');
     String(settings.ips || '').split(/[\s,;]+/).filter(Boolean).forEach(add);
     net.mdns('_wled._tcp', s => add(s.ip));
     setTimeout(publish, 5000);

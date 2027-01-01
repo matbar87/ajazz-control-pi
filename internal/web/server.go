@@ -261,7 +261,7 @@ func (s *Server) private(m *http.ServeMux) {
 		s.json(func(*http.Request) (any, error) { return nil, nil })(w, r)
 	})
 	get("/api/state", func(*http.Request) (any, error) {
-		return map[string]any{"view": s.Engine.View(), "entities": s.Engine.Entities()}, nil
+		return map[string]any{"view": s.Engine.View(), "entities": s.Engine.Entities(), "modules": s.Modules.States()}, nil
 	})
 	get("/api/config", func(*http.Request) (any, error) {
 		c := s.Cfg.Get()

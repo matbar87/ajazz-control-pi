@@ -1,3 +1,9 @@
+1.5.1
+- Po ponownym uruchomieniu wszystkie moduły łączą się same, a urządzenia od razu są na klawiszach. Moduły czekają na Wi-Fi i dobrą godzinę, a gdy któryś przestanie działać, panel sam uruchamia go ponownie.
+- Tuya: panel znajduje też nowsze urządzenia, które same się nie ogłaszają. Tymi, których nie ma w sieci domowej, steruje przez konto Smart Life, także za bramką Zigbee. Po aktualizacji zaloguj się w module Tuya jeszcze raz.
+- Konfigurator na bieżąco pokazuje, że moduł się łączy, z jakim skutkiem i jakie ma urządzenia. Nie trzeba już odświeżać strony.
+- Kod do blokady ustawisz też w zakładce System i przy klawiszu z kłódką.
+
 1.5.0
 - Blokada panelu: nowy klawisz z kłódką włącza wygaszacz i wyłącza klawisze oraz pokrętła. Żeby odblokować, naciśnij cztery klawisze po kolei.
 - Numery do naciśnięcia pokazuje panel albo ustawiasz własny kod. Panel może też blokować się sam razem z wygaszaczem. Układ, Wygaszacz, Blokada panelu.

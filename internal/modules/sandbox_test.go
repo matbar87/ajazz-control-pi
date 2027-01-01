@@ -18,7 +18,7 @@ func script(t *testing.T, p Permissions, code string) (*Runtime, chan string) {
 	t.Helper()
 	out := make(chan string, 10)
 	host := &Host{Client: http.DefaultClient, MDNS: &mdns.Server{}, BLE: &ble.Scanner{}, Boards: NewBoards(1),
-		Entities: func(string, []core.Entity) {}, Status: func(_, s string, _ bool) { out <- s },
+		Entities: func(string, []core.Entity) {}, Status: func(_ string, s State) { out <- s.Status },
 		Load: func(string) map[string]any { return nil }, Save: func(string, map[string]any) error { return nil }}
 	r, err := Start(Package{Manifest: Manifest{ID: "proba", Permissions: p}, Code: code}, nil, host)
 	if err != nil {

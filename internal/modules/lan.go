@@ -113,6 +113,16 @@ func (r *Runtime) alive(host string) goja.Value {
 	})
 }
 
+// addresses podaje adresy panelu w domowej sieci.
+func (r *Runtime) addresses() []string {
+	r.throw(r.needLAN())
+	out := []string{}
+	for _, ip := range homeNets() {
+		out = append(out, ip.String())
+	}
+	return out
+}
+
 // homeNets podaje sieci, w których szuka scan. Testy ją podmieniają.
 var homeNets = func() (out []netip.Addr) {
 	addrs, _ := net.InterfaceAddrs()

@@ -63,7 +63,15 @@ class Tuya:
 
     def beacon(self):
         u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); n = 0
+        if self.ver >= 3.5: # nowe urządzenia milczą, dopóki ktoś nie zapyta tak jak aplikacja
+            q = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); q.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); q.bind(("", 7000))
         while True:
+            if self.ver >= 3.5:
+                raw = q.recv(4096)
+                if not raw.startswith(b"\0\0\x66\x99"): continue # np. pytanie o klimatyzatory Gree na tym samym porcie
+                m = unpack_message(raw, hmac_key=udpkey, no_retcode=True)
+                ask = json.loads(m.payload)
+                if m.cmd != 0x25 or ask["from"] != "app" or not ask["ip"]: continue
             msg = json.dumps({"ip": self.ip, "gwId": self.id, "active": 2, "ability": 0, "mode": 0, "encrypt": self.ver > 3.1, "productKey": "x", "version": str(self.ver)}).encode()
             if self.ver == 3.1:
                 u.sendto(pack_message(TuyaMessage(n, 0, 0, b"\0\0\0\0" + msg, 0, True, H.PREFIX_55AA_VALUE)), ("127.0.0.1", 6666))

@@ -92,8 +92,8 @@ function publish() {
   }
   entities.set(out);
   if (!settings.email || !settings.password) return status('Wpisz e-mail i hasło z aplikacji hOn', false);
-  if (failed) return status(failed, false);
-  if (!list) return status('Łączę się z hOn');
+  if (failed) return status(failed, Date.now() < refused ? 'stop' : false);
+  if (!list) return status('Łączę się z hOn', 'busy');
   status(list.length ? 'Połączono: ' + list.map(a => a.name).join(', ') : 'Na tym koncie nie ma pralki, suszarki ani zmywarki', list.length > 0);
 }
 

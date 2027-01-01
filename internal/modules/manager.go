@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/matbar87/ajazz-control-pi/internal/ble"
@@ -30,6 +31,14 @@ type Manager struct {
 	mu  sync.Mutex
 	mod map[string]*entry
 	art pictures
+
+	// Ready zamyka się, gdy jest sieć i dobra godzina; nil oznacza, że nie trzeba czekać.
+	Ready <-chan struct{}
+	show  sync.Mutex // kolejność list urządzeń
+	known map[string][]core.Entity
+	quit  chan struct{}
+	halt  sync.Once
+	awake atomic.Bool
 }
 
 type entry struct {
@@ -38,7 +47,11 @@ type entry struct {
 	run     *Runtime
 	status  string
 	ok      bool
+	busy    bool // jeszcze się łączy
 	crashes int
+	live    []core.Entity // to, co zgłosił moduł
+	ghosts  []core.Entity // urządzenia z poprzedniego razu
+	health
 }
 
 // Info opisuje moduł w konfiguratorze. Hasła zastępuje znacznikiem, że są zapisane.
@@ -48,6 +61,7 @@ type Info struct {
 	Builtin bool            `json:"builtin"`
 	Status  string          `json:"status"`
 	OK      bool            `json:"ok"`
+	Busy    bool            `json:"busy,omitempty"`
 	Values  map[string]any  `json:"values"`
 	Saved   map[string]bool `json:"saved"`
 }
@@ -88,7 +102,7 @@ func (m *Manager) pkgPath(id string) string { return filepath.Join(m.Dir, id, "p
 // Init wczytuje moduły z obrazu i zainstalowane ze sklepu, a potem uruchamia włączone.
 func (m *Manager) Init(builtin []Package) {
 	m.mod = map[string]*entry{}
-	m.Host.Entities = m.Engine.SetEntities
+	m.Host.Entities = m.setEntities
 	m.Host.Status = m.setStatus
 	m.Host.Alert, m.Host.Zone = m.Engine.Alert, m.Engine.Zone
 	m.Host.Players = m
@@ -149,17 +163,39 @@ func (m *Manager) Init(builtin []Package) {
 		}
 		// Starszy pakiet zostaje na karcie: przyda się, gdy system wróci do poprzedniej wersji.
 	}
-	for id := range m.mod {
-		m.start(id)
+	m.launch()
+}
+
+func (m *Manager) setStatus(id string, s State) {
+	m.mu.Lock()
+	e := m.mod[id]
+	changed := e != nil && (State{e.status, e.ok, e.busy, e.final}) != s
+	if changed {
+		e.status, e.ok, e.busy, e.final = s.Status, s.OK, s.Busy, s.stop
+	}
+	m.mu.Unlock()
+	if changed { // otwarte strony od razu to pokazują
+		m.Engine.Touch()
 	}
 }
 
-func (m *Manager) setStatus(id, text string, ok bool) {
+// State to stan modułu na teraz.
+type State struct {
+	Status string `json:"status"`
+	OK     bool   `json:"ok"`
+	Busy   bool   `json:"busy,omitempty"` // dopiero się łączy
+	stop   bool   // czeka na użytkownika, np. po odrzuconym haśle; ponowne uruchomienie tylko by zaszkodziło
+}
+
+// States podaje stan wszystkich modułów; w odróżnieniu od List jest tanie, bo strona pyta o nie po każdej zmianie.
+func (m *Manager) States() map[string]State {
 	m.mu.Lock()
-	if e := m.mod[id]; e != nil {
-		e.status, e.ok = text, ok
+	defer m.mu.Unlock()
+	out := make(map[string]State, len(m.mod))
+	for id, e := range m.mod {
+		out[id] = State{e.status, e.ok, e.busy, e.final}
 	}
-	m.mu.Unlock()
+	return out
 }
 
 func (m *Manager) start(id string) {
@@ -177,15 +213,20 @@ func (m *Manager) start(id string) {
 		m.mu.Unlock()
 		return
 	}
-	e.status, e.ok = "Uruchamianie", true
+	e.status, e.ok, e.busy, e.final = "Uruchamianie", true, true, false
 	pkg := e.pkg
 	m.mu.Unlock()
 	proxy := &proxy{}
 	m.Engine.SetProvider(id, proxy)
+	m.mu.Lock()
+	e.started = time.Now()
+	ghosts := e.ghosts
+	m.mu.Unlock()
+	m.haunt(id, ghosts)
 	run, err := Start(pkg, settings, m.Host)
 	if err != nil {
 		log.Printf("moduł %s: %v", id, err)
-		m.setStatus(id, "Błąd: "+err.Error(), false)
+		m.setStatus(id, State{Status: "Błąd: " + err.Error()})
 		m.Engine.SetProvider(id, nil)
 		return
 	}
@@ -241,6 +282,7 @@ func (m *Manager) watch(id string, run *Runtime) {
 		return
 	}
 	e.run = nil
+	e.ghosts, e.live = remember(e.merged()), nil // sprzed awarii wiadomo tylko, jakie są
 	e.crashes++
 	again := e.crashes <= 3
 	m.mu.Unlock()
@@ -257,7 +299,8 @@ func (m *Manager) stop(id string) {
 	var run *Runtime
 	if e != nil {
 		run, e.run = e.run, nil
-		e.status, e.ok, e.crashes = "", false, 0
+		e.status, e.ok, e.busy, e.crashes = "", false, false, 0
+		e.live, e.ghosts, e.sick, e.well, e.tries = nil, nil, time.Time{}, time.Time{}, 0
 	}
 	m.mu.Unlock()
 	if run != nil {
@@ -276,7 +319,7 @@ func (m *Manager) List() []Info {
 	defer m.mu.Unlock()
 	out := []Info{}
 	for id, e := range m.mod {
-		i := Info{Manifest: e.pkg.Manifest, Builtin: e.builtin != nil, Status: e.status, OK: e.ok,
+		i := Info{Manifest: e.pkg.Manifest, Builtin: e.builtin != nil, Status: e.status, OK: e.ok, Busy: e.busy,
 			Values: map[string]any{}, Saved: map[string]bool{}, Enabled: true}
 		var s map[string]any
 		if c := cfg.Modules[id]; c != nil {
@@ -367,8 +410,19 @@ func (m *Manager) Configure(id string, values map[string]any) error {
 	}); err != nil {
 		return err
 	}
+	m.touched(id)
 	m.restart(id)
+	m.forget(id) // po zmianie ustawień liczy się tylko to, co moduł zgłosi teraz
 	return nil
+}
+
+// touched zapisuje, że użytkownik właśnie ustawia moduł, więc nie wolno mu w tym przeszkodzić.
+func (m *Manager) touched(id string) {
+	m.mu.Lock()
+	if e := m.mod[id]; e != nil {
+		e.setup = time.Now()
+	}
+	m.mu.Unlock()
 }
 
 // Setup uruchamia czynność z ustawień modułu, np. pobranie kluczy.
@@ -377,9 +431,15 @@ func (m *Manager) Setup(id, step string, input map[string]any) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	m.touched(id)
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
-	return run.Setup(ctx, step, input)
+	out, err := run.Setup(ctx, step, input)
+	if e, bad := m.get(id); err == nil && bad == nil && e.pkg.Manifest.removes(step) {
+		time.Sleep(50 * time.Millisecond) // moduł ogłasza krótszą listę chwilę po odpowiedzi
+		m.forget(id)
+	}
+	return out, err
 }
 
 // Suggest zwraca podpowiedzi do pola w ustawieniach modułu.
@@ -447,6 +507,7 @@ func (m *Manager) Remove(id string) error {
 		delete(m.mod, id)
 	}
 	m.mu.Unlock()
+	m.forget(id)
 	return m.Cfg.Update(func(c *config.Config) error {
 		if e.builtin != nil {
 			c.Modules[id] = &config.Module{Off: true}
@@ -472,6 +533,9 @@ func (m *Manager) Versions() map[string]string {
 func (m *Manager) StopAll() {
 	m.op.Lock()
 	defer m.op.Unlock()
+	if m.quit != nil {
+		m.halt.Do(func() { close(m.quit) })
+	}
 	for id := range m.Versions() {
 		m.stop(id)
 	}
