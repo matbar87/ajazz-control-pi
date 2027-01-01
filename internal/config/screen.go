@@ -195,7 +195,7 @@ func NewLayout(s Shape) Layout {
 	if s.Knobs == 0 {
 		l.Knobs = [Knobs]*Control{}
 	}
-	l.Saver = s.saver(DefaultSaver())
+	l.Saver = DefaultSaver().moved(Main, s)
 	if s.Side > 0 {
 		l.Pages[0].aside(s)
 	}
@@ -212,13 +212,36 @@ func (p *Page) aside(s Shape) {
 	}
 }
 
-// saver przenosi wygaszacz na ekran o innym kształcie.
-func (s Shape) saver(p *Page) *Page {
+// moved przenosi wygaszacz na ekran o innym kształcie. Blok 3 × 2 zostaje blokiem, a reszta trafia na wolne miejsca po kolei.
+func (p *Page) moved(from, to Shape) *Page {
 	out := *p
-	out.Keys = make([]*Key, s.Keys())
+	out.Keys = make([]*Key, to.Keys())
+	block := map[int]int{}
+	for i := range Keys {
+		block[from.Near(i)] = to.Near(i)
+	}
+	taken := map[int]bool{}
+	for _, at := range block {
+		taken[at] = true
+	}
+	free := 0
 	for i, k := range p.Keys {
-		if i < Keys {
-			out.Keys[s.Near(i)] = k
+		if i >= from.Main() {
+			if n := i - from.Main(); n < to.Side {
+				out.Keys[to.Main()+n] = k
+			}
+			continue
+		}
+		at, ok := block[i]
+		if !ok {
+			for taken[free] {
+				free++
+			}
+			at = free
+			free++
+		}
+		if at < to.Main() {
+			out.Keys[at] = k
 		}
 	}
 	return &out
@@ -258,8 +281,8 @@ func (l Layout) Adapt(from, to Shape) Layout {
 	if l.Saver != nil {
 		if from == to {
 			out.Saver = l.Saver
-		} else if from == Main {
-			out.Saver = to.saver(l.Saver)
+		} else {
+			out.Saver = l.Saver.moved(from, to)
 		}
 	}
 	for n, p := range l.Pages {

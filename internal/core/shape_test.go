@@ -241,3 +241,93 @@ func TestSideScreens(t *testing.T) {
 		t.Error("na drugiej stronie nie ma zegara")
 	}
 }
+
+// Naciśnięcie klawisza czujnika zamienia temperaturę na wilgotność, a następne z powrotem.
+func TestSwap(t *testing.T) {
+	e, _, _ := setup(t, true)
+	e.SetProvider("s", &module{})
+	e.SetEntities("s", []Entity{{ID: "t", Name: "Sypialnia: temperatura", Label: "Sypialnia", Kind: "value", State: "info", Big: "21°", Swap: "h"}, {ID: "h", Name: "Sypialnia: wilgotność", Label: "Sypialnia", Kind: "value", State: "info", Big: "45%", Swap: "t"}})
+	if err := e.Cfg.Update(func(c *config.Config) error {
+		c.Pages[0].Keys[4] = &config.Key{Entity: "s:t"}
+		c.Pages[0].Keys[5] = &config.Key{Entity: "s:t", Press: &config.Action{Entity: "m:lampa", Do: "toggle"}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	e.Reload()
+	for _, want := range []string{"45%", "21°", "45%"} {
+		e.press(panel.Key, 4, 0)
+		until(t, want, func() bool {
+			l := e.View().Looks
+			return l[4].Big == want && l[4].Label == "Sypialnia" && l[5].Big == "21°"
+		})
+	}
+	if err := e.Cfg.Update(func(c *config.Config) error { c.Names = map[string]string{"s:t": "Pokój"}; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	e.Reload()
+	if l := e.View().Looks[4]; l.Big != "45%" || l.Label != "Pokój" {
+		t.Errorf("własna nazwa: %+v", l)
+	}
+}
+
+// Ekrany mają wspólny wyłącznik czasowy, a aktualizacja czeka, aż nikt nie używa żadnego z nich.
+func TestGroup(t *testing.T) {
+	e, m, _ := setup(t, true)
+	x, _ := second(t, e, config.Screen{Kind: config.GPIO, Model: "ws35a", Grid: "4x3"})
+	e.SetEntities("m", []Entity{{ID: "lampa", Name: "Lampa", Kind: "light", State: "on", Actions: []Choice{{ID: "toggle"}, {ID: "off"}}}})
+	e.mu.Lock()
+	e.lastInput = time.Time{}
+	e.mu.Unlock()
+	if e.Idle(time.Minute) {
+		t.Error("ktoś używa drugiego ekranu")
+	}
+	x.mu.Lock()
+	x.lastInput = time.Time{}
+	x.mu.Unlock()
+	if !e.Idle(time.Minute) {
+		t.Error("nikt już nie używa ekranów")
+	}
+	x.offs.set("m:lampa", time.Now().Add(time.Hour))
+	e.mu.Lock()
+	lamp := e.entities["m:lampa"]
+	look := e.offTile(&lamp).look
+	e.mu.Unlock()
+	if look.Label != "do wyłącz." || e.Idle(time.Minute) {
+		t.Errorf("główny ekran nie widzi wyłącznika: %+v", look)
+	}
+	m.take()
+	x.offs.set("m:lampa", time.Now())
+	expect(t, m, "lampa off")
+	time.Sleep(600 * time.Millisecond)
+	if got := m.take(); len(got) != 0 {
+		t.Errorf("wyłączone więcej niż raz: %v", got)
+	}
+
+	// Mniej klawiszy w trakcie ustawiania ostatniego z nich.
+	x.mu.Lock()
+	x.layout.Pages[0].Keys[11] = &config.Key{Entity: "m:lampa"}
+	x.startEdit()
+	x.edit.key, x.edit.view = 11, viewKey
+	x.mu.Unlock()
+	if err := e.Cfg.Update(func(c *config.Config) error {
+		s := &c.Screens[0]
+		was := s.Shape()
+		s.Grid = "3x2"
+		s.Layout = s.Layout.Adapt(was, s.Shape())
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	e.Reload()
+	done := make(chan bool)
+	go func() { e.Alive(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("ekran się zawiesił")
+	}
+	if len(x.View().Looks) != 6 {
+		t.Errorf("klawiszy: %d", len(x.View().Looks))
+	}
+}

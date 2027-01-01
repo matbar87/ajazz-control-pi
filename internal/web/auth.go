@@ -200,6 +200,9 @@ func (s *Server) setPassword(p, zone string) (string, error) {
 		return "", errors.New(lang.T("hasło musi mieć co najmniej 8 znaków"))
 	}
 	h := hashPassword(p)
+	if s.Secured != nil {
+		defer s.Secured()
+	}
 	return h, s.Cfg.Update(func(c *config.Config) error {
 		if c.Password == "" {
 			c.Home.Born = time.Now().Unix()

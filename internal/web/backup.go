@@ -29,7 +29,12 @@ type backupFile struct {
 func (b *Backup) Export() ([]byte, error) {
 	f := backupFile{Format: 1, Config: b.Cfg.Get(), Data: map[string]json.RawMessage{}, Package: map[string]json.RawMessage{}}
 	f.Config.Password, f.Config.Home = "", config.Home{}
-	for id := range b.Modules.Versions() {
+	dirs, _ := os.ReadDir(b.Modules.Dir) // dołączony panel nie uruchamia modułów, ale ich dane nadal tu są
+	for _, d := range dirs {
+		id := d.Name()
+		if !d.IsDir() || !modules.ValidID(id) {
+			continue
+		}
 		for name, dst := range map[string]map[string]json.RawMessage{"data.json": f.Data, "package.json": f.Package} {
 			if x, err := os.ReadFile(filepath.Join(b.Modules.Dir, id, name)); err == nil && json.Valid(x) {
 				dst[id] = x

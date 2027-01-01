@@ -152,6 +152,8 @@ func (e *Engine) relayout(page string) {
 	case ed == nil:
 	case !ed.saver && e.layout.Pages[e.page].ID != page:
 		e.edit = nil // tej strony już nie ma
+	case ed.key >= len(e.editPage().Keys):
+		e.edit = nil // ekran ma teraz mniej klawiszy
 	case ed.view != viewHome && e.editKey() == nil && ed.view < viewGroups:
 		ed.view = viewHome // klawisz usunięto w przeglądarce
 	}
@@ -328,10 +330,10 @@ func (e *Engine) editTiles() []tile {
 			tile{look: render.Look{State: "info", Icon: "gate", Label: lang.T("Przenieś")}, do: func() { ed.from = e.editPage().ID; ed.show(viewMove) }},
 			tile{look: render.Look{State: "info", Icon: "trash", Label: lang.T("Usuń")}, do: open(viewRemove)})
 	case viewDoing:
-		return []tile{{look: render.Look{State: "info", Text: e.actionName(k, k.Press, lang.T("Nic")), Label: lang.T("Naciśnięcie")}, do: open(viewPress)},
+		return []tile{{look: render.Look{State: "info", Text: e.actionName(k, k.Press, e.pressName(k)), Label: lang.T("Naciśnięcie")}, do: open(viewPress)},
 			{look: render.Look{State: "info", Text: e.actionName(k, k.Hold, e.heldName(k)), Label: lang.T("Trzymanie")}, do: open(viewHold)}}
 	case viewPress:
-		return e.editActions(k, k.Press, lang.T("Nic"), func(k *config.Key, a *config.Action) { k.Press = a })
+		return e.editActions(k, k.Press, e.pressName(k), func(k *config.Key, a *config.Action) { k.Press = a })
 	case viewHold:
 		return e.editActions(k, k.Hold, e.heldName(k), func(k *config.Key, a *config.Action) { k.Hold = a })
 	case viewLook:

@@ -24,13 +24,14 @@ import (
 
 // message idzie z panelu głównego do dołączonego, po jednym w wierszu.
 type message struct {
-	Hello *hello      `json:"hello,omitempty"`
-	List  *moduleList `json:"list,omitempty"`
-	Gone  []string    `json:"gone,omitempty"` // moduły, których już nie ma
-	Alert *core.Alert `json:"alert,omitempty"`
-	Hush  bool        `json:"hush,omitempty"`
-	Do    string      `json:"do,omitempty"` // update, copy, unlink
-	To    string      `json:"to,omitempty"` // ekran dla copy
+	Hello   *hello      `json:"hello,omitempty"`
+	List    *moduleList `json:"list,omitempty"`
+	Gone    []string    `json:"gone,omitempty"` // moduły, których już nie ma
+	Alert   *core.Alert `json:"alert,omitempty"`
+	Hush    bool        `json:"hush,omitempty"`
+	Modules []string    `json:"modules,omitempty"` // wszystkie włączone, także te, które jeszcze nie ruszyły; idzie na początku połączenia
+	Do      string      `json:"do,omitempty"`      // update, copy, unlink
+	To      string      `json:"to,omitempty"`      // ekran dla copy
 }
 
 type hello struct {
@@ -97,6 +98,16 @@ func (h *Home) Handler() http.Handler {
 			fail(w, 401, lang.T("ten panel nie jest już dołączony"))
 		})
 	}
+	m.HandleFunc("GET /api/link/prove", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		for _, x := range h.Cfg.Get().Home.Members {
+			if a, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr); ok && x.ID == q.Get("id") && len(q.Get("nonce")) >= 20 {
+				_ = json.NewEncoder(w).Encode(map[string]string{"proof": proof(x.Token, q.Get("nonce"), hostOf(a.String()))})
+				return
+			}
+		}
+		fail(w, 401, lang.T("ten panel nie jest już dołączony"))
+	})
 	auth("GET /api/link/stream", h.stream)
 	auth("POST /api/link/do", func(w http.ResponseWriter, r *http.Request, id string) {
 		var c command
@@ -286,6 +297,9 @@ func (h *Home) stream(w http.ResponseWriter, r *http.Request, id string) {
 	defer stop()
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
+	if h.Modules != nil && !out(message{Modules: h.Modules()}) {
+		return
+	}
 	seen, sent, said, last := map[string]int{}, map[string]bool{}, hello{}, time.Now()
 	for first := true; ; first = false {
 		now := h.hello()

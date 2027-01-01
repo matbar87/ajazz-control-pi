@@ -59,7 +59,9 @@ type Home struct {
 	Rename  func(hosts []string)                                           // wywoływane po zmianie adresów
 	Lang    func(code string) error                                        // zmienia język na ten z panelu głównego
 	Copy    func(shape config.Shape, l config.Layout, screen string) error // przyjmuje układ z innego panelu
+	Modules func() []string                                                // włączone moduły; nil pomija tę informację
 	Restart func()
+	Trial   func() bool // nowa wersja jest jeszcze na próbę i ponowne uruchomienie by ją wycofało
 
 	mu      sync.Mutex
 	panels  map[string]Panel
@@ -141,7 +143,7 @@ func (h *Home) found(s mdns.Service) {
 	if id == "" || len(id) > 40 || len(s.TXT["name"]) > 200 {
 		return
 	}
-	if _, err := netip.ParseAddr(s.IP); err != nil {
+	if _, err := netip.ParseAddr(s.IP); err != nil || !local(s.IP) {
 		return
 	}
 	addr := s.IP

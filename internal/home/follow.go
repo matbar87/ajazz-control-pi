@@ -5,6 +5,10 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -35,6 +39,7 @@ type linkState struct {
 	lists  map[string][]core.Entity
 	titles map[string]string
 	saved  map[string][]core.Entity
+	proved string // adres, pod którym panel główny udowodnił, że to on
 }
 
 // Join dołącza ten panel do innego. secret to kod z ekranu tamtego panelu albo hasło do jego konfiguratora.
@@ -122,7 +127,9 @@ func (h *Home) call(ctx context.Context, addr, token, method, path string, in, o
 		return err
 	}
 	q.Header.Set("X-Ajazz", "1")
-	q.Header.Set("Authorization", "Bearer "+token)
+	if token != "" {
+		q.Header.Set("Authorization", "Bearer "+token)
+	}
 	r, err := h.Client.Do(q)
 	if err != nil {
 		return errors.New(lang.T("panel główny nie odpowiada"))
@@ -152,14 +159,64 @@ func (h *Home) call(ctx context.Context, addr, token, method, path string, in, o
 	return nil
 }
 
-// addr to adres panelu głównego: teraz widoczny w sieci albo ostatni znany.
-func (h *Home) addr(l *config.Link) string {
+// addr to sprawdzony adres panelu głównego: teraz widoczny w sieci albo ostatni znany. Ogłosić się jako panel główny może
+// każdy w sieci, więc klucz dostępu idzie dopiero tam, gdzie znają jego skrót.
+func (h *Home) addr(ctx context.Context, l *config.Link) (string, error) {
 	h.mu.Lock()
-	defer h.mu.Unlock()
-	if p, ok := h.panels[l.ID]; ok && time.Since(p.seen) < fresh {
-		return p.Addr
+	proved, list := h.link.proved, []string{l.Addr}
+	if p, ok := h.panels[l.ID]; ok && time.Since(p.seen) < fresh && p.Addr != l.Addr {
+		list = []string{p.Addr, l.Addr}
 	}
-	return l.Addr
+	h.mu.Unlock()
+	if proved != "" {
+		return proved, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	type answer struct {
+		addr string
+		err  error
+	}
+	ch := make(chan answer, len(list))
+	for _, a := range list {
+		go func() {
+			nonce := rand.Text()
+			var out struct{ Proof string }
+			err := h.call(ctx, a, "", "GET", "/api/link/prove?"+url.Values{"id": {h.me().ID}, "nonce": {nonce}}.Encode(), nil, &out)
+			if err == nil && !hmac.Equal([]byte(out.Proof), []byte(proof(hash(l.Token), nonce, hostOf(a)))) {
+				err = errors.New(lang.T("pod tym adresem jest inne urządzenie"))
+			}
+			ch <- answer{a, err}
+		}()
+	}
+	var err error
+	for range list {
+		x := <-ch
+		if x.err == nil {
+			h.mu.Lock()
+			h.link.proved = x.addr
+			h.mu.Unlock()
+			return x.addr, nil
+		}
+		err = x.err
+	}
+	return "", err
+}
+
+// proof to dowód, że ktoś zna skrót klucza. Zawiera adres, więc podstawione urządzenie nie może go wziąć od prawdziwego panelu.
+func proof(key, nonce, ip string) string {
+	m := hmac.New(sha256.New, []byte(key))
+	m.Write([]byte("panel\n" + nonce + "\n" + ip))
+	return hex.EncodeToString(m.Sum(nil))
+}
+
+// hostOf wyjmuje z adresu samo IP, zawsze w takim samym zapisie.
+func hostOf(addr string) string {
+	ip, err := netip.ParseAddr(host(addr))
+	if err != nil {
+		return addr
+	}
+	return ip.Unmap().WithZone("").String()
 }
 
 func (h *Home) ask(ctx context.Context, method, path string, in, out any) error {
@@ -167,7 +224,11 @@ func (h *Home) ask(ctx context.Context, method, path string, in, out any) error 
 	if l == nil {
 		return errors.New(lang.T("ten panel nie jest już dołączony"))
 	}
-	return h.call(ctx, h.addr(l), l.Token, method, path, in, out)
+	a, err := h.addr(ctx, l)
+	if err != nil {
+		return err
+	}
+	return h.call(ctx, a, l.Token, method, path, in, out)
 }
 
 func (h *Home) post(c command) error {
@@ -263,7 +324,13 @@ func (h *Home) listen(ctx context.Context) error {
 	if l == nil {
 		return errors.New(lang.T("ten panel nie jest już dołączony"))
 	}
-	addr := h.addr(l)
+	h.mu.Lock()
+	h.link.proved = "" // po przerwie pod tym adresem może być już coś innego
+	h.mu.Unlock()
+	addr, err := h.addr(ctx, l)
+	if err != nil {
+		return err
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	silence := time.AfterFunc(3*ping, cancel)
@@ -347,6 +414,16 @@ func (h *Home) receive(x message) error {
 			h.Engine.SetProvider(m, nil)
 		}
 		h.save()
+	case x.Modules != nil: // moduł usunięty, gdy nie było połączenia, został na liście
+		gone := []string{}
+		h.mu.Lock()
+		for m := range h.link.lists {
+			if !slices.Contains(x.Modules, m) {
+				gone = append(gone, m)
+			}
+		}
+		h.mu.Unlock()
+		return h.receive(message{Gone: gone})
 	case x.Alert != nil:
 		h.Engine.Alert(*x.Alert)
 	case x.Hush:
@@ -356,7 +433,12 @@ func (h *Home) receive(x message) error {
 		if err := h.unlink(); err != nil {
 			log.Print(err)
 		}
-		h.Restart()
+		go func() {
+			for h.Trial != nil && h.Trial() {
+				time.Sleep(time.Second)
+			}
+			h.Restart()
+		}()
 	case x.Do == "update":
 		go func() {
 			if err := h.Update(); err != nil {

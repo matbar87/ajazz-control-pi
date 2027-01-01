@@ -126,9 +126,12 @@ async function loadDevices() {
   const out = Object.values(found);
   nomap = false;
   for (const d of out) {
-    const old = devices.find(x => x.did === d.did) || {};
+    // Urządzenie dodane w aplikacji od nowa ma inny numer i klucz. Klawisze znają ten pierwszy, więc on zostaje.
+    const old = devices.find(x => x.did === d.did) || d.mac && devices.find(x => x.mac === d.mac && !found[x.did]) || {};
+    if (old.did && old.did !== d.did) log(d.name + ': ' + tr('dodane w aplikacji od nowa'));
+    if (old.did && (old.id || old.did) !== d.did) d.id = old.id || old.did;
     d.key = old.key; d.map = await mapFor(d);
-    if (/^blt\./.test(d.did) && !d.key) try { d.key = (await cloud(d.region, 'v2/device/blt_get_beaconkey', { did: d.did, pdid: 1 })).beaconkey; } catch (e) { log(tr('klucz czujnika:'), e.message); }
+    if (/^blt\./.test(d.did) && (!d.key || old.did !== d.did || !(st(eid(d)).ble > now() - 3600000))) try { d.key = (await cloud(d.region, 'v2/device/blt_get_beaconkey', { did: d.did, pdid: 1 })).beaconkey || d.key; } catch (e) { log(tr('klucz czujnika:'), e.message); }
   }
   devices = out.filter(d => d.map && Object.keys(d.map.prop).length);
   store.set('devices', devices);
@@ -177,10 +180,11 @@ async function lan(d, method, params) {
 }
 
 // ---- odczyt i polecenia ----
+const eid = d => d.id || d.did; // tak urządzenie nazywa się na klawiszach
 const st = did => state[did] = state[did] || { v: {}, hold: {}, seen: 0, ble: 0 };
 const good = r => r && (r.code === 0 || r.code === undefined) && r.value !== undefined;
 function take(d, list, via) {
-  const s = st(d.did), names = Object.keys(d.map.prop);
+  const s = st(eid(d)), names = Object.keys(d.map.prop);
   let any = false;
   for (const r of list || []) {
     const n = names.find(k => d.map.prop[k][0] === r.siid && d.map.prop[k][1] === r.piid);
@@ -222,7 +226,7 @@ async function either(d, method, path, one, params) { // jedno polecenie dwiema 
 async function set(d, name, value) {
   const [siid, piid] = d.map.prop[name], p = [{ did: d.did, siid, piid, value }];
   await either(d, 'set_properties', 'prop/set', p, p);
-  const s = st(d.did); s.v[name] = value; s.hold[name] = now() + 6000; publish();
+  const s = st(eid(d)); s.v[name] = value; s.hold[name] = now() + 6000; publish();
 }
 async function act(d, name) {
   const a = d.map.act[name];
@@ -232,6 +236,17 @@ async function act(d, name) {
 }
 
 // ---- czujniki przez Bluetooth (MiBeacon) ----
+const SIZES = { 0x1004: 2, 0x1006: 2, 0x100A: 1, 0x100D: 4, 0x4801: 4, 0x4802: 1, 0x4803: 1, 0x4808: 4, 0x4C01: 4, 0x4C02: 1, 0x4C03: 1, 0x4C08: 4 }; // rodzaj odczytu → najmniej bajtów
+let asked = 0;
+function newKey(d) { // czujnik słychać, ale klucz nie pasuje, bo dodano go w aplikacji od nowa
+  if (!auth || asked > now() - 600000) return;
+  asked = now();
+  log(d.name + ': ' + tr('klucz czujnika się zmienił, pobieram nowy'));
+  cloud(d.region, 'v2/device/blt_get_beaconkey', { did: d.did, pdid: 1 }).then(r => {
+    if (!r.beaconkey || r.beaconkey === d.key) return refresh(); // może mieć też nowy numer
+    d.key = r.beaconkey; store.set('devices', devices);
+  }).catch(e => log(tr('klucz czujnika:'), e.message));
+}
 function onBeacon(mac, b, rssi) {
   if (b.length < 5) return;
   const d = devices.find(x => x.mac === mac && x.key !== undefined);
@@ -244,17 +259,20 @@ function onBeacon(mac, b, rssi) {
   if (fc & 8) {
     if (!d.key || b.length < i + 8) return;
     const n = b.length, addr = bytes.fromHex(mac).reverse();
-    try { p = crypto.ccmDecrypt(bytes.fromHex(d.key), bytes.concat(addr, b.slice(2, 5), b.slice(n - 7, n - 4)), bytes.concat(b.slice(i, n - 7), b.slice(n - 4)), bytes.from([0x11]), 4); } catch (e) { return; }
+    try { p = crypto.ccmDecrypt(bytes.fromHex(d.key), bytes.concat(addr, b.slice(2, 5), b.slice(n - 7, n - 4)), bytes.concat(b.slice(i, n - 7), b.slice(n - 4)), bytes.from([0x11]), 4); } catch (e) { return newKey(d); }
   }
-  const s = st(d.did);
+  const s = st(eid(d)), f32 = x => new DataView(Uint8Array.from(x).buffer).getFloat32(0, true);
   for (let k = 0; k + 3 <= p.length; k += 3 + p[k + 2]) {
     const id = p[k] | p[k + 1] << 8, x = p.slice(k + 3, k + 3 + p[k + 2]), u = x[0] | x[1] << 8;
-    if (x.length < p[k + 2]) break;
+    if (x.length < (SIZES[id] || p[k + 2])) break;
     if (id === 0x1004 || id === 0x100D) s.v.temperature = (u << 16 >> 16) / 10;
     if (id === 0x1006) s.v.humidity = u / 10;
     if (id === 0x100D) s.v.humidity = (x[2] | x[3] << 8) / 10;
-    if (id === 0x100A) s.v.battery = x[0];
-    if ([0x1004, 0x1006, 0x100A, 0x100D].includes(id)) { s.seen = s.ble = now(); s.via = 'ble'; }
+    if (id === 0x4801 || id === 0x4C01) s.v.temperature = f32(x); // nowsze czujniki
+    if (id === 0x4808 || id === 0x4C08) s.v.humidity = f32(x);
+    if (id === 0x4802 || id === 0x4C02) s.v.humidity = x[0];
+    if (id === 0x100A || id === 0x4803 || id === 0x4C03) s.v.battery = x[0];
+    if (SIZES[id]) { s.seen = s.ble = now(); s.via = 'ble'; }
   }
   publish();
 }
@@ -267,7 +285,7 @@ function listen() { if (!ears && settings.ble !== false && devices.some(d => d.k
 const FAULTS = { 501: tr('zablokowane koła'), 502: tr('słaba bateria'), 503: tr('brak pojemnika na kurz'), 508: tr('nierówna podłoga'), 509: tr('czujnik krawędzi'), 510: tr('czujnik zderzenia'), 511: tr('nie wrócił do stacji'), 512: tr('nie wrócił do stacji'), 513: tr('nie może przejechać'), 514: tr('utknął'), 515: tr('błąd ładowania'), 521: tr('brak zbiornika wody'), 522: tr('brak mopa'), 525: tr('mało wody'), 528: tr('brak pojemnika na kurz') };
 const VACUUM = [[/sweep.*mop/i, tr('Sprząta i mopuje'), 'on'], [/pause/i, tr('Pauza'), 'info'], [/go ?charging|back|return/i, tr('Wraca do stacji'), 'info'], [/charg/i, tr('Ładuje się'), 'off'], [/mopping/i, tr('Mopuje'), 'on'], [/sweep|clean/i, tr('Sprząta'), 'on'], [/error|fault/i, tr('Błąd'), 'info']];
 const FANS = [[/silent|quiet/i, tr('cicha')], [/basic|standard/i, tr('zwykła')], [/medium/i, tr('średnia')], [/strong|turbo|max/i, tr('mocna')]];
-const word = (d, name) => ((d.map.list[name] || []).find(x => x[0] === st(d.did).v[name]) || [])[1] || '';
+const word = (d, name) => ((d.map.list[name] || []).find(x => x[0] === st(eid(d)).v[name]) || [])[1] || '';
 const vacState = d => { const w = word(d, 'status'); return w ? VACUUM.find(x => x[0].test(w)) || [0, tr('Czeka'), 'off'] : [0, tr('Czeka'), 'off']; };
 const shown = v => num(Math.round(v * 10) / 10).replace('-', '−');
 const sensor = d => !!d.map.prop.temperature && !d.map.prop.on && !isVac(d); // rzadko się odzywa, bo oszczędza baterię
@@ -278,27 +296,27 @@ function publish() {
   const out = [], TG = [{ id: 'toggle', label: tr('Przełącz') }, { id: 'on', label: tr('Włącz') }, { id: 'off', label: tr('Wyłącz') }];
   let ok = 0;
   for (const d of devices) {
-    const s = st(d.did), v = s.v, up = alive(d, s), m = d.map;
+    const s = st(eid(d)), v = s.v, up = alive(d, s), m = d.map;
     if (up) ok++;
-    const base = { name: d.name, link: up ? { lan: tr('Lokalnie'), ble: 'Bluetooth', cloud: tr('Przez internet') }[s.via] : tr('Brak połączenia') }, off = { state: 'offline', status: tr('Brak odpowiedzi'), big: '' };
+    const id = eid(d), base = { name: d.name, link: up ? { lan: tr('Lokalnie'), ble: 'Bluetooth', cloud: tr('Przez internet') }[s.via] : tr('Brak połączenia') }, off = { state: 'offline', status: sensor(d) ? tr('Nie słychać czujnika ani przez Bluetooth, ani przez bramkę Xiaomi') : tr('Brak odpowiedzi'), big: '' };
     const add = (id, x) => out.push(Object.assign({ id }, base, x, up ? {} : off));
     const bat = v.battery !== undefined ? tr`bateria ${v.battery}%` : '';
     if (isVac(d)) {
       const [, text, on] = vacState(d), bad = v.fault >= 500 && v.fault < 600 && on !== 'on' ? FAULTS[v.fault] || tr('błąd ') + v.fault : '', fan = (FANS.find(x => x[0].test(word(d, 'fan'))) || [])[1];
-      add(d.did, { kind: 'vacuum', detail: tr('odkurzacz'), icon: 'vacuum', state: on, status: [bad ? tr('Uwaga: ') + bad : text, bat, on === 'on' && fan ? tr('moc ') + fan : ''].filter(Boolean).join(', '),
+      add(id, { kind: 'vacuum', detail: tr('odkurzacz'), icon: 'vacuum', state: on, status: [bad ? tr('Uwaga: ') + bad : text, bat, on === 'on' && fan ? tr('moc ') + fan : ''].filter(Boolean).join(', '),
         actions: [{ id: 'toggle', label: tr('Sprzątaj lub wstrzymaj') }, { id: 'start', label: tr('Sprzątaj') }, { id: 'pause', label: tr('Wstrzymaj') }, { id: 'dock', label: tr('Wróć do stacji') }].concat(m.act.find ? [{ id: 'find', label: tr('Odezwij się') }] : [], m.prop.fan ? [{ id: 'fan', label: tr('Następna moc ssania') }] : []) });
-      if (v.battery !== undefined) add(d.did + '.b', { name: d.name + tr(': bateria'), label: d.name, kind: 'value', icon: 'power', detail: tr('odczyt'), state: 'info', big: v.battery + '%', status: tr`Bateria ${v.battery}%` });
+      if (v.battery !== undefined) add(id + '.b', { name: d.name + tr(': bateria'), label: d.name, kind: 'value', icon: 'power', detail: tr('odczyt'), state: 'info', big: v.battery + '%', status: tr`Bateria ${v.battery}%` });
       continue;
     }
     if (m.prop.on) {
       const cam = /\.camera\./.test(d.model), on = !!v.on;
-      add(d.did, { kind: cam ? 'camera' : m.prop.brightness ? 'light' : 'switch', detail: cam ? tr('kamera') : m.prop.brightness ? tr('lampa') : tr('urządzenie'), icon: cam ? 'camera' : m.prop.brightness ? 'lamp' : 'power', state: on ? 'on' : 'off', status: cam ? on ? tr('Nagrywa i czuwa') : tr('Uśpiona') : on ? tr('Włączone') : tr('Wyłączone'),
+      add(id, { kind: cam ? 'camera' : m.prop.brightness ? 'light' : 'switch', detail: cam ? tr('kamera') : m.prop.brightness ? tr('lampa') : tr('urządzenie'), icon: cam ? 'camera' : m.prop.brightness ? 'lamp' : 'power', state: on ? 'on' : 'off', status: cam ? on ? tr('Nagrywa i czuwa') : tr('Uśpiona') : on ? tr('Włączone') : tr('Wyłączone'),
         actions: (cam ? [{ id: 'toggle', label: tr('Obudź lub uśpij') }, { id: 'on', label: tr('Obudź') }, { id: 'off', label: tr('Uśpij') }] : TG).concat(m.prop.motion ? [{ id: 'motion', label: tr('Włącz lub wyłącz monitoring'), on: !!v.motion }] : [], m.prop.led ? [{ id: 'led', label: tr('Włącz lub wyłącz diodę'), on: !!v.led }] : []),
         levels: m.prop.brightness ? [{ id: 'brightness', label: tr('Jasność'), value: pct(m, v.brightness) }] : [] });
     }
-    if (m.prop.motion) add(d.did + '.m', { name: d.name + tr(': monitoring'), label: 'Monitoring', kind: 'camera', detail: 'monitoring', icon: 'shield', state: v.motion ? 'on' : 'off', status: v.motion ? tr('Monitoring włączony') : tr('Monitoring wyłączony'), actions: TG });
-    if (m.prop.temperature) add(d.did + '.t', { name: d.name + tr(': temperatura'), label: d.name, kind: 'value', icon: 'thermometer', detail: tr('odczyt'), state: 'info', big: v.temperature === undefined ? '' : shown(v.temperature) + '°', status: v.temperature === undefined ? tr('Czeka na odczyt') : [shown(v.temperature) + '°C', bat].filter(Boolean).join(', ') });
-    if (m.prop.humidity) add(d.did + '.h', { name: d.name + tr(': wilgotność'), label: d.name, kind: 'value', icon: 'drop', detail: tr('odczyt'), state: 'info', big: v.humidity === undefined ? '' : Math.round(v.humidity) + '%', status: v.humidity === undefined ? tr('Czeka na odczyt') : [shown(v.humidity) + tr('% wilgotności'), bat].filter(Boolean).join(', ') });
+    if (m.prop.motion) add(id + '.m', { name: d.name + tr(': monitoring'), label: 'Monitoring', kind: 'camera', detail: 'monitoring', icon: 'shield', state: v.motion ? 'on' : 'off', status: v.motion ? tr('Monitoring włączony') : tr('Monitoring wyłączony'), actions: TG });
+    if (m.prop.temperature) add(id + '.t', { swap: m.prop.humidity ? id + '.h' : '', name: d.name + tr(': temperatura'), label: d.name, kind: 'value', icon: 'thermometer', detail: tr('odczyt'), state: 'info', big: v.temperature === undefined ? '' : shown(v.temperature) + '°', status: v.temperature === undefined ? tr('Czeka na odczyt') : [shown(v.temperature) + '°C', bat].filter(Boolean).join(', ') });
+    if (m.prop.humidity) add(id + '.h', { swap: m.prop.temperature ? id + '.t' : '', name: d.name + tr(': wilgotność'), label: d.name, kind: 'value', icon: 'drop', detail: tr('odczyt'), state: 'info', big: v.humidity === undefined ? '' : Math.round(v.humidity) + '%', status: v.humidity === undefined ? tr('Czeka na odczyt') : [shown(v.humidity) + tr('% wilgotności'), bat].filter(Boolean).join(', ') });
   }
   entities.set(out);
   if (login > now()) return status(tr('Czekam, aż zalogujesz się na stronie Xiaomi'), 'busy');
@@ -332,11 +350,13 @@ module.exports = {
     setInterval(() => { n++; poll(d => isVac(d) && vacState(d)[2] === 'on' || n % 3 === 0 && !sensor(d) || n % 12 === 0); }, 10000);
     setInterval(refresh, 6 * 3600000);
     setInterval(() => { if (again || nomap && n % 60 < 6) refresh(); }, 60000);
+    // Milczący czujnik mógł zostać dodany w aplikacji od nowa.
+    setInterval(() => { if (auth && devices.some(d => sensor(d) && !alive(d, st(eid(d))))) refresh(); }, 1800000);
   },
-  async action(eid, what) {
-    const watch = /\.m$/.test(eid), d = devices.find(x => x.did === eid.replace(/\.m$/, ''));
+  async action(ent, what) {
+    const watch = /\.m$/.test(ent), d = devices.find(x => eid(x) === ent.replace(/\.m$/, ''));
     if (!d) throw new Error(tr('Urządzenie jest niedostępne'));
-    const v = st(d.did).v;
+    const v = st(eid(d)).v;
     if (isVac(d)) {
       const on = vacState(d)[2] === 'on';
       if (what === 'fan') {
@@ -352,8 +372,8 @@ module.exports = {
     if (!d.map.prop.on) throw new Error(tr('To urządzenie tylko podaje odczyt'));
     await set(d, 'on', what === 'toggle' ? !v.on : what === 'on');
   },
-  level(eid, id, value) {
-    const d = devices.find(x => x.did === eid);
+  level(ent, id, value) {
+    const d = devices.find(x => eid(x) === ent);
     if (!d || !d.map.prop[id]) throw new Error(tr('Urządzenie jest niedostępne'));
     const [lo, hi] = d.map.list[id + 'Range'] || [1, 100];
     return set(d, id, Math.max(lo, Math.round(lo + (hi - lo) * value / 100)));

@@ -939,11 +939,11 @@ func TestControl(t *testing.T) {
 		t.Errorf("odliczanie do wyłączenia: %+v", l)
 	}
 	e.mu.Lock()
-	e.offAt["m:lampa"] = time.Now()
+	e.offs.set("m:lampa", time.Now())
 	e.mu.Unlock()
 	expect(t, m, "lampa off")
 	e.mu.Lock() // niedostępne: wyłącznik czeka, aż wróci
-	e.offAt["m:lampa"] = time.Now()
+	e.offs.set("m:lampa", time.Now())
 	e.mu.Unlock()
 	set(42, "offline")
 	time.Sleep(1300 * time.Millisecond)

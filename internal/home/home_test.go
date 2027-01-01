@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -263,4 +264,83 @@ func TestAddress(t *testing.T) {
 	if s := h.Hosts(); len(s) != 1 || !strings.HasPrefix(s[0], "klikaros-biuro-") || h.Host() != s[0] {
 		t.Error(s)
 	}
+}
+
+// Podstawione urządzenie nie dostaje klucza, a po przerwie znikają moduły, które w tym czasie usunięto.
+func TestImpostor(t *testing.T) {
+	lang.Set(lang.PL)
+	a, dir := start(t, t.TempDir()), t.TempDir()
+	b := start(t, dir)
+	_ = a.Cfg.Update(func(c *config.Config) error { c.Password = "x"; return nil })
+	if err := b.Join(context.Background(), "", a.addr(), "haslo-glownego"); err != nil {
+		t.Fatal(err)
+	}
+	b.stop()
+	l := &lamp{}
+	for _, m := range []string{"dom", "inny"} {
+		a.Engine.SetProvider(m, l)
+		a.Engine.SetEntities(m, []core.Entity{{ID: "x", Name: m, Kind: "value", State: "info"}})
+	}
+	b = start(t, dir)
+	until(t, "oba moduły", func() bool { return b.entity("dom:x").State == "info" && b.entity("inny:x").State == "info" })
+	b.stop()
+
+	var mu sync.Mutex
+	var got []string
+	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		got = append(got, r.URL.Path+" "+r.Header.Get("Authorization"))
+		mu.Unlock()
+		_, _ = w.Write([]byte(`{"proof":"00"}`))
+	}))
+	defer bad.Close()
+	// Panel główny uruchomił się ponownie bez jednego modułu.
+	a.Engine = core.New(a.Cfg)
+	a.Engine.Title = func(m string) string { return m }
+	a.Engine.SetProvider("dom", l)
+	a.Engine.SetEntities("dom", []core.Entity{{ID: "x", Name: "dom", Kind: "value", State: "info"}})
+	a.Modules = func() []string { return []string{"dom"} }
+	c, err := config.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := c.Get().Home.Main.ID
+	b = start(t, dir)
+	b.found(mdns.Service{IP: "127.0.0.1", Port: bad.Listener.Addr().(*net.TCPAddr).Port, TXT: map[string]string{"id": id}})
+	b.found(mdns.Service{IP: "8.8.8.8", Port: 80, TXT: map[string]string{"id": "obcy"}})
+	if len(b.Others()) != 1 {
+		t.Errorf("adres spoza domu: %+v", b.Others())
+	}
+	until(t, "prawdziwy panel", func() bool { return b.entity("dom:x").State == "info" })
+	until(t, "brak usuniętego modułu", func() bool { return b.entity("inny:x").ID == "" })
+	b.mu.Lock()
+	b.link.proved = ""
+	b.mu.Unlock()
+	if err := b.Engine.Do(config.Action{Entity: "dom:x", Do: "toggle"}); err != nil {
+		t.Error(err)
+	}
+	until(t, "próba u obcego", func() bool { mu.Lock(); defer mu.Unlock(); return len(got) > 0 })
+	mu.Lock()
+	for _, g := range got {
+		if !strings.HasPrefix(g, "/api/link/prove ") || strings.Contains(g, "Bearer") {
+			t.Errorf("obcy dostał %q", g)
+		}
+	}
+	mu.Unlock()
+
+	// Odłączenie w czasie próby nowej wersji nie uruchamia panelu od razu.
+	var trial atomic.Bool
+	trial.Store(true)
+	b.Trial = trial.Load
+	if err := a.Remove(b.me().ID); err != nil {
+		t.Fatal(err)
+	}
+	until(t, "odłączony", func() bool { return !b.Joined() })
+	select {
+	case <-b.restart:
+		t.Error("ponowne uruchomienie w czasie próby")
+	case <-time.After(1200 * time.Millisecond):
+	}
+	trial.Store(false)
+	<-b.restart
 }

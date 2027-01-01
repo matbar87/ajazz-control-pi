@@ -22,7 +22,7 @@ func (e *Engine) Open(id string) *Engine {
 	x := open(e.Cfg, id)
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	x.parent, x.lastPlaying, x.subs = e, e.lastPlaying, e.subs
+	x.parent, x.lastPlaying, x.subs, x.offs = e, e.lastPlaying, e.subs, e.offs
 	// Moduły mogą podpiąć się później niż ekran, więc trzeba pytać główny.
 	x.Picture = func(module, url string) string {
 		if e.Picture == nil {
@@ -243,6 +243,13 @@ func (e *Engine) Attached() bool {
 		}
 	}
 	return false
+}
+
+// Alive wraca dopiero, gdy odpowiedzą wszystkie ekrany, więc zawieszony zatrzyma to wywołanie.
+func (e *Engine) Alive() {
+	for _, x := range append(e.others(), e) {
+		x.View()
+	}
 }
 
 // USB zwraca nazwę podłączonego panelu USB. W odróżnieniu od ekranu na GPIO taki panel naprawdę się zgłosił.

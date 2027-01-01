@@ -124,10 +124,10 @@ function showNow() {
         out.push({ id, name, kind: 'switch', icon: 'gate', detail: tr('roleta'), link: 'MQTT', state: gone ? 'offline' : (v === undefined ? s[p.prop] === 'CLOSE' : v === 0) ? 'off' : 'on', status: gone ? tr('Brak odpowiedzi') : v === undefined ? tr('Stan nieznany') : v === 0 ? tr('Zamknięta') : tr`Otwarta na ${v}%`,
           actions: [{ id: 'toggle', label: tr('Otwórz lub zamknij') }, { id: 'open', label: tr('Otwórz') }, { id: 'close', label: tr('Zamknij') }, { id: 'stop', label: tr('Zatrzymaj') }], levels: p.pos ? [{ id: 'position', label: tr('Otwarcie'), value: v || 0 }] : [] });
       } else if (p.kind === 'value') {
-        const [label, icon, unit] = VALUES[p.what], v = s[p.prop];
+        const [label, icon, unit] = VALUES[p.what], v = s[p.prop], other = { temperature: 'humidity', humidity: 'temperature' }[p.what], q = other && d.parts.find(x => x.what === other && s[x.prop] != null);
         if (v == null) continue;
         const text = (Math.abs(v) < 100 && p.what !== 'humidity' && p.what !== 'battery' && p.what !== 'power' ? num(Math.round(v * 10) / 10) : String(Math.round(v))).replace('-', '−') + unit;
-        out.push({ id, name: `${d.name}: ${label}`, label: d.name, kind: 'value', icon, detail: label, link: 'MQTT', state: gone ? 'offline' : 'info', big: text, status: text });
+        out.push({ id, name: `${d.name}: ${label}`, label: d.name, kind: 'value', icon, detail: label, link: 'MQTT', state: gone ? 'offline' : 'info', big: text, status: text, swap: q ? `${d.id}.${q.prop}` : '' });
       } else if (p.kind === 'bit') {
         const [yes, no, icon, flip] = BITS[p.what], v = s[p.prop];
         if (v === undefined) continue;

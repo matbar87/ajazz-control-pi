@@ -285,7 +285,7 @@ func (l *Layout) Check(s Shape) error {
 		return errors.New(lang.T("za dużo stron lub scen"))
 	}
 	if l.Saver == nil {
-		l.Saver = s.saver(DefaultSaver())
+		l.Saver = DefaultSaver().moved(Main, s)
 	}
 	l.Saver.fit(s)
 	l.Saver.ID, l.Saver.Name = SaverID, lang.T("Wygaszacz")

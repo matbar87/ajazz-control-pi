@@ -65,17 +65,18 @@ type Engine struct {
 	alert       *Looks // przypomnienie z modułu; znika po naciśnięciu czegokolwiek
 	alertEnd    time.Time
 	asleep      bool
-	canvas      *image.RGBA          // ekran panelu; tylko dla draw
-	control     *control             // ekran sterowania jednym urządzeniem
-	offAt       map[string]time.Time // wyłącznik czasowy
-	offLast     int                  // ostatnio wybrany czas w sekundach
-	dial        *dial                // ustawianie czasu minutnika
-	saver       bool                 // widać wygaszacz
-	locked      bool                 // panel jest zablokowany; wtedy saver jest zawsze włączony
-	unlocking   *lockView            // zamiast wygaszacza widać informację o blokadzie albo odblokowywanie
-	wrong       int                  // złe kody pod rząd
-	lockSave    sync.Mutex           // zapisy blokady po kolei, ostatni z aktualnym stanem
-	lockedOut   time.Time            // do kiedy nie można próbować dalej
+	canvas      *image.RGBA     // ekran panelu; tylko dla draw
+	control     *control        // ekran sterowania jednym urządzeniem
+	offs        *offs           // wyłącznik czasowy
+	swapped     map[string]bool // czujniki, na których klawiszu widać drugi odczyt
+	offLast     int             // ostatnio wybrany czas w sekundach
+	dial        *dial           // ustawianie czasu minutnika
+	saver       bool            // widać wygaszacz
+	locked      bool            // panel jest zablokowany; wtedy saver jest zawsze włączony
+	unlocking   *lockView       // zamiast wygaszacza widać informację o blokadzie albo odblokowywanie
+	wrong       int             // złe kody pod rząd
+	lockSave    sync.Mutex      // zapisy blokady po kolei, ostatni z aktualnym stanem
+	lockedOut   time.Time       // do kiedy nie można próbować dalej
 	lastInput   time.Time
 	swallow     map[string]bool // naciśnięcia, które tylko obudziły panel
 	holds       map[string]*hold
@@ -121,7 +122,7 @@ func open(cfg *config.Store, id string) *Engine {
 	e := &Engine{
 		ID: id, Cfg: cfg, failed: map[int]time.Time{}, raw: map[string]*rawList{}, entities: map[string]Entity{}, providers: map[string]Provider{},
 		jobs: map[string]*levelJob{}, swallow: map[string]bool{}, holds: map[string]*hold{},
-		subs: &listeners{m: map[chan struct{}]bool{}}, dirty: make(chan struct{}, 1), offAt: map[string]time.Time{}, offLast: 1800, lastInput: time.Now(),
+		subs: &listeners{m: map[chan struct{}]bool{}}, dirty: make(chan struct{}, 1), offs: &offs{at: map[string]time.Time{}}, swapped: map[string]bool{}, offLast: 1800, lastInput: time.Now(),
 	}
 	c := cfg.Get()
 	if p, ok := c.Of(id); ok {
@@ -151,6 +152,7 @@ func (e *Engine) reload() {
 		loc = time.UTC
 	}
 	e.mu.Lock()
+	defer e.mu.Unlock()
 	id := ""
 	if e.page < len(e.layout.Pages) {
 		id = e.layout.Pages[e.page].ID
@@ -177,7 +179,6 @@ func (e *Engine) reload() {
 	}
 	e.refreshCore()
 	e.touch()
-	e.mu.Unlock()
 }
 
 // glow to jasność na teraz; wygaszacz ma własną, w nocy słabszą. Wymaga trzymania mu.
@@ -286,6 +287,9 @@ func (e *Engine) replace(module string, list []Entity) {
 	defer e.followed(module)
 	for _, x := range list {
 		x.ID = module + ":" + x.ID
+		if x.Swap != "" {
+			x.Swap = module + ":" + x.Swap
+		}
 		if x.steered() {
 			x.Actions = append(slices.Clip(x.Actions), controlChoice())
 		}
@@ -308,7 +312,7 @@ func (e *Engine) replace(module string, list []Entity) {
 // same pomija miejsce w utworze, które zmienia się cały czas i nie jest nigdzie pokazane.
 func same(a, b Entity) bool {
 	return a.ID == b.ID && a.Name == b.Name && a.Kind == b.Kind && a.Detail == b.Detail && a.Link == b.Link &&
-		a.State == b.State && a.Status == b.Status && a.Icon == b.Icon && a.Big == b.Big && a.Label == b.Label && a.Color == b.Color && a.Plays == b.Plays && a.Media == b.Media &&
+		a.State == b.State && a.Status == b.Status && a.Icon == b.Icon && a.Big == b.Big && a.Label == b.Label && a.Color == b.Color && a.Plays == b.Plays && a.Swap == b.Swap && a.Media == b.Media &&
 		(a.Card == b.Card || a.Card != nil && b.Card != nil && *a.Card == *b.Card) &&
 		slices.EqualFunc(a.Lists, b.Lists, func(x, y List) bool {
 			return x.ID == y.ID && x.Label == y.Label && x.At == y.At && slices.Equal(x.Items, y.Items)
@@ -374,6 +378,12 @@ func (e *Engine) resolve(k *config.Key, state string) render.Look {
 	x, ok := e.entity(k.Entity)
 	if !ok {
 		x = Entity{Name: cmp.Or(e.names[k.Entity], k.Name), Icon: k.Icon, State: "offline"}
+	}
+	if y, ok := e.entity(x.Swap); ok && k.Press == nil && e.swapped[k.Entity] {
+		if e.names[k.Entity] != "" { // czujnik ma nazwę od użytkownika
+			y.Name, y.Label = x.Name, ""
+		}
+		x = y
 	}
 	l := render.Look{State: x.State, Icon: x.Icon, Big: x.Big, Label: x.Label}
 	if l.Label == "" {
@@ -677,8 +687,10 @@ func (e *Engine) Run(ctx context.Context) {
 				e.edit.title, e.edit.bad = time.Time{}, false
 				e.touch()
 			}
-			if len(e.offAt) > 0 {
-				e.offDue(now)
+			if e.offs.any() {
+				if e.parent == nil {
+					e.offDue(now)
+				}
 				if e.control != nil && now.Second() != second { // widać, ile zostało do wyłączenia
 					second = now.Second()
 					e.touch()
@@ -1037,6 +1049,9 @@ func (e *Engine) Input(ev panel.Event) {
 	case panel.Key:
 		if k := pg.Keys[ev.Index]; k != nil {
 			press, long, key = k.Press, k.Hold, ev.Index
+			if press == nil && e.swaps(k) {
+				press = &config.Action{Entity: k.Entity, Do: swapDo}
+			}
 			if long == nil {
 				long = e.held(k)
 			}
@@ -1197,6 +1212,12 @@ func (e *Engine) do(a config.Action, depth int) error {
 		return e.showCover(a.Entity)
 	case controlDo:
 		return e.openControl(a.Entity)
+	case swapDo:
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		e.swapped[a.Entity] = !e.swapped[a.Entity]
+		e.touch()
+		return nil
 	}
 	if lv, ok := strings.CutPrefix(a.Do, "level:"); ok {
 		v, err := strconv.ParseFloat(strings.Replace(a.Value, ",", ".", 1), 64)
@@ -1622,9 +1643,14 @@ func (e *Engine) Zone() *time.Location { e.mu.Lock(); defer e.mu.Unlock(); retur
 
 // Idle mówi, czy od czasu d nikt nie używa panelu i nic na nim nie odlicza, więc można go uruchomić ponownie.
 func (e *Engine) Idle(d time.Duration) bool {
+	for _, x := range e.others() {
+		if !x.Idle(d) {
+			return false
+		}
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if time.Since(e.lastInput) < d || e.takeover != nil || e.alert != nil || len(e.offAt) > 0 {
+	if time.Since(e.lastInput) < d || e.takeover != nil || e.alert != nil || e.offs.any() {
 		return false
 	}
 	for _, x := range e.entities {

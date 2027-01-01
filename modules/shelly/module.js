@@ -106,7 +106,11 @@ function publishNow() {
     const w = p.power > 0 && p.on ? `, ${Math.round(p.power)} W` : '';
     const e = { id, name: p.name, icon: p.icon || { light: 'lamp', cover: 'gate' }[p.kind] || 'plug', link: gone ? tr('Brak połączenia') : tr('Lokalnie'), kind: p.kind === 'cover' ? 'switch' : p.kind, detail: { switch: tr('gniazdko lub przekaźnik'), light: tr('lampa'), cover: tr('roleta'), value: tr('czujnik') }[p.kind], levels: [],
       state: gone ? 'offline' : p.kind === 'value' ? 'info' : on ? 'on' : 'off' };
-    if (p.kind === 'value') { e.big = p.big; e.status = gone ? d.why : p.big; }
+    if (p.kind === 'value') {
+      e.big = p.big; e.status = gone ? d.why : p.big;
+      const other = p.ch.replace(/^(temperature|humidity):|\.[th]$/, x => ({ 'temperature:': 'humidity:', 'humidity:': 'temperature:', '.t': '.h', '.h': '.t' })[x]); // drugi odczyt tego samego czujnika
+      if (other !== p.ch && d.parts.some(x => x.ch === other)) e.swap = d.id + '.' + other;
+    }
     else if (p.kind === 'cover') {
       e.status = gone ? d.why : p.moving ? tr('W ruchu') : p.pos === undefined ? tr('Zatrzymana') : p.pos === 0 ? tr('Zamknięta') : p.pos === 100 ? tr('Otwarta') : tr`Otwarta na ${p.pos}%`;
       e.actions = [{ id: 'toggle', label: tr('Otwórz, zatrzymaj lub zamknij') }, { id: 'open', label: tr('Otwórz') }, { id: 'close', label: tr('Zamknij') }, { id: 'stop', label: tr('Zatrzymaj') }];

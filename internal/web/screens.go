@@ -74,8 +74,9 @@ func (s *Server) moduleList() any {
 
 // Accept wstawia na ekran układ skopiowany z innego, dopasowany do jego kształtu.
 func (s *Server) Accept(from config.Shape, l config.Layout, screen string) error {
+	none := s.Engine.View().Panel == "" // silnika nie wolno pytać w środku Update, bo sam zapisuje ustawienia
 	err := s.Cfg.Update(func(c *config.Config) error {
-		if screen == "" && len(c.Screens) > 0 && !c.Layout.Used() && s.Engine.View().Panel == "" {
+		if screen == "" && len(c.Screens) > 0 && !c.Layout.Used() && none {
 			screen = c.Screens[0].ID // panelu AKP03E tu nie ma
 		}
 		p, ok := c.Of(screen)

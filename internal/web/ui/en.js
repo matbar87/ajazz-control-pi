@@ -43,6 +43,8 @@ export default {
  "Zaloguj": "Sign in",
  "Hasło": "Password",
  "Nie pamiętam hasła": "I forgot my password",
+ "To hasło do konfiguratora ustawione przy pierwszym uruchomieniu panelu. Jeśli go nie pamiętasz, panel pokaże kod i ustawisz nowe.": "This is the configurator password set when the panel was first started. If you forgot it, the panel shows a code and you can set a new one.",
+ "Domyślnie: na zmianę z „{1}”": "Default: alternates with “{1}”",
  "Układ": "Layout",
  "Urządzenia": "Devices",
  "Sklep": "Store",

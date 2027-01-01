@@ -501,7 +501,7 @@ async function startLogin(code) {
   if (!j.success || !j.result || !j.result.qrcode) throw new Error(tr('Tuya nie przyjęła kodu użytkownika: ') + (j.msg || j.code));
   login = { code, token: j.result.qrcode, until: Date.now() + 300000 }; done = null; failed = '';
   watch(login); publish();
-  return { qr: 'tuyaSmart--qrLogin?token=' + login.token, then: 'scan', message: tr('Zeskanuj ten kod w aplikacji Smart Life i potwierdź'), help: tr('Skaner jest w samej aplikacji Smart Life: na ekranie głównym dotknij plusa w rogu, a potem ikony skanowania. Osobna aplikacja do kodów nie jest potrzebna.') };
+  return { qr: 'tuyaSmart--qrLogin?token=' + login.token, then: 'scan', message: tr('Zeskanuj ten kod w aplikacji Smart Life i potwierdź'), help: tr('Skaner jest w samej aplikacji Smart Life: na ekranie głównym dotknij + w prawym górnym rogu i wybierz Skanuj. Osobna aplikacja do kodów nie jest potrzebna.') };
 }
 // Na zgodę czeka sam panel, a nie strona: telefon zamyka ją w tle, gdy użytkownik przechodzi do Smart Life.
 async function watch(me) {

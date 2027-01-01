@@ -126,6 +126,7 @@ func run(data, bootDir string, port int, pi bool, logs *ring) error {
 
 	engine.Dismiss = srv.Dismiss
 	hm.Picture, hm.Check, hm.Update, hm.Lang, hm.Copy, hm.Restart = mgr.Picture, srv.Secret, srv.UpdateNow, srv.SetLang, srv.Accept, srv.Restart
+	hm.Trial, hm.Modules = boot.Trial, mgr.Active
 	go engine.Run(ctx)
 	go scr.Run(ctx)
 	if pi {
@@ -158,7 +159,13 @@ func run(data, bootDir string, port int, pi bool, logs *ring) error {
 			}
 		}
 		srv.Net, h.net, srv.CardPass = n, n, n.Pass
-		c := &card{boot: boot, cfg: cfg, engine: engine, net: n, log: logs.String, pass: n.Pass}
+		c := &card{boot: boot, cfg: cfg, engine: engine, net: n, log: logs.String, pass: n.Pass, kick: make(chan struct{}, 1)}
+		srv.Secured = func() {
+			select {
+			case c.kick <- struct{}{}:
+			default:
+			}
+		}
 		n.Blind, srv.Diagnosis = c.blind, c.diagnosis
 		go c.run(ctx)
 		go n.Run(ctx)

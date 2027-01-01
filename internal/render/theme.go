@@ -32,6 +32,8 @@ var Themes = []Theme{
 		"on": {"#D97706", "#FFFFFF"}, "off": {"#000000", "#8E8E93"}, "info": {"#000000", "#FFFFFF"}, "nav": {"#3A3A3C", "#FFFFFF"}, "offline": {"#000000", "#8E8E93"}}},
 	{ID: "neon", Name: "Neon", stripe: "#15101F", width: 0.85, hue: "kreska", glow: true, colors: map[string][2]string{
 		"on": {"#000000", "#FF3DCB"}, "off": {"#000000", "#6E6585"}, "info": {"#000000", "#5CF2FF"}, "nav": {"#000000", "#B7FF4A"}, "offline": {"#000000", "#6E6585"}}},
+	{ID: "prosty", Name: "Prosty", stripe: "#1B2024", width: 1, hue: "kreska", colors: map[string][2]string{
+		"on": {"#000000", "#FFB020"}, "off": {"#000000", "#7C868E"}, "info": {"#000000", "#FFFFFF"}, "nav": {"#000000", "#8AB4F8"}, "offline": {"#000000", "#7C868E"}}},
 	{ID: "jasny", Name: "Jasny", stripe: "#D3D8DC", width: 1.1, tone: 0.16, colors: map[string][2]string{
 		"on": {"#FFC933", "#231A00"}, "off": {"#F1F3F5", "#39434B"}, "info": {"#FFFFFF", "#14181B"}, "nav": {"#CFE0FF", "#0F2F66"}, "offline": {"#E4E8EB", "#5D6870"}}},
 	{ID: "piksele", Name: "Piksele", stripe: "#1B3A1B", width: 1, pixel: true, colors: map[string][2]string{

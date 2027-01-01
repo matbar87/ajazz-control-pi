@@ -199,7 +199,7 @@ func (l *Screen) Events() <-chan panel.Event {
 		f := finger{shape: l.conf.Shape()}
 		buttons := make([]bool, len(l.model.Buttons))
 		var raw []image.Point
-		off := 0
+		off, hot := 0, false // hot: palec leży na ekranie, choćby odczyt jeszcze się nie udał
 		send := func(list []panel.Event) bool {
 			for _, e := range list {
 				e.At = time.Now()
@@ -213,7 +213,7 @@ func (l *Screen) Events() <-chan panel.Event {
 		}
 		for {
 			d := time.Minute
-			if f.down || off > 0 || len(raw) > 0 { // dotknięty ekran trzeba odczytywać cały czas
+			if hot || f.down || off > 0 || len(raw) > 0 { // dotknięty ekran trzeba odczytywać cały czas
 				d = 12 * time.Millisecond
 			}
 			if l.io.Wait(d) != nil {
@@ -235,7 +235,7 @@ func (l *Screen) Events() <-chan panel.Event {
 			if err != nil {
 				return
 			}
-			if !on {
+			if hot = on; !on {
 				if off++; off < 2 && len(raw) > 0 {
 					continue // pojedyncze odskoczenie palca
 				}

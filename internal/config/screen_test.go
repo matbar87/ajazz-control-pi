@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 )
 
@@ -45,6 +46,19 @@ func TestAdapt(t *testing.T) {
 	l.Pages = l.Pages[:1]
 	if b.Saver.Keys[5].Entity != "weather:sky" {
 		t.Errorf("wygaszacz: %+v", b.Saver.Keys)
+	}
+	// Obrót ekranu i z powrotem nie gubi własnego wygaszacza.
+	lie, stand := Shape{Cols: 4, Rows: 3, Touch: true}, Shape{Cols: 3, Rows: 4, Touch: true}
+	own := NewLayout(lie)
+	for i := range own.Saver.Keys {
+		own.Saver.Keys[i] = &Key{Entity: fmt.Sprint("s:", i)}
+	}
+	up := own.Adapt(lie, stand)
+	if back := up.Adapt(stand, lie); up.Saver.Keys[3].Entity != "s:4" || !slices.EqualFunc(back.Saver.Keys, own.Saver.Keys, func(a, b *Key) bool { return a != nil && a.Entity == b.Entity }) {
+		t.Errorf("wygaszacz po obrocie: %+v", up.Saver.Keys)
+	}
+	if x := own.Adapt(lie, Main); x.Saver.Keys[5].Entity != "s:6" {
+		t.Errorf("wygaszacz na AKP03E: %+v", x.Saver.Keys)
 	}
 	for i := range big.Main() {
 		b.Pages[0].Keys[i] = &Key{Entity: fmt.Sprint("m:", i)}

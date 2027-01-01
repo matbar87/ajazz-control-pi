@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -25,6 +27,20 @@ const (
 	controlIdle = 30 * time.Second
 	offWait     = 15 * time.Minute // tyle wyłącznik czasowy czeka na niedostępne urządzenie
 )
+
+// swapDo zamienia na klawiszu czujnika temperaturę na wilgotność i odwrotnie. Robi to naciśnięcie, któremu nic nie przypisano.
+const swapDo = "@swap"
+
+// swaps mówi, czy klawisz ma drugi odczyt do pokazania; wymaga trzymania mu.
+func (e *Engine) swaps(k *config.Key) bool { _, ok := e.entities[e.entities[k.Entity].Swap]; return ok }
+
+// pressName mówi, co robi naciśnięcie, któremu nic nie przypisano.
+func (e *Engine) pressName(k *config.Key) string {
+	if e.swaps(k) {
+		return lang.T("Zmień odczyt")
+	}
+	return lang.T("Nic")
+}
 
 func controlChoice() Choice { return Choice{ID: controlDo, Label: lang.T("Otwórz ekran sterowania")} }
 
@@ -254,7 +270,7 @@ func (e *Engine) controlTiles(x *Entity) []tile {
 			}
 		}
 	}
-	if _, set := e.offAt[x.ID]; set || x.State == "on" && x.offDo() != "" {
+	if _, set := e.offs.get(x.ID); set || x.State == "on" && x.offDo() != "" {
 		at := 1
 		if music { // razem z następnym i poprzednim utworem
 			at = 4
@@ -377,15 +393,44 @@ func (x *Entity) offDo() string {
 	return ""
 }
 
+// offs to odliczane wyłączenia. Wszystkie ekrany mają je wspólne, a gasi urządzenia główny.
+type offs struct {
+	mu sync.Mutex
+	at map[string]time.Time
+}
+
+func (o *offs) any() bool { o.mu.Lock(); defer o.mu.Unlock(); return len(o.at) > 0 }
+
+func (o *offs) get(id string) (time.Time, bool) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	t, ok := o.at[id]
+	return t, ok
+}
+
+// set z zerowym czasem odwołuje wyłączenie.
+func (o *offs) set(id string, t time.Time) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if t.IsZero() {
+		delete(o.at, id)
+	} else {
+		o.at[id] = t
+	}
+}
+
+func (o *offs) all() map[string]time.Time { o.mu.Lock(); defer o.mu.Unlock(); return maps.Clone(o.at) }
+
 func (e *Engine) offTile(x *Entity) tile {
 	id, name := x.ID, x.Name
-	if at, ok := e.offAt[id]; ok {
+	if at, ok := e.offs.get(id); ok {
 		n := int(time.Until(at).Minutes()) + 1
-		return tile{look: render.Look{State: "on", Big: fmt.Sprintf("%d:%02d", n/60, n%60), Label: lang.T("do wyłącz.")}, do: func() { delete(e.offAt, id) }}
+		return tile{look: render.Look{State: "on", Big: fmt.Sprintf("%d:%02d", n/60, n%60), Label: lang.T("do wyłącz.")}, do: func() { e.offs.set(id, time.Time{}) }}
 	}
 	return tile{look: render.Look{State: "info", Icon: "timer", Label: lang.T("Wyłącz za")}, do: func() {
 		e.dial = newDial(lang.T("Wyłącz za"), "timer", e.offLast, func(n int) {
-			e.offLast, e.offAt[id] = n, time.Now().Add(time.Duration(n)*time.Second)
+			e.offLast = n
+			e.offs.set(id, time.Now().Add(time.Duration(n)*time.Second))
 			log.Printf(lang.T("%s wyłączy się za %d s"), name, n)
 		})
 	}}
@@ -393,7 +438,7 @@ func (e *Engine) offTile(x *Entity) tile {
 
 // offDue gasi to, czemu minął czas; wymaga trzymania mu.
 func (e *Engine) offDue(now time.Time) {
-	for id, at := range e.offAt {
+	for id, at := range e.offs.all() {
 		if now.Before(at) {
 			continue
 		}
@@ -401,7 +446,7 @@ func (e *Engine) offDue(now time.Time) {
 		if (!ok || x.State == "offline") && now.Sub(at) < offWait {
 			continue // chwilowy brak łączności albo ponowne uruchomienie modułu
 		}
-		delete(e.offAt, id)
+		e.offs.set(id, time.Time{})
 		if x.State == "on" && x.offDo() != "" {
 			go func() {
 				if err := e.Do(config.Action{Entity: id, Do: x.offDo()}); err != nil {

@@ -5,6 +5,11 @@
 - Do jednego Raspberry Pi możesz podpiąć panel USB i ekran na GPIO naraz. Każdy ma własny układ, wygaszacz i blokadę.
 - Wi-Fi i całą konfigurację da się ustawić telefonem także wtedy, gdy na żadnym ekranie nic nie widać.
 - Klawisz zmiany strony pokazuje teraz właściwą strzałkę i krótszy napis.
+- Nowy motyw „Prosty”: kolorowe ikony jak w Neonie, ale bez poświaty.
+- Naciśnięcie klawisza z temperaturą pokazuje wilgotność tego samego czujnika, a następne znowu temperaturę. Działa w Xiaomi, Shelly, Tasmota i Zigbee2MQTT, jeśli klawisz nie ma innego działania.
+- Xiaomi: czujnik dodany w aplikacji od nowa, na przykład po wymianie baterii, wraca sam na swój klawisz. Moduł rozumie też nowsze czujniki Bluetooth i mówi, kiedy czujnika nie słychać.
+- Tuya: opis mówi dokładnie, gdzie w aplikacji jest skaner.
+- Strona logowania wyjaśnia, o które hasło pyta.
 - AKP153E i ekrany Waveshare były sprawdzone tylko w symulacji, więc daj znać, jeśli coś na nich nie działa.
 
 2.0.0

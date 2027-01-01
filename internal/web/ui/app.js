@@ -120,11 +120,14 @@ async function boot(forgot) {
   listen();
   route();
 }
-async function loadConfig() {
+// keep zostawia niezapisane zmiany układu, jeśli ekran ma nadal te same klawisze.
+async function loadConfig(keep) {
+  const mine = keep && dirty && { layout, view, shape: JSON.stringify(cfg.shape), screen };
   const get = () => Promise.all([api('GET', 'config'), api('GET', 'modules')]);
   try { [cfg, mods] = await get(); } catch (e) { if (!screen || e.lost) throw e; pickScreen(''); [cfg, mods] = await get(); } // ten ekran ktoś usunął
   if (!cfg.screens.some(x => x.id === screen)) { pickScreen(cfg.screens[0].id); [cfg, mods] = await get(); }
-  layout = clone(cfg.layout); dirty = false; view = null;
+  if (mine && mine.screen === screen && mine.shape === JSON.stringify(cfg.shape)) ({ layout, view } = mine);
+  else { layout = clone(cfg.layout); dirty = false; view = null; }
   await loadState();
 }
 // Przejście do innego ekranu podpiętego do tego samego Raspberry Pi.
@@ -223,7 +226,7 @@ const address = n => 'klikaros-' + n.trim().toLowerCase().replace(/[ąćęłńó
 function loginGate() {
   const pass = h('input', { type: 'password', autocomplete: 'current-password' });
   const go = act(tr('Zaloguj'), 'main', async () => { await api('POST', 'login', { password: pass.value }); boot(); }, { type: 'submit' });
-  gate('KlikarOS', field(tr('Hasło'), pass), go, h('button.btn', { type: 'button', onclick: () => boot(true) }, tr('Nie pamiętam hasła')));
+  gate('KlikarOS', field(tr('Hasło'), pass, tr('To hasło do konfiguratora ustawione przy pierwszym uruchomieniu panelu. Jeśli go nie pamiętasz, panel pokaże kod i ustawisz nowe.')), go, h('button.btn', { type: 'button', onclick: () => boot(true) }, tr('Nie pamiętam hasła')));
   pass.focus();
 }
 
@@ -647,7 +650,7 @@ function keyForm() {
       field(tr('Tekst zamiast ikony'), big))),
     moveForm(),
     isSide(sel.i) && page !== SAVER ? h('p.hint', null, tr('Tego ekranika nie da się nacisnąć, więc tylko pokazuje.')) : page === SAVER ? h('p.hint', null, tr('Pogody i okładki nie widać, dopóki moduł Pogoda nie ma miejscowości albo gdy nic nie gra.')) : h('hr'),
-    page !== SAVER && !isSide(sel.i) && actionEditor(tr('Po naciśnięciu'), k.press, v => change(() => { k.press = v; }), (e.actions || []).length ? k.entity : null),
+    page !== SAVER && !isSide(sel.i) && actionEditor(tr('Po naciśnięciu'), k.press, v => change(() => { k.press = v; }), (e.actions || []).length ? k.entity : null, byId[e.swap] && tr`Domyślnie: na zmianę z „${byId[e.swap].name}”`),
     page !== SAVER && !isSide(sel.i) && holdEditor(k),
     h('div.row', null, page !== SAVER && !isSide(sel.i) && k.press && act(tr('Wypróbuj'), 'small', () => api('POST', 'do', k.press)), h('button.btn.small.danger', { type: 'button', onclick: () => choose('') }, tr('Usuń z klawisza')))
   ];
@@ -1225,10 +1228,13 @@ function screensCard() {
   const load = async () => {
     data = await api('GET', 'screens');
     const names = l => JSON.stringify(l.map(x => [x.id, x.name, x.shape]));
-    if (names(data.screens) !== names(cfg.screens)) { await loadConfig(); if (tab === 'system') draw(); return; }
+    if (names(data.screens) !== names(cfg.screens)) { await loadConfig(true); if (tab === 'system') draw(); return; }
     cfg.screens = data.screens; fill();
   };
-  const change = (x, v) => api('PUT', 'screen?screen=' + x.id, v).then(load);
+  const change = (x, v) => {
+    if (dirty && x.id === screen && (v.grid || v.turn !== undefined) && !confirm(tr('Porzucić niezapisane zmiany tego ekranu?'))) return Promise.resolve(fill(true));
+    return api('PUT', 'screen?screen=' + x.id, v).then(load);
+  };
   const quiet = f => (...a) => f(...a).catch(e => toast(e.message, true));
   const models = () => data.models.map(m => [m.id, `${m.name}, ${m.w} × ${m.h}` + (m.buttons ? tr`, ${m.buttons} przyciski` : '')]);
   const grids = () => data.grids.map(g => { const [c, r] = g.split('x'); return [g, tr`${c * r} (${c} × ${r})`]; });

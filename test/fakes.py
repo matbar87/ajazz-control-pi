@@ -377,7 +377,7 @@ class Internet(Web):
         if path in ("/home/device_list",): return {"list": [{k: v for k, v in d.items() if k != "v"} for d in MI["devices"][:2]] if region == "de" else []}
         if path == "/v2/homeroom/gethome": return {"homelist": [{"id": "55", "uid": 777, "name": "Dom"}] if region == "de" else []}
         if path == "/v2/home/home_device_list": return {"device_info": [{k: v for k, v in d.items() if k != "v"} for d in MI["devices"][1:]]}
-        if path == "/v2/device/blt_get_beaconkey": return {"beaconkey": "e9ea895fac7cca6d30532432a516f3a8"}
+        if path == "/v2/device/blt_get_beaconkey": return {"beaconkey": MI.get("bkey") or "e9ea895fac7cca6d30532432a516f3a8"}
         out = []
         for p in a["params"] if isinstance(a["params"], list) else [a["params"]]:
             d = next(x for x in MI["devices"] if x["did"] == p["did"]); note("xiaomi chmura", path, json.dumps(p)); out.append(mi_exec(d, path.split("miotspec/")[1].replace("prop/", ""), p))
@@ -528,6 +528,7 @@ class Control(Web):
                 else: TUYA[k].change(v)
             elif k == "mi" and "v" in v:
                 for did, new in v["v"].items(): next(d for d in MI["devices"] if d["did"] == did)["v"].update(new)
+            elif k == "mi" and "sensor" in v: MI["devices"][2].update(v["sensor"])
             elif k == "calls": STATE["calls"].clear()
             else: STATE[k].update(v)
         self.reply({})

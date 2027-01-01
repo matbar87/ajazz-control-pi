@@ -862,6 +862,23 @@ func TestXiaomi(t *testing.T) {
 	b[13], b[14] = byte(len(b)-14), byte(len(b)-15)
 	r.m.Host.BLE.Packet(append(b, 0xC4))
 	r.until("Bluetooth", func() bool { return r.ent(hum).Big == "47%" && r.ent(hum).Link == "Bluetooth" })
+	if r.ent(temp).Swap != hum || r.ent(hum).Swap != temp {
+		t.Errorf("odczyty nie są parą: %+v", r.ent(temp))
+	}
+	// Czujnik dodany w aplikacji od nowa ma inny numer i klucz, a na klawiszach zostaje ten sam.
+	fake(t, obj{"mi": obj{"bkey": "00112233445566778899aabbccddeeff"}})
+	fake(t, obj{"mi": obj{"sensor": obj{"did": "blt.3.9zzz"}}})
+	if _, err := r.m.Setup("xiaomi", "refresh", nil); err != nil || r.ent(temp).Name == "" || r.ent("xiaomi:blt.3.9zzz.t").Name != "" {
+		t.Errorf("czujnik zmienił numer: %v %+v", err, r.ent(temp))
+	}
+	b = []byte("\x04\x3e\x00\x02\x01\x00\x00\xf4\x83\x02\x38\xc1\xa4\x00\x00\x16\x95\xfe" + "\x58\x58\x5b\x05\x51\xf4\x83\x02\x38\xc1\xa4\x94\x1d\x2e\x72\xf7\xd5\x73\x31\xf2\xdf\x7b\x27\x00\x00\xb9\x36\x7d\xcb" + "\xc4")
+	b[2], b[13], b[14] = byte(len(b)-3), byte(len(b)-15), byte(len(b)-16)
+	r.until("nowy klucz", func() bool {
+		r.m.Host.BLE.Packet(b)
+		return r.ent(temp).Big == "21,5°" && r.ent(hum).Big == "44%"
+	})
+	fake(t, obj{"mi": obj{"bkey": "", "sensor": obj{"did": "blt.3.1abc"}}})
+	fake(t, obj{"mi": obj{"bkey": ""}})
 	// Klucz dostępu wygasa, a sieć domowa milknie: moduł odnawia klucz i przechodzi na chmurę.
 	fake(t, obj{"mi": obj{"token": "stary", "local": false}})
 	r.do(vac, "dock", "")

@@ -329,6 +329,15 @@ func paint(dst *image.RGBA, win, can image.Rectangle, l Look, size, bleed int) {
 	at := win.Min.Add(win.Size().Sub(image.Pt(size, size)).Div(2))
 	at.X = max(at.X, room.Min.X)
 	at.Y = min(at.Y, room.Max.Y-size)
+	if whole && l.Part > 0 && bleed == 0 { // ćwiartki stykają się w środku, a to, co wystaje, jest na brzegach okładki
+		size, at = max(win.Dx(), win.Dy()), win.Min
+		if l.Part%2 == 1 {
+			at.X = win.Max.X - size
+		}
+		if l.Part <= 2 {
+			at.Y = win.Max.Y - size
+		}
+	}
 	switch {
 	case l.Bar != nil && l.Big == "":
 		strip := drawKey(l, size)
@@ -402,7 +411,7 @@ func drawKey(l Look, n int) *image.RGBA {
 	s := float64(n)
 	if l.Bar != nil && l.Big == "" {
 		amber, dark := t.state("on")
-		if t.glow {
+		if t.hue == "kreska" { // tło jest czarne w każdym stanie
 			amber = dark
 		}
 		x := int(min(max(l.Bar.Fill, 0), 1)*s + 0.5)

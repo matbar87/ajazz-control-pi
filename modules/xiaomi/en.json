@@ -99,5 +99,8 @@
  "Wylogowano. Klucze zostały usunięte z panelu.": "Signed out. The keys were removed from the panel.",
  "Znalezione urządzenia: {1}": "Devices found: {1}",
  "Xiaomi nie otworzyło logowania, spróbuj za chwilę": "Xiaomi did not open the sign-in, try again in a moment",
- "Zaloguj się w nowej karcie. Po zalogowaniu urządzenia pojawią się tu same.": "Sign in in the new tab. After signing in the devices will appear here by themselves."
+ "Zaloguj się w nowej karcie. Po zalogowaniu urządzenia pojawią się tu same.": "Sign in in the new tab. After signing in the devices will appear here by themselves.",
+ "dodane w aplikacji od nowa": "added again in the app",
+ "klucz czujnika się zmienił, pobieram nowy": "the sensor key has changed, getting the new one",
+ "Nie słychać czujnika ani przez Bluetooth, ani przez bramkę Xiaomi": "The sensor cannot be heard over Bluetooth or through a Xiaomi gateway"
 }

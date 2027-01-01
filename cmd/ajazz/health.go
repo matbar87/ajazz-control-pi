@@ -123,7 +123,7 @@ func watchdog(ctx context.Context, e *core.Engine) {
 		return
 	}
 	for ctx.Err() == nil {
-		e.View() // zablokowany rdzeń zatrzyma to wywołanie, a wtedy zadziała watchdog
+		e.Alive() // zablokowany rdzeń zatrzyma to wywołanie, a wtedy zadziała watchdog
 		if _, err := f.Write([]byte{0}); err != nil {
 			log.Printf("watchdog: %v", err)
 		}

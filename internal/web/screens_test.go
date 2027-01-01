@@ -2,10 +2,13 @@ package web
 
 import (
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/matbar87/klikaros/internal/config"
+	"github.com/matbar87/klikaros/internal/modules"
 )
 
 // Ekran na GPIO dodaje się, zmienia i usuwa w konfiguratorze, a układ ma własny.
@@ -116,4 +119,23 @@ func TestJoinAPI(t *testing.T) {
 		b.call(browser(), "GET", "/api/"+p, nil, 401)
 	}
 	b.call(browser(), "POST", "/api/home/update", nil, http.StatusUnauthorized)
+}
+
+// Kopia z dołączonego panelu zawiera dane modułów, choć tam nie działają.
+func TestBackupJoined(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "spotify"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "spotify", "data.json"), []byte(`{"token":"x"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := (&Backup{Cfg: cfg, Modules: &modules.Manager{Dir: dir}}).Export()
+	if err != nil || !strings.Contains(string(b), `"token": "x"`) {
+		t.Errorf("%v %s", err, b)
+	}
 }

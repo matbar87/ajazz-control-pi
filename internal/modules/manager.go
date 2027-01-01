@@ -598,6 +598,17 @@ func (m *Manager) Versions() map[string]string {
 	return out
 }
 
+// Active wymienia zainstalowane i włączone moduły, nawet jeśli jeszcze nie ruszyły.
+func (m *Manager) Active() []string {
+	c, out := m.Cfg.Get(), []string{}
+	for id := range m.Versions() {
+		if x := c.Modules[id]; x == nil || !x.Off {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
 // StopAll zatrzymuje wszystkie moduły przed wyłączeniem programu.
 func (m *Manager) StopAll() {
 	m.op.Lock()

@@ -54,6 +54,7 @@ type Server struct {
 	Backup    *Backup
 	Log       func() string
 	Takeover  func(who string, l *core.Looks)
+	Secured   func()                      // po ustawieniu hasła do konfiguratora
 	CardPass  string                      // hasło z pliku na karcie, gdy panel nie może pokazać kodu
 	Diagnosis func() (why, report string) // opis problemu z panelem
 	Console   func(string)                // wypis na podłączony monitor

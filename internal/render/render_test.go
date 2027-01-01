@@ -197,3 +197,30 @@ func TestWeatherIcons(t *testing.T) {
 		}
 	}
 }
+
+// Okładka na czterech polach, które nie są kwadratowe, nie ma czarnych pasów.
+func TestTileCover(t *testing.T) {
+	Custom.Load(t.TempDir())
+	im := image.NewRGBA(image.Rect(0, 0, 300, 300))
+	draw.Draw(im, im.Rect, image.NewUniform(color.RGBA{200, 30, 30, 255}), image.Point{}, draw.Src)
+	im.SetRGBA(0, 0, color.RGBA{255, 255, 255, 255})
+	var b bytes.Buffer
+	_ = png.Encode(&b, im)
+	n, err := Custom.Add(b.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, size := range []image.Point{{120, 106}, {96, 106}, {100, 100}} {
+		dst := image.NewRGBA(image.Rectangle{Max: size.Mul(2)})
+		for i := range 4 {
+			Tile(dst, image.Rectangle{Max: size}.Add(image.Pt(i%2*size.X, i/2*size.Y)), Look{State: "on", Icon: n, Full: true, Part: i + 1}, 0)
+		}
+		for y := 3; y < dst.Rect.Dy(); y++ {
+			for x := 3; x < dst.Rect.Dx(); x++ {
+				if c := dst.RGBAAt(x, y); c.R < 150 || c.R > 230 {
+					t.Fatalf("%v: %d,%d ma kolor %v", size, x, y, c)
+				}
+			}
+		}
+	}
+}

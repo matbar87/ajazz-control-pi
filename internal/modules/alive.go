@@ -55,7 +55,7 @@ func (m *Manager) loadKnown() {
 
 // ghost to urządzenie z poprzedniego razu: wiadomo, jak się nazywa i co umie, ale nie, co teraz robi.
 func ghost(x core.Entity) core.Entity {
-	g := core.Entity{ID: x.ID, Name: x.Name, Kind: x.Kind, Detail: x.Detail, Icon: x.Icon, Label: x.Label, Actions: slices.Clone(x.Actions), Dial: x.Dial, State: "offline", Status: lang.T("Łączę się")}
+	g := core.Entity{ID: x.ID, Name: x.Name, Kind: x.Kind, Detail: x.Detail, Icon: x.Icon, Label: x.Label, Actions: slices.Clone(x.Actions), Dial: x.Dial, Swap: x.Swap, State: "offline", Status: lang.T("Łączę się")}
 	for _, l := range x.Levels {
 		l.Value, l.At = 0, 0
 		g.Levels = append(g.Levels, l)

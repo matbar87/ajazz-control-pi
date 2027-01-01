@@ -27,6 +27,7 @@ type card struct {
 	log    func() string
 	pass   string
 	last   string
+	kick   chan struct{} // ustawiono hasło do konfiguratora
 }
 
 // cardFile to nazwa pliku w wybranym języku; drugi został po zmianie języka.
@@ -39,11 +40,18 @@ func cardFile() (name, other string) {
 }
 
 func (c *card) run(ctx context.Context) {
-	for _, d := range []time.Duration{40 * time.Second, 2 * time.Minute, 5 * time.Minute} {
+	wait := []time.Duration{40 * time.Second, 2 * time.Minute, 5 * time.Minute}
+	var next <-chan time.Time
+	for {
+		if next == nil && len(wait) > 0 {
+			next, wait = time.After(wait[0]), wait[1:]
+		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(d):
+		case <-next:
+			next = nil
+		case <-c.kick: // w pliku mogło być hasło, które właśnie przestało działać
 		}
 		c.update()
 	}
@@ -70,7 +78,7 @@ func (c *card) update() {
 	}
 	devs := panel.Devices()
 	// Po starcie sam dziennik zmienia się ciągle, więc zapis powtarzamy tylko po istotnej zmianie.
-	state := strings.Join(append(devs, attached, c.net.Status().Mode, c.net.Status().IP), "|")
+	state := strings.Join(append(devs, attached, c.net.Status().Mode, c.net.Status().IP, c.shown()), "|")
 	if there && state == c.last {
 		return
 	}
@@ -111,11 +119,16 @@ func (c *card) why(devs []string, attached string) string {
 	return why
 }
 
-func (c *card) text(devs []string, attached string) string {
-	pass := c.pass
+// shown to hasło, które teraz działa.
+func (c *card) shown() string {
 	if c.cfg.Get().Password == "" && !c.engine.Visible() {
-		pass = netcfg.DefaultPass
+		return netcfg.DefaultPass
 	}
+	return c.pass
+}
+
+func (c *card) text(devs []string, attached string) string {
+	pass := c.shown()
 	return "KlikarOS " + version + "\n\n" +
 		lang.T("Hasło: ") + pass + "\n\n" +
 		lang.T("Tym hasłem połączysz się z siecią ") + netcfg.APName + lang.T(", a gdy panel nie działa, wpiszesz je też zamiast kodu z klawiszy.\n") +

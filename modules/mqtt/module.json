@@ -1,7 +1,7 @@
 {
   "id": "mqtt",
   "name": "MQTT i Zigbee2MQTT",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "api": 9,
   "icon": "wifi",
   "description": "Urządzenia Zigbee i wszystko, co mówi po MQTT.",

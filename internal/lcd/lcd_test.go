@@ -16,6 +16,7 @@ import (
 
 // board udaje ekran: pamięta obraz w takim układzie, w jakim widzi go sterownik, i dotyk.
 type board struct {
+	noise   int // tyle pierwszych odczytów dotyku jest przypadkowych
 	mu      sync.Mutex
 	wide    bool
 	native  image.Point // ekran stojący
@@ -101,6 +102,10 @@ func (b *board) Write(command bool, d []byte) error {
 func (b *board) Touch() (int, int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if b.noise > 0 {
+		b.noise--
+		return b.raw.X + 1000*(b.noise%2), b.raw.Y, nil
+	}
 	return b.raw.X, b.raw.Y, nil
 }
 func (b *board) Touched() (bool, error) { b.mu.Lock(); defer b.mu.Unlock(); return b.down, nil }
@@ -322,5 +327,24 @@ func TestCalibrate(t *testing.T) {
 	}
 	if _, err := solve([]image.Point{{100, 100}, {3000, 100}, {100, 3000}, {3000, 3000}}, []point{{0, 0}, {1, 0}, {1, 1}, {0, 1}}); err == nil {
 		t.Error("przyjęto pomieszane rogi")
+	}
+}
+
+// Ekran budzi tylko początek dotknięcia, więc po nieudanym pierwszym odczycie trzeba czytać dalej.
+func TestNoisyTouch(t *testing.T) {
+	l, b, m := fake(t, "ws35a", config.Screen{})
+	ev := l.Events()
+	time.Sleep(30 * time.Millisecond)
+	b.mu.Lock()
+	b.noise = 3
+	b.mu.Unlock()
+	b.touchAt(m, point{0.5, 0.5})
+	select {
+	case e := <-ev:
+		if e.Kind != panel.Key || !e.Down {
+			t.Errorf("%+v", e)
+		}
+	case <-time.After(2 * time.Second):
+		t.Error("dotknięcie zginęło")
 	}
 }
