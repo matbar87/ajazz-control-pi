@@ -147,7 +147,7 @@ heart scene clock key puzzle check alert`, in *api 2* also `trash bus computer s
 | `ble.listen(0xFE95, (mac, data, rssi) => …)` | service data from Bluetooth advertisements; returns a function that ends listening |
 | `alert({ icon, big, text })` | flashes on the whole panel until something is pressed, for a minute at most |
 | `time.parts(ms, zone)`, `time.from(year, month, day, hour, min, s, zone)` | a date in a time zone, e.g. `Europe/Warsaw`; an empty text is the user's zone; `weekday` 0 is Sunday |
-| `time.mono()` | milliseconds that are not affected by setting the clock |
+| `time.mono()` | milliseconds that are not affected by setting the clock; they start again when the panel restarts, and `time.boot` changes then |
 | `boards.set(id, name, { title, note, items })`, `boards.list()`, `boards.url(id, ip)` | a board for the TV; `items`: `{ icon, big, label }` |
 | `bytes.*` | `from`, `text`, `hex`, `fromHex`, `b64`, `fromB64`, `concat`, `u32`, `readU32`, `equal` |
 | `xml.*` | `tag(s, name)`, `attr(s, name)`, `encode`, `decode` |

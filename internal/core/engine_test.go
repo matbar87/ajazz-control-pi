@@ -840,6 +840,20 @@ func TestTurnKeys(t *testing.T) {
 		t.Errorf("podgląd albumu: %+v", l)
 	}
 	expect(t, m, "gra pick:albumsa")
+	if err := e.Cfg.Update(func(c *config.Config) error { // kroki sceny idą naraz, więc żaden nie może czekać na podgląd
+		c.Scenes = []config.Scene{{ID: "s", Name: "S", Steps: []config.Action{{Entity: "m:gra", Do: "@next:albums"}, {Entity: "m:gra.cover", Do: "@prev:albums"}, {Entity: "core:nav", Do: "home"}}}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	e.Reload()
+	m.take()
+	if err := e.Do(config.Action{Entity: "core:scene.s", Do: "run"}); err != nil {
+		t.Error(err)
+	}
+	if c := m.take(); len(c) != 2 || !slices.Contains(c, "gra pick:albumsc") || !slices.Contains(c, "gra pick:albumsa") {
+		t.Errorf("scena: %q", c)
+	}
 	e.press(panel.Key, 5, 0)
 	time.Sleep(50 * time.Millisecond)
 	if l := e.View().Looks; l[1].Text != "Dodaj playlisty" {

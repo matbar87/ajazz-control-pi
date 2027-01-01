@@ -1028,7 +1028,7 @@ func (e *Engine) Input(ev panel.Event) {
 func (e *Engine) runFor(a config.Action, page string, key int) {
 	var err error
 	if _, _, _, ok := turned(a.Do); ok {
-		err = e.doTurn(a, key == -2 || e.showsTurn(a, page, key))
+		err = e.doTurn(a, key == -2 || e.showsTurn(a, page, key), false)
 	} else {
 		err = e.Do(a)
 	}
@@ -1096,7 +1096,7 @@ func (e *Engine) Do(a config.Action) error { return e.do(a, 0) }
 
 func (e *Engine) do(a config.Action, depth int) error {
 	if _, _, _, ok := turned(a.Do); ok {
-		return e.doTurn(a, true)
+		return e.doTurn(a, true, depth > 0)
 	}
 	module, id, _ := strings.Cut(a.Entity, ":")
 	if module == "core" {

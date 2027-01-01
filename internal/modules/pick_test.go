@@ -25,6 +25,8 @@ func TestPick(t *testing.T) {
 		`{"total" 1}`:        `{"total" 1}`,
 		`{"a":{"total":"}`:   `{"a":{"total":"}`,
 		`{"error":{"a":[]}}`: `{}`,
+		"{\"x\":[\x01]}":     "{\"x\":[\x01]}", // kiedyś bez końca
+		"{\"x\":\x01}":       "{\"x\":\x01}",
 	} {
 		if got := string(pick([]byte(in), only)); got != want {
 			t.Errorf("%s: %s, a miało być %s", in, got, want)
@@ -33,6 +35,7 @@ func TestPick(t *testing.T) {
 }
 
 func FuzzPick(f *testing.F) {
+	f.Add("{\"x\":[\x01]}")
 	f.Add(`{"items":[{"album":{"name":"x"}}],"b":[1,"\"",true]}`)
 	only := map[string]any{"items": map[string]any{"album": map[string]any{"name": int64(1)}}}
 	f.Fuzz(func(t *testing.T, s string) {

@@ -85,6 +85,9 @@ type Runtime struct {
 
 var errStopped error = lang.Err("moduł został zatrzymany")
 
+// started i boot są wspólne dla modułów i nie zmieniają się, dopóki działa program.
+var started, boot = time.Now(), sync.OnceValue(rand.Text)
+
 // Start uruchamia moduł. Błąd zwraca tylko wtedy, gdy kod w ogóle się nie wczyta.
 func Start(pkg Package, settings map[string]any, host *Host) (*Runtime, error) {
 	r := &Runtime{pkg: pkg, host: host, vm: goja.New(), jobs: make(chan func(), 256), store: host.Load(pkg.Manifest.ID)}
@@ -528,7 +531,6 @@ func simplify(err error) error {
 
 // bindTime daje modułom strefy czasowe, których nie ma w samym JavaScripcie.
 func (r *Runtime) bindTime() {
-	start := time.Now()
 	zone := func(name string) *time.Location {
 		if name == "" {
 			return r.host.Zone()
@@ -541,7 +543,8 @@ func (r *Runtime) bindTime() {
 	}
 	_ = r.vm.Set("time", map[string]any{
 		// mono odmierza czas równo, także gdy zegar zostanie przestawiony.
-		"mono": func() int64 { return time.Since(start).Milliseconds() },
+		"mono": func() int64 { return time.Since(started).Milliseconds() },
+		"boot": boot(), // inny po każdym uruchomieniu programu, czyli gdy mono liczy od nowa
 		"parts": func(ms int64, z string) map[string]int {
 			t := time.UnixMilli(ms).In(zone(z))
 			return map[string]int{"year": t.Year(), "month": int(t.Month()), "day": t.Day(), "hour": t.Hour(), "minute": t.Minute(), "second": t.Second(), "weekday": int(t.Weekday())}

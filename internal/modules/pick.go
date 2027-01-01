@@ -61,8 +61,12 @@ func (p *picker) skip() bool {
 			p.i++
 			continue
 		default: // liczba, true, false, null
+			from := p.i
 			for p.i < len(p.in) && !isEnd(p.in[p.i]) {
 				p.i++
+			}
+			if p.i == from { // znak, którego w JSON-ie nie ma
+				return false
 			}
 		}
 		if depth == 0 {

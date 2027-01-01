@@ -8,6 +8,20 @@ const span = s => s >= 3600 ? `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) 
 const own = Object.assign({ id: 'own', name: tr('Własny minutnik'), min: 5, sec: 0 }, store.get('own'), { end: 0 });
 const watch = { run: false, sum: 0, from: 0 };
 const timers = lines(settings.timers).map(([name, min]) => ({ id: uid('t.' + name), name, len: Math.round(parseFloat(min.replace(',', '.')) * 60000), end: 0, left: 0 })).filter(t => t.len > 0 && t.len < 86400000);
+// Odliczanie przetrwa ponowne uruchomienie modułu, np. po zmianie języka. Po restarcie panelu zegar mono() liczy od nowa, więc zapis się nie przyda.
+function save() {
+  const run = { boot: time.boot, own: own.end, watch: Object.assign({}, watch), timers: {} };
+  for (const t of timers) if (t.end || t.left) run.timers[t.id] = { end: t.end, left: t.left };
+  try { store.set('run', run); } catch (e) { /* odliczanie działa także bez zapisu */ }
+}
+let later = 0;
+const saveSoon = () => { clearTimeout(later); later = setTimeout(save, 1000); };
+const was = store.get('run');
+if (was && was.boot === time.boot) {
+  own.end = was.own;
+  Object.assign(watch, was.watch);
+  for (const t of timers) Object.assign(t, was.timers[t.id]);
+}
 const zones = [], bad = [];
 for (const [name, zone] of lines(settings.zones)) { try { time.parts(0, zone); zones.push([name, zone, uid('z.' + name)]); } catch (e) { bad.push(name); } }
 const MONTHS = [tr('stycznia'), tr('lutego'), tr('marca'), tr('kwietnia'), tr('maja'), tr('czerwca'), tr('lipca'), tr('sierpnia'), tr('września'), tr('paźdz.'), tr('listopada'), tr('grudnia')];
@@ -19,13 +33,13 @@ function tick() {
     status: watch.run ? tr('Mierzy ') + span(Math.floor(w / 1000)) : w ? tr('Zatrzymany, ') + span(Math.floor(w / 1000)) : tr('Gotowy'),
     actions: [{ id: 'cycle', label: tr('Start, stop, wyzeruj') }, { id: 'toggle', label: tr('Start lub stop') }, { id: 'reset', label: tr('Wyzeruj') }] });
   for (const t of timers) {
-    if (t.end && t.end <= now) { t.end = 0; alert({ icon: 'timer', big: tr('Koniec'), text: t.name }); }
+    if (t.end && t.end <= now) { t.end = 0; save(); alert({ icon: 'timer', big: tr('Koniec'), text: t.name }); }
     const ms = t.end ? t.end - now : t.left, s = Math.ceil(ms / 1000);
     out.push({ id: t.id, name: t.name, kind: 'timer', icon: 'timer', state: t.end ? 'on' : t.left ? 'info' : 'off', big: ms ? span(s) : '', dial: Math.ceil((t.left || t.len) / 1000), detail: tr('minutnik ') + span(t.len / 1000),
       status: t.end ? tr('Zostało ') + span(s) : t.left ? tr('Wstrzymany, ') + span(s) : tr('Gotowy'),
       actions: [{ id: 'toggle', label: tr('Start lub wyzeruj') }, { id: 'pause', label: tr('Start lub pauza') }, { id: 'step', label: tr('Ustaw inny czas') }, { id: 'plus', label: tr('Dodaj minutę') }, { id: 'reset', label: tr('Wyzeruj') }] });
   }
-  if (own.end && own.end <= now) { own.end = 0; alert({ icon: 'timer', big: tr('Koniec'), text: tr('Minutnik') }); }
+  if (own.end && own.end <= now) { own.end = 0; save(); alert({ icon: 'timer', big: tr('Koniec'), text: tr('Minutnik') }); }
   const o = own.end ? Math.ceil((own.end - now) / 1000) : own.min * 60 + own.sec;
   out.push({ id: own.id, name: own.name, kind: 'timer', icon: 'timer', state: own.end ? 'on' : 'info', big: span(o), label: tr('Minutnik'), dial: own.min * 60 + own.sec || 60, detail: tr('minutnik ustawiany na panelu'),
     status: own.end ? tr('Zostało ') + span(o) : tr`Ustawione ${span(o)}`,
@@ -51,12 +65,14 @@ module.exports = {
       if (what === 'reset' || what === 'cycle' && idle) { watch.run = false; watch.sum = 0; }
       else if (watch.run) { watch.sum += now - watch.from; watch.run = false; }
       else { watch.from = now; watch.run = true; }
+      save();
       return tick();
     }
     const secs = what === 'start' ? Math.min(Math.max(Math.round(+value) || 0, 0), 86399) : 0;
     if (id === own.id) {
       if (secs) { own.min = Math.floor(secs / 60); own.sec = secs % 60; try { store.set('own', { min: own.min, sec: own.sec }); } catch (e) { /* odliczanie działa także bez zapisu */ } }
       own.end = what === 'reset' || own.end && !secs ? 0 : now + (own.min * 60 + own.sec || 60) * 1000;
+      save();
       return tick();
     }
     const t = timers.find(x => x.id === id);
@@ -67,12 +83,13 @@ module.exports = {
     else if (what === 'pause') { if (on) { t.left = left; t.end = 0; } else { t.end = now + (left || t.len); t.left = 0; } }
     else if (what === 'reset' || on || left) { t.end = 0; t.left = 0; }
     else t.end = now + t.len;
-    tick();
+    save(); tick();
   },
   level(id, _, v) {
     if (id !== own.id) return;
     const now = time.mono();
     v = Math.round(v);
+    if (own.end) saveSoon();
     if (own.end) own.end = Math.max(now + 1000, own.end + (v - Math.floor(Math.ceil((own.end - now) / 1000) / 60)) * 60000); // w trakcie zmienia, ile zostało
     else own.min = v;
     tick();

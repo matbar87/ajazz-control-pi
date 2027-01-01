@@ -119,7 +119,7 @@ function publishNow() {
     out.push(e);
   }
   entities.set(out);
-  const ok = all.filter(d => d.ok).length, bad = Object.values(devs).find(d => !d.ok && d.why && /has/i.test(d.why));
+  const ok = all.filter(d => d.ok).length, bad = Object.values(devs).find(d => !d.ok && d.why && /hasł|password/i.test(d.why));
   status(bad ? `${bad.ip}: ${bad.why}` : all.length ? tr`Połączone urządzenia: ${ok} z ${all.length}` : tr('Nie widzę urządzeń. Użyj przycisku „Szukaj w sieci”'), !bad && ok > 0);
 }
 

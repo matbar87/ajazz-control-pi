@@ -103,8 +103,9 @@ func stepOf(a config.Action, l *Level) float64 {
 	return 10
 }
 
-// doTurn wykonuje polecenie z klawisza tak, jakby ktoś obrócił pokrętło.
-func (e *Engine) doTurn(a config.Action, quiet bool) error {
+// doTurn wykonuje polecenie z klawisza tak, jakby ktoś obrócił pokrętło. Scena włącza pozycję z listy od razu, bez podglądu,
+// bo jej kroki idą jednocześnie, a podgląd jest jeden na cały panel.
+func (e *Engine) doTurn(a config.Action, quiet, scene bool) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	what, list, delta, _ := turned(a.Do)
@@ -114,6 +115,16 @@ func (e *Engine) doTurn(a config.Action, quiet bool) error {
 		return errors.New(lang.T("nic teraz nie gra"))
 	case !ok || x.State == "offline":
 		return errors.New(lang.T("urządzenie jest niedostępne"))
+	case list && scene && len(x.list(what).Items) > 0:
+		l := x.list(what)
+		at := l.At + delta
+		if l.At < 0 && delta < 0 {
+			at = -1
+		}
+		item := l.Items[wrap(at, 0, len(l.Items))].ID
+		e.mu.Unlock()
+		defer e.mu.Lock() // zwalnia ją defer na początku
+		return e.Do(config.Action{Entity: x.ID, Do: "pick:" + what, Value: item})
 	case list:
 		e.scroll(-1, x.ID, what, delta)
 		return nil

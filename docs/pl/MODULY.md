@@ -146,7 +146,7 @@ heart scene clock key puzzle check alert`, a w *api 2* także `trash bus compute
 | `ble.listen(0xFE95, (mac, dane, rssi) => …)` | dane usługi z ogłoszeń Bluetooth; zwraca funkcję, która kończy odbiór |
 | `alert({ icon, big, text })` | miga na całym panelu do naciśnięcia czegokolwiek, najwyżej minutę |
 | `time.parts(ms, strefa)`, `time.from(rok, miesiąc, dzień, godz, min, s, strefa)` | data w strefie, np. `Europe/Warsaw`; pusty tekst to strefa użytkownika; `weekday` 0 to niedziela |
-| `time.mono()` | milisekundy, na które nie wpływa przestawienie zegara |
+| `time.mono()` | milisekundy, na które nie wpływa przestawienie zegara; po restarcie panelu liczą od nowa, a `time.boot` się zmienia |
 | `boards.set(id, nazwa, { title, note, items })`, `boards.list()`, `boards.url(id, ip)` | plansza na telewizor; `items`: `{ icon, big, label }` |
 | `bytes.*` | `from`, `text`, `hex`, `fromHex`, `b64`, `fromB64`, `concat`, `u32`, `readU32`, `equal` |
 | `xml.*` | `tag(s, nazwa)`, `attr(s, nazwa)`, `encode`, `decode` |

@@ -720,10 +720,12 @@ function pageForm() {
     [layout.pages[a], layout.pages[b]] = [o, pg];
     arrange(layout.pages.filter(p => !p.parent));
   });
-  const nest = id => change(() => { if (id) { pg.parent = id; layout.pages.splice(layout.pages.indexOf(pg), 1); layout.pages.push(pg); } else delete pg.parent; arrange(layout.pages.filter(p => !p.parent)); });
+  // Strona bez podstron nie może zostać z przyciskami, które je przełączają.
+  const tidy = p => { const d = i => ((p.rounds[i] || {}).press || {}).do; if (p && !subsOf(p).length && d(0) === 'subprev' && d(2) === 'subnext') subRounds(p, false); };
+  const nest = id => change(() => { if (id) { pg.parent = id; layout.pages.splice(layout.pages.indexOf(pg), 1); layout.pages.push(pg); } else delete pg.parent; arrange(layout.pages.filter(p => !p.parent)); tidy(up); });
   const remove = () => {
     if (subs.length && !confirm(tr`Usunąć stronę ${pg.name} razem z jej podstronami?`)) return;
-    change(() => { layout.pages = layout.pages.filter(p => p !== pg && p.parent !== pg.id); page = up ? layout.pages.indexOf(up) : Math.max(0, Math.min(page, layout.pages.length) - 1); sel = { t: 'k', i: 0 }; });
+    change(() => { layout.pages = layout.pages.filter(p => p !== pg && p.parent !== pg.id); tidy(up); page = up ? layout.pages.indexOf(up) : Math.max(0, Math.min(page, layout.pages.length) - 1); sel = { t: 'k', i: 0 }; });
   };
   const does = d => ((top.rounds[d] || {}).press || {}).do, mode = does(0) === 'subprev' && does(2) === 'subnext' ? 'sub' : !top.rounds[0] && !top.rounds[2] ? 'page' : 'own';
   return [h('h2', null, up ? tr('Podstrona') : tr('Strona')), field(tr('Nazwa'), h('input', { value: pg.name, maxlength: 20, onchange: e => typed(() => { pg.name = e.target.value.trim() || pg.name; }) })),

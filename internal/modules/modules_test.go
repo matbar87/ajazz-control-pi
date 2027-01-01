@@ -755,6 +755,20 @@ func TestKnobTimer(t *testing.T) {
 	if !r.alerted("Minutnik") {
 		t.Error("brak powiadomienia")
 	}
+	// Ponowne uruchomienie modułu, np. po zmianie języka, nie gubi odliczania ani stopera.
+	r.do(id, "start", "90")
+	r.do("timer:t.Makaron", "toggle", "")
+	r.do("timer:t.Herbata", "pause", "") // już odlicza
+	r.do("timer:stopwatch", "toggle", "")
+	time.Sleep(1200 * time.Millisecond)
+	r.do("timer:t.Przerwa", "start", "1")
+	r.m.Relaunch()
+	r.until("nowy start", func() bool { return r.ent(id).State == "offline" || r.ent("timer:t.Przerwa").State == "off" })
+	r.until("odliczanie trwa", func() bool {
+		own, pasta, tea, watch := r.ent(id), r.ent("timer:t.Makaron"), r.ent("timer:t.Herbata"), r.ent("timer:stopwatch")
+		return own.State == "on" && own.Big >= "1:20" && own.Big < "1:30" && pasta.State == "on" && tea.State == "info" && tea.Big >= "3:50" && watch.State == "on" && watch.Big >= "0:01"
+	})
+	r.until("przerwa minęła", func() bool { return r.alerted("Przerwa") })
 }
 
 func TestCalendar(t *testing.T) {

@@ -50,8 +50,12 @@ func (b *Backup) Export() ([]byte, error) {
 func (b *Backup) Import(raw []byte) (stopped bool, err error) {
 	var f backupFile
 	f.Config.Panel = config.Default().Panel // starsze kopie nie mają jeszcze wygaszacza
+	f.Config.Lang = lang.PL                 // ani języka, bo był tylko polski
 	if err := json.Unmarshal(raw, &f); err != nil || f.Format != 1 {
 		return false, errors.New(lang.T("to nie jest kopia ustawień panelu"))
+	}
+	if !lang.OK(f.Config.Lang) {
+		f.Config.Lang = lang.Get()
 	}
 	if err := f.Config.Validate(); err != nil {
 		return false, err

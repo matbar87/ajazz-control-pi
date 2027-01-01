@@ -354,6 +354,17 @@ func TestLayoutAndBackup(t *testing.T) {
 	if a := <-r.reboots; a != "restart" {
 		t.Fatal(a)
 	}
+	// Kopia sprzed wersji 2.0 nie ma języka, bo był tylko polski.
+	old := strings.Replace(string(raw), `"lang": "pl"`, `"dawne": 1`, 1)
+	if old == string(raw) {
+		t.Fatal("brak języka w kopii")
+	}
+	_ = r.s.Cfg.Update(func(c *config.Config) error { c.Lang = lang.EN; return nil })
+	r.call(c, "POST", "/api/restore", json.RawMessage(old), 200)
+	<-r.reboots
+	if g := r.s.Cfg.Get().Lang; g != lang.PL {
+		t.Errorf("język ze starej kopii: %q", g)
+	}
 	evil := strings.Replace(string(raw), `"data": {`, `"data": {"../../x": {},`, 1)
 	r.call(c, "POST", "/api/restore", json.RawMessage(evil), 400)
 }
