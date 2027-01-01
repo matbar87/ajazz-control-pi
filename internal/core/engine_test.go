@@ -1230,9 +1230,23 @@ func TestPoster(t *testing.T) {
 	if !big("Cztery") || !e.View().Looks[2].Lock {
 		t.Error("okładka na zablokowanym panelu")
 	}
-	e.press(panel.Key, 5, 0)
-	if v := e.View(); !v.Locked || big("Cztery") {
-		t.Error("zablokowany panel po naciśnięciu")
+	for range 2 { // na zablokowanym panelu też można ją zmniejszać i powiększać
+		if e.press(panel.Key, 1, 0); !small() || !e.View().Locked || !e.View().Looks[2].Lock {
+			t.Errorf("zmniejszona na zablokowanym panelu: %+v", e.View())
+		}
+		if e.press(panel.Key, 5, 0); !big("Cztery") || !e.View().Locked {
+			t.Errorf("powiększona na zablokowanym panelu: %+v", e.View())
+		}
+	}
+	e.press(panel.Round, 1, 0)
+	e.press(panel.Key, 1, 0) // zwykły klawisz dalej pyta o odblokowanie
+	if v := e.View(); !v.Locked || v.Looks[5].Icon != "unlock" {
+		t.Errorf("zablokowany panel po naciśnięciu: %+v", v)
+	}
+	e.press(panel.Key, 3, 0) // Wróć
+	e.Input(panel.Event{Kind: panel.Turn, Index: 1, Delta: 1})
+	if v := e.View(); !v.Locked || v.Looks[5].Icon != "unlock" {
+		t.Errorf("obrót na zablokowanym panelu: %+v", v)
 	}
 	saved(t, e, true)
 }

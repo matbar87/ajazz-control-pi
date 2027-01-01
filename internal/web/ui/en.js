@@ -107,7 +107,7 @@ export default {
  "Kod to cztery cyfry od 1 do 6.": "The code is four digits from 1 to 6.",
  "Zablokuj teraz": "Lock now",
  "Blokada panelu": "Panel lock",
- "Zablokowany panel pokazuje wygaszacz z małą kłódką, a klawisze i pokrętła nic nie robią. Po naciśnięciu czegokolwiek pojawia się klawisz Odblokuj. Przypomnienia, np. koniec odliczania, nadal widać.": "A locked panel shows the screensaver with a small padlock, and the keys and knobs do nothing. Pressing anything brings up the Unlock key. Reminders, such as a finished timer, are still shown.",
+ "Zablokowany panel pokazuje wygaszacz z małą kłódką, a klawisze i pokrętła nic nie robią. Działa tylko powiększanie okładki, a po naciśnięciu czegokolwiek innego pojawia się klawisz Odblokuj. Przypomnienia, np. koniec odliczania, nadal widać.": "A locked panel shows the screensaver with a small padlock, and the keys and knobs do nothing. Only enlarging the cover works, and pressing anything else brings up the Unlock key. Reminders, such as a finished timer, are still shown.",
  "Odblokowanie": "Unlocking",
  "Numery widoczne na panelu": "Numbers shown on the panel",
  "Własny kod (PIN)": "Your own code (PIN)",

@@ -503,7 +503,7 @@ function lockSettings(stage) {
   const show = () => { now.hidden = view.locked; };
   show.stage = stage; live.push(show); show();
   return [h('h2', null, tr('Blokada panelu')),
-    h('p.dim', null, tr('Zablokowany panel pokazuje wygaszacz z małą kłódką, a klawisze i pokrętła nic nie robią. Po naciśnięciu czegokolwiek pojawia się klawisz Odblokuj. Przypomnienia, np. koniec odliczania, nadal widać.')),
+    h('p.dim', null, tr('Zablokowany panel pokazuje wygaszacz z małą kłódką, a klawisze i pokrętła nic nie robią. Działa tylko powiększanie okładki, a po naciśnięciu czegokolwiek innego pojawia się klawisz Odblokuj. Przypomnienia, np. koniec odliczania, nadal widać.')),
     field(tr('Odblokowanie'), select([['', tr('Numery widoczne na panelu')], ['1', tr('Własny kod (PIN)')]], own ? '1' : '', async v => {
       box.hidden = !v;
       if (v) code.focus(); else if (p.lockCode) { code.value = ''; await save({ lockCode: '' }); }

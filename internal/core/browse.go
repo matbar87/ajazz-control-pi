@@ -127,23 +127,33 @@ func (e *Engine) posterInput(ev panel.Event) bool {
 		}
 		return false
 	}
-	if big {
-		if b := e.browse; b != nil && !b.picked && ev.Kind == panel.Knob && ev.Index == b.knob {
-			return false // zatwierdza to, co widać
+	if b := e.browse; big && b != nil && !b.picked && ev.Kind == panel.Knob && ev.Index == b.knob {
+		return false // zatwierdza to, co widać
+	}
+	if !e.zoom(ev) {
+		e.saver, e.cover, e.noCover = false, "", false
+	}
+	return true
+}
+
+// zoom powiększa okładkę po naciśnięciu jej klawisza na wygaszaczu, a dużą zmniejsza po naciśnięciu czegokolwiek.
+// Niczym nie steruje, więc działa też na zablokowanym panelu. Wymaga trzymania mu.
+func (e *Engine) zoom(ev panel.Event) bool {
+	if _, big := e.poster(); big {
+		if !e.locked { // na zablokowanym panelu wybór mógł zacząć ktoś w przeglądarce
+			e.dropBrowse()
 		}
-		e.dropBrowse()
 		e.overlay, e.cover, e.noCover = nil, "", true
 		return true
 	}
 	if keys := e.layout.Saver.Keys; ev.Kind == panel.Key && ev.Index < len(keys) && keys[ev.Index] != nil {
 		id := keys[ev.Index].Entity
 		if x, ok := e.entity(id); ok && x.Kind == "cover" && x.State != "offline" && x.Card != nil {
-			e.cover = id
+			e.overlay, e.cover = nil, id
 			return true
 		}
 	}
-	e.saver, e.cover, e.noCover = false, "", false
-	return true
+	return false
 }
 
 // posterTick zapomina o wyborze, gdy wygaszacz zniknął albo od minuty jest cicho; wymaga trzymania mu.

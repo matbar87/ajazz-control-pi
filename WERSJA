@@ -1,3 +1,6 @@
+2.1.3
+- Wygaszacz: dużą okładkę otworzysz i zamkniesz także na zablokowanym panelu. Reszta klawiszy i pokrętła dalej wymagają odblokowania.
+
 2.1.2
 - Wygaszacz: naciśnij klawisz z okładką, a pokaże się duża, z tytułem i wykonawcą. Zmienia się razem z utworem, pokrętła nadal działają, a naciśnięcie dowolnego klawisza lub przycisku wraca do wygaszacza.
 - Duża okładka może też pojawiać się sama, gdy wygaszacz jest włączony i gra muzyka. Włączysz to w Układ, Wygaszacz.

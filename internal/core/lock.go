@@ -88,8 +88,12 @@ func (e *Engine) saveLocked() {
 // lockInput obsługuje zablokowany panel; wymaga trzymania mu.
 func (e *Engine) lockInput(ev panel.Event) {
 	defer e.touch()
+	asleep := e.asleep
 	e.wake()
 	v := e.unlocking
+	if v == nil && !asleep && ev.Kind != panel.Turn && e.zoom(ev) {
+		return
+	}
 	if v == nil {
 		e.unlocking = &lockView{}
 		return
