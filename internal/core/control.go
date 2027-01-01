@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"log"
 	"maps"
+	"math"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -197,6 +197,16 @@ func (x *Entity) knobs() (at [config.Knobs]string, own [config.Knobs]bool) {
 	return
 }
 
+// figure zapisuje poziom bez zbędnych zer, najwyżej z dwoma miejscami po przecinku.
+func figure(v float64) string {
+	for prec := range 2 {
+		if k := math.Pow10(prec); math.Abs(v*k-math.Round(v*k)) < 1e-6 {
+			return lang.Number(v, prec)
+		}
+	}
+	return lang.Number(v, 2)
+}
+
 // knobTile pokazuje, co zmienia pokrętło stojące w tej samej kolejności.
 func (e *Engine) knobTile(x *Entity, what string) tile {
 	if id, ok := strings.CutPrefix(what, "list:"); ok {
@@ -213,7 +223,7 @@ func (e *Engine) knobTile(x *Entity, what string) tile {
 		v = j.target
 	}
 	v = min(max(v, lo), hi)
-	text := strconv.Itoa(int(v)) + unit
+	text := figure(v) + unit
 	if unit == Time {
 		text = clock(v)
 	}

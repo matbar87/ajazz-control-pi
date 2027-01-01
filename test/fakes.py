@@ -153,8 +153,8 @@ class Tuya:
 TUYA = {}
 def tuya():
     for i, (gid, key, ver, dps) in enumerate([
-            ("bfgniazdko33aaaa", "0123456789abcdef", 3.3, {"1": False, "9": 0, "18": 512, "19": 1234, "20": 2301}),
-            ("bflampa34bbbbbbb", "k<y'34&%$#@!x+)7", 3.4, {"20": True, "21": "white", "22": 505, "23": 0}),
+            ("bfgniazdko33aaaa", "0123456789abcdef", 3.3, {"1": False, "9": 0, "17": 12, "18": 512, "19": 1234, "20": 2301, "38": "memory", "41": False}),
+            ("bflampa34bbbbbbb", "k<y'34&%$#@!x+)7", 3.4, {"20": True, "21": "white", "22": 505, "23": 0, "24": "00b403e803e8"}),
             ("bflistwa35cccccc", "Zażółćgęśl"[:0] + "q[8u$Fv-3.5;lKey", 3.5, {"1": True, "2": False, "3": True, "9": 0}),
             ("20031eccccdddddd", "aaaabbbbccccdddd", 3.1, {"1": False, "2": 0}),
             ("bfsciemniaczeeee", "eeeeffff00001111", 3.3, {"1": True, "2": 505, "3": 10})]):
@@ -304,6 +304,12 @@ class Cast:
 CLOUD = ("cid123", "tajne456")
 SP = STATE["spotify"] = {"playing": True, "volume": 40, "liked": False, "device": True, "track": "Pierwszy", "refresh": "R1", "pos": 60000, "down": False, "context": None}
 HON = STATE["hon"] = {"logins": 0, "token": "", "challenge": "", "conn": "CONNECTED", "when": 0, "par": {"machMode": 1, "prPhase": 0, "remainingTimeMM": 0, "delayTime": 0, "onOffStatus": 1}}
+_R = lambda a, b, s, d: {"typology": "range", "minimumValue": str(a), "maximumValue": str(b), "incrementValue": str(s), "defaultValue": str(d), "category": "command"}
+_F = lambda v: {"typology": "fixed", "fixedValue": v, "mandatory": 1}
+_W = lambda code, hi, d, **k: {"description": "x", "protocolType": "MQTT", "parameters": {"temp": _R(20, hi, 10, d), "spinSpeed": {"typology": "enum", "enumValues": [1200, 400, 800], "defaultValue": "800"}, "prCode": _F(code), "onOffStatus": _F("1"), "lang": {"typology": "data"}, **k}, "ancillaryParameters": {"remoteActionable": _F("1"), "programFamily": {"typology": "enum", "enumValues": ["dashboard"], "defaultValue": "[dashboard]"}}}
+HONTREE = {"resultCode": "0", "applianceModel": {"options": {"autoSoftener": "1"}, "series": "x"}, "dictionaryId": 12, "settings": {"parameters": {"volume": _R(0, 3, 1, 1)}},
+    "startProgram": {"PROGRAMS.WM_WD.HQD_COTTONS": _W("136", 90, 40), "PROGRAMS.WM_WD.IOT_WASH_COTTONS_20": _W("137", 20, 20), "PROGRAMS.WM_WD.HQD_QUICK_15": _W("61", 30, 30), "PROGRAMS.WM_WD.HQD_I_REFRESH": _W("70", 40, 30)},
+    "stopProgram": {"parameters": {"onOffStatus": _F("0")}}, "pauseProgram": {"parameters": {"pause": _F("1")}}, "resumeProgram": {"parameters": {"pause": _F("0")}}}
 HOSTS = {}  # serwery z dom.py
 class Internet(Web):
     def do_GET(self):
@@ -324,7 +330,9 @@ class Internet(Web):
         if host.endswith((".mi.com", ".xiaomi.com")): return self.mi_login(host, u, q)
         if host == "miot-spec.org":
             note("miot-spec", self.path)
-            if u.path.endswith("/instances"): return self.reply('{"instances":[{"status":"released","model":"inny.model.x","version":1,"type":"urn:x","ts":1},{"status":"released","model":"isa.camera.hlc7","version":1,"type":"urn:miot-spec-v2:device:camera:0000A01C:isa-hlc7:1","ts":1580719442}]}')
+            if u.path.endswith("/instances"): return self.reply('{"instances":[{"status":"released","model":"inny.model.x","version":1,"type":"urn:x","ts":1},{"status":"released","model":"isa.camera.hlc7","version":1,"type":"urn:miot-spec-v2:device:camera:0000A01C:isa-hlc7:1","ts":1580719442},{"status":"released","model":"viomi.vacuum.v19","version":1,"type":"urn:miot-spec-v2:device:vacuum:0000A006:viomi-v19:1","ts":1},{"status":"released","model":"lumi.motion.v9","version":1,"type":"urn:miot-spec-v2:device:motion-sensor:0000A014:lumi-v9:1","ts":1}]}')
+            for urn, name in {"vacuum:0000A006:viomi-v19": "odkurzacz", "motion-sensor:0000A014:lumi-v9": "ruch"}.items():
+                if q.get("type") == f"urn:miot-spec-v2:device:{urn}:1": return self.reply(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), name + ".json"), "rb").read())
             if q.get("type") == "urn:miot-spec-v2:device:camera:0000A01C:isa-hlc7:1": return self.reply(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "kamera.json"), "rb").read())
         if host == "i.scdn.co": note("okladka", self.path); return self.reply(cover((30, 90, 200)), ctype="image/jpeg")
         if host == "calendar.google.com" and STATE["ics"]["body"] and (STATE["ics"]["public"] or u.path != "/calendar/ical/jan.kowalski%40gmail.com/public/basic.ics"): return self.reply(STATE["ics"]["body"], ctype="text/calendar")
@@ -380,6 +388,8 @@ class Internet(Web):
         if path == "/v2/device/blt_get_beaconkey" and a["did"] not in [d["did"] for d in MI["devices"]]: raise ConnectionError("nie ma takiego czujnika")
         if path == "/v2/device/blt_get_beaconkey": return {"beaconkey": MI.get("bkey") or "e9ea895fac7cca6d30532432a516f3a8"}
         if path == "/user/get_user_device_data": note("xiaomi historia", a["did"], a["key"]); return MI.get("hub", {}).get(a["did"], {}).get(a["key"], [])
+        if path.endswith("/GetSimpleSceneList"): assert a == {"app_version": 12, "get_type": 2, "home_id": "55", "owner_uid": 777}; return {"manual_scene_info_list": [{"scene_id": "9001", "name": "Odkurz kuchnię"}]}
+        if path.endswith("/NewRunScene"): note("xiaomi scena", json.dumps(a)); return True
         out = []
         for p in a["params"] if isinstance(a["params"], list) else [a["params"]]:
             d = next(x for x in MI["devices"] if x["did"] == p["did"]); note("xiaomi chmura", path, json.dumps(p)); out.append({"did": p["did"], "siid": p["siid"], "piid": p["piid"], "code": -704042011} if d.get("source", 0) > a.get("datasource", 0) else mi_exec(d, path.split("miotspec/")[1].replace("prop/", ""), p))
@@ -427,7 +437,16 @@ class Internet(Web):
             HON["token"] = f"C{HON['logins']}"; return self.reply({"tokens": {"cognito_token": HON["token"], "id_token": "I", "refresh_token": "R"}})
         if self.headers["cognito-token"] != HON["token"] or self.headers["id-token"] != "I": return self.reply({"message": "Unauthorized"}, 401)
         if u.path == "/unified-api/v1/view/appliance-list":
-            return self.reply({"modules": {"applianceList": {"payload": {"appliances": [{"macAddress": "aa-bb-cc-00-11-22", "applianceTypeId": 1, "applianceTypeName": "WM", "nickName": "Pralka"}, {"macAddress": "x", "applianceTypeId": 9, "applianceTypeName": "AC"}, {"applianceTypeId": 1}]}}}})
+            return self.reply({"modules": {"applianceList": {"payload": {"appliances": [{"macAddress": "aa-bb-cc-00-11-22", "applianceTypeId": 1, "applianceTypeName": "WM", "nickName": "Pralka", "code": "31", "applianceModelId": 1234, "eepromId": "41", "fwVersion": "1.2", "series": "s"}, {"macAddress": "x", "applianceTypeId": 9, "applianceTypeName": "AC"}, {"applianceTypeId": 1}]}}}})
+        if u.path == "/commands/v1/retrieve":
+            assert q == {"macAddress": "aa-bb-cc-00-11-22", "applianceType": "1", "code": "31", "applianceModelId": "1234", "firmwareId": "41", "fwVersion": "1.2", "series": "s", "os": "android", "appVersion": "2.27.9"}, q
+            note("hon retrieve"); return self.reply({"payload": HONTREE})
+        if u.path == "/commands/v1/maintenance-cycle": return self.reply({"payload": {"resultCode": "0", "filterCleaning": {"tot": 100, "count": 44, "remaining": 56, "percentage": 44}, "drumCleaning": {"tot": 100, "count": 100}, "lastCheckup": None}})
+        if u.path == "/commands/v1/send":
+            f = json.loads(b); assert (f["macAddress"], f["applianceType"], f["applianceOptions"], f["transactionId"]) == ("aa-bb-cc-00-11-22", "WM", {"autoSoftener": "1"}, "aa-bb-cc-00-11-22_" + f["timestamp"]) and len(f["device"]["mobileId"]) == 16
+            note("hon send", f["commandName"], f.get("programName"), f["parameters"], f["ancillaryParameters"])
+            HON["par"].update({"startProgram": {"machMode": 2, "remainingTimeMM": 95, "prPhase": 2}, "stopProgram": {"machMode": 1, "remainingTimeMM": 0}, "pauseProgram": {"machMode": 3}, "resumeProgram": {"machMode": 2}}[f["commandName"]])
+            return self.reply({"payload": {"resultCode": "0"}})
         if u.path == "/commands/v1/context":
             assert q == {"macAddress": "aa-bb-cc-00-11-22", "applianceType": "WM", "category": "CYCLE"}
             return self.reply({"payload": {"shadow": {"parameters": {k: {"parNewVal": str(v), "lastUpdate": "x"} for k, v in HON["par"].items()}}, "lastConnEvent": {"category": HON["conn"], "timestampEvent": HON["when"]},
@@ -480,8 +499,8 @@ class Gree:
 
 # ---- Xiaomi: urządzenia ----
 MI = STATE["mi"] = {"scanned": False, "session": True, "n": 0, "token": "", "ssec": b"0123456789abcdef", "local": True, "devices": [
-    {"did": "111", "name": "Odkurzacz", "model": "viomi.vacuum.v19", "token": "00112233445566778899aabbccddeeff", "localip": "127.0.0.61", "mac": "11:22:33:44:55:66", "isOnline": True, "v": {"2.1": 4, "2.2": 0, "2.19": 1, "3.1": 88}},
-    {"did": "222", "name": "Kamera", "model": "isa.camera.hlc7", "token": "ff112233445566778899aabbccddeeff", "localip": "127.0.0.62", "mac": "11:22:33:44:55:77", "isOnline": True, "v": {"2.1": True, "3.1": True, "5.1": False}},
+    {"did": "111", "name": "Odkurzacz", "model": "viomi.vacuum.v19", "token": "00112233445566778899aabbccddeeff", "localip": "127.0.0.61", "mac": "11:22:33:44:55:66", "isOnline": True, "v": {"2.1": 4, "2.2": 0, "2.4": 0, "2.8": 1, "2.9": 27, "2.11": 3, "2.19": 1, "3.1": 88, "5.1": 64, "6.1": 210, "6.2": 58, "7.2": 31, "9.1": 50}},
+    {"did": "222", "name": "Kamera", "model": "isa.camera.hlc7", "token": "ff112233445566778899aabbccddeeff", "localip": "127.0.0.62", "mac": "11:22:33:44:55:77", "isOnline": True, "v": {"2.1": True, "2.2": 0, "2.3": 2, "2.4": True, "2.7": 1, "3.1": True, "5.1": False, "5.2": 3, "5.3": 2}},
     {"did": "blt.3.1abc", "name": "Czujnik", "model": "miaomiaoce.sensor_ht.t2", "token": "", "localip": "", "mac": "A4:C1:38:02:83:F4", "isOnline": True, "v": {"2.1": -3.4, "2.2": 51.0, "3.1": 90}}]}
 
 

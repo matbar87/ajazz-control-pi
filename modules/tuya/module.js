@@ -66,7 +66,7 @@ class Link {
   constructor(id, guess) {
     this.id = id; this.dps = {}; this.online = false; this.why = tr('Szukam w sieci'); this.seq = 1;
     this.fails = 0; this.waiting = []; this.closed = false; this.guess = guess;
-    this.far = null; // to, co o urządzeniu wie konto: { on, at, dps, codes }
+    this.far = null; // to, co o urządzeniu wie konto: { on, at, dps, codes, all }
     if (!guess && !this.dev.sub) this.loop();
   }
   get dev() { return this.guess ? Object.assign({}, known[this.id], this.guess) : known[this.id]; }
@@ -191,6 +191,7 @@ class Link {
       if (dps) {
         const before = JSON.stringify(this.dps);
         Object.assign(this.dps, dps);
+        if (this.online && f.cmd === CMD.STATUS) gain(this, dps);
         if (this.online && JSON.stringify(this.dps) !== before) publish();
       } else if (!msg && /json obj data unvalid|data unvalid/.test(this.lastText)) {
         this.device22 = true; this.query();
@@ -259,7 +260,9 @@ function fromCloud(list) {
     const dp = n ? n[1] : { switch: '1', switch_led: old ? '1' : '20', switch_led_1: '1', bright_value_v2: '22', bright_value: '3', bright_value_1: '2', cur_power: '19' }[code];
     if (dp && !(dp in dps)) { dps[dp] = value; codes[dp] = code; }
   }
-  return { dps, codes };
+  const all = {};
+  for (const { code, value } of list) all[code] = value;
+  return { dps, codes, all };
 }
 function heard(d) { // stan urządzenia z konta
   const l = links[d.id];
@@ -282,7 +285,7 @@ async function ask(method, path, query, body) {
   return share(account, method, path, query, body);
 }
 
-let pollAt = 0, refused = 0, trouble = '';
+let pollAt = 0, refused = 0, trouble = '', round = 0;
 // O jedno urządzenie, którego nie ma już na koncie, Tuya może odmówić całej odpowiedzi; wtedy pytamy o każde osobno.
 async function details(ids) {
   const get = some => ask('GET', '/v1.0/m/life/ha/devices/detail', { devIds: some.join(',') });
@@ -296,11 +299,12 @@ async function details(ids) {
 }
 function pollSoon(ms) { pollAt = Math.min(pollAt, Date.now() + ms); }
 async function poll() {
-  const ids = Object.keys(links).filter(id => !links[id].online && known[id].home); // tylko urządzenia z tego konta
+  const whole = round++ % 10 === 0; // to, czego nie widać w sieci domowej, panel sprawdza też u urządzeń, które tam są
+  const ids = Object.keys(links).filter(id => (whole || !links[id].online) && known[id].home); // tylko urządzenia z tego konta
   let n = 0;
   try { for (let i = 0; i < ids.length; i += 20) for (const d of await details(ids.slice(i, i + 20))) { heard(d); n++; } } catch (e) { if (!e.api) throw e; log(tr('konto Tuya:'), e.message); }
   if (!n && ids.length) for (const d of await homes(ask)) heard(d); // tą drogą przyszła lista przy logowaniu
-  refused = 0; trouble = '';
+  refused = 0; trouble = ''; study();
 }
 async function watchAccount() {
   for (;;) {
@@ -318,9 +322,261 @@ async function watchAccount() {
   }
 }
 
+// ---- wszystko, co urządzenie podaje ----
+
+// Konto zna spis odczytów i ustawień każdego urządzenia. Raz pobrany spis zostaje na panelu, więc potem
+// te same wartości panel czyta i zmienia w sieci domowej, a przez konto tylko to, czego tam nie ma.
+const specs = store.get('specs') || {}; // id → { v, at, codes: kod → { t, w, u, s, a, b, d, r, dp, k, sum, seen }, sum }
+const SPEC = 1, DAY = 86400000;
+const TYPES = { boolean: 'B', bool: 'B', integer: 'I', value: 'I', enum: 'E', bitmap: 'M', fault: 'M', string: 'S', raw: 'S', json: 'S' };
+const HIDE = /^(factory_reset|device_restart|reset_.*|.*_reset|test_bit|.*_coe|temp_unit_convert|c_f|scene_data.*|control_data.*|music_data.*)$/;
+// Gniazdka z pomiarem mają te punkty zawsze pod tymi samymi numerami, więc działają też bez konta.
+const METER = { countdown_1: { t: 'I', w: 1, u: 's', s: 0, a: 0, b: 86400, dp: '9' }, cur_power: { t: 'I', u: 'W', s: 1, dp: '19' }, cur_voltage: { t: 'I', u: 'V', s: 1, dp: '20' }, cur_current: { t: 'I', u: 'mA', s: 0, dp: '18' } };
+
+const loose = s => { try { return typeof s === 'string' ? JSON.parse(s) || {} : s || {}; } catch (e) { return {}; } };
+async function learn(id) {
+  const s = await ask('GET', `/v1.1/m/life/${id}/specifications`) || {}, codes = {};
+  for (const [list, w] of [[s.status, 0], [s.functions, 1]]) for (const f of list || []) {
+    const t = TYPES[String(f.type).toLowerCase()], v = loose(f.values);
+    if (!t || HIDE.test(f.code) || t === 'S' && !/^(phase_[abc]|colour_data.*)$/.test(f.code)) continue;
+    const c = codes[f.code] = Object.assign(codes[f.code] || {}, { t });
+    if (w) c.w = 1;
+    if (t === 'I') Object.assign(c, { u: String(v.unit || ''), s: +v.scale || 0, a: +v.min || 0, b: +v.max || 0, d: +v.step || 1 });
+    if (t === 'E' && Array.isArray(v.range)) c.r = v.range.map(String);
+    if (t === 'M' && Array.isArray(v.label)) c.r = v.label.map(String);
+  }
+  const mild = e => { if (!e.api) throw e; return null; };
+  const q = await ask('GET', `/v1.0/m/life/devices/${id}/status`).catch(mild);
+  for (const r of q && q.dpStatusRelationDTOS || []) {
+    const c = codes[r.statusCode];
+    if (!c || r.supportLocal === false) continue;
+    if (r.valueConvert === 'enum') { c.k = {}; const m = loose(r.enumMappingMap); for (const x in m) if (m[x] && m[x].value !== undefined) c.k[x] = m[x].value; }
+    else if (r.valueConvert !== 'default' && !/^dj_v[12]_(color|hsv)_alg$/.test(r.valueConvert)) continue;
+    c.dp = String(r.dpId);
+  }
+  const g = await ask('GET', `/v1.0/m/life/ha/${id}/dp-report-types`).catch(mild);
+  for (const r of Array.isArray(g) ? g : []) if (r.report_type === 'sum' && codes[r.dp_code]) codes[r.dp_code].sum = 1;
+  return codes;
+}
+let studying = false;
+async function study() {
+  if (studying || !account) return;
+  studying = true;
+  try {
+    for (const id of Object.keys(links)) {
+      const old = specs[id], now = Date.now();
+      if (!known[id] || !known[id].home || old && old.v === SPEC && (old.codes || now - old.at < DAY)) continue;
+      const next = { v: SPEC, at: now };
+      try { next.codes = await learn(id); } catch (e) { if (!e.api) throw e; log(tr('spis odczytów Tuya:'), known[id] && known[id].name, e.message); }
+      if (!known[id]) continue;
+      if (old && old.sum) next.sum = old.sum;
+      specs[id] = next; saveSpecs(); publish();
+      await sleep(200);
+    }
+  } catch (e) { log(tr('spis odczytów Tuya:'), e.message || e); } finally { studying = false; }
+}
+let specsAt = 0;
+function saveSpecs() { specsAt = Date.now(); store.set('specs', specs); }
+
+const codesOf = (id, dps) => {
+  const s = specs[id];
+  if (s && s.codes) return s.codes;
+  return dps && typeof dps[20] === 'number' && typeof dps[19] === 'number' ? METER : {};
+};
+const hex = (s, a, b) => parseInt(s.slice(a, b), 16) || 0;
+// Wartość odczytu tak, jak nazywa ją konto.
+function val(l, code, c) {
+  if (l.online && c.dp && c.dp in l.dps) {
+    const v = l.dps[c.dp];
+    if (code.startsWith('colour_data')) { // w sieci domowej barwa to liczby szesnastkowe w jednym napisie
+      const s = String(v);
+      return s.length === 12 ? { h: hex(s, 0, 4), s: hex(s, 4, 8), v: hex(s, 8, 12) } : { h: hex(s, 6, 10), s: hex(s, 10, 12), v: hex(s, 12, 14) };
+    }
+    return c.k && String(v) in c.k ? c.k[v] : v;
+  }
+  const v = l.far && l.far.all ? l.far.all[code] : undefined;
+  return code.startsWith('colour_data') && v !== undefined ? loose(v) : v;
+}
+// Zmienia odczyty nazwane tak jak na koncie: w sieci domowej, gdy się da, a inaczej przez internet.
+async function tune(l, want) {
+  const cs = codesOf(l.id, l.dps), dps = {};
+  if (l.online && Object.keys(want).every(k => cs[k] && cs[k].dp && !k.startsWith('colour_data'))) {
+    for (const k in want) {
+      const c = cs[k], raw = c.k ? Object.keys(c.k).find(x => c.k[x] === want[k]) : undefined, was = l.dps[c.dp];
+      dps[c.dp] = raw === undefined ? want[k] : typeof was === 'boolean' ? raw === 'true' : typeof was === 'number' ? +raw : raw;
+    }
+    return l.set(dps);
+  }
+  if (!l.now) throw new Error(l.why || tr('Urządzenie jest niedostępne'));
+  if (!account || !l.dev.home) throw new Error(tr('To ustawienie działa tylko przez konto Smart Life. Zaloguj się nim w ustawieniach modułu'));
+  const commands = Object.keys(want).map(code => ({ code, value: want[code] }));
+  await ask('POST', `/v1.1/m/thing/${l.id}/commands`, null, { commands });
+  if (l.far && l.far.all) Object.assign(l.far.all, want);
+  publish(); pollSoon(3000);
+}
+// Licznik takiego gniazdka podaje tylko to, co przybyło od ostatniej wiadomości, więc sumuje to panel.
+function gain(l, dps) {
+  const s = specs[l.id], cs = s && s.codes || {};
+  for (const code in cs) {
+    const c = cs[code];
+    if (!c.sum || !(c.dp in dps) || !(dps[c.dp] > 0)) continue;
+    const day = today(), m = (s.sum = s.sum || {})[code] = s.sum[code] || { day, now: 0, all: 0 };
+    if (m.day !== day) { m.day = day; m.now = 0; }
+    m.now += dps[c.dp]; m.all += dps[c.dp];
+    if (Date.now() - specsAt > 1800000) saveSpecs(); // karta pamięci nie lubi zapisu co chwilę
+  }
+}
+const today = () => { const d = new Date(); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); };
+
+const NAMES = {
+  temp_current: tr('Temperatura'), va_temperature: tr('Temperatura'), temp_indoor: tr('Temperatura'), sensor_temperature: tr('Temperatura'), temp_outdoor: tr('Temperatura na dworze'), temp_current_external: tr('Temperatura sondy'), ext_temp: tr('Temperatura sondy'), temp_set: tr('Ustawiona temperatura'),
+  va_humidity: tr('Wilgotność'), humidity_value: tr('Wilgotność'), humidity_current: tr('Wilgotność'), humidity_indoor: tr('Wilgotność'), sensor_humidity: tr('Wilgotność'), humidity: tr('Wilgotność'), humidity_outdoor: tr('Wilgotność na dworze'), humidity_set: tr('Ustawiona wilgotność'), dehumidify_set_value: tr('Ustawiona wilgotność'), dehumidify_set_enum: tr('Ustawiona wilgotność'),
+  cur_power: tr('Pobór mocy'), power_total: tr('Pobór mocy'), cur_voltage: tr('Napięcie'), cur_current: tr('Natężenie'), add_ele: tr('Zużycie energii'), total_forward_energy: tr('Zużycie energii'), forward_energy_total: tr('Zużycie energii'), reverse_energy_total: tr('Energia oddana'), power_factor: tr('Współczynnik mocy'), supply_frequency: tr('Częstotliwość sieci'), leakage_current: tr('Prąd upływu'), balance_energy: tr('Pozostała energia'), charge_energy_once: tr('Energia z ładowania'), charge_cur_set: tr('Prąd ładowania'), phase_a: tr('Faza 1'), phase_b: tr('Faza 2'), phase_c: tr('Faza 3'),
+  countdown: tr('Wyłącznik czasowy'), countdown_set: tr('Wyłącznik czasowy'), countdown_left: tr('Pozostały czas'), remain_time: tr('Pozostały czas'), relay_status: tr('Stan po zaniku prądu'), light_mode: tr('Kontrolka'), switch_backlight: tr('Podświetlenie'), child_lock: tr('Blokada przed dziećmi'), lock: tr('Blokada przed dziećmi'), overcharge_switch: tr('Ochrona przed przeładowaniem'), switch_usb: tr('USB'), switch: tr('Włącznik'), start: tr('Start'), pause: tr('Pauza'),
+  doorcontact_state: tr('Otwarcie'), pir: tr('Ruch'), pir_state: tr('Ruch'), presence_state: tr('Obecność'), watersensor_state: tr('Zalanie'), smoke_sensor_status: tr('Dym'), smoke_sensor_state: tr('Dym'), smoke_sensor_value: tr('Ilość dymu'), gas_sensor_status: tr('Gaz'), gas_sensor_state: tr('Gaz'), gas_sensor_value: tr('Ilość gazu'), co_status: tr('Tlenek węgla'), co_state: tr('Tlenek węgla'), co_value: tr('Ilość tlenku węgla'), ch4_sensor_state: tr('Metan'), ch4_sensor_value: tr('Ilość metanu'), shock_state: tr('Wstrząs'), temper_alarm: tr('Próba zdjęcia'), bright_value: tr('Jasność'), bright_state: tr('Oświetlenie'), sos: tr('Przycisk alarmowy'),
+  battery_percentage: tr('Bateria'), va_battery: tr('Bateria'), battery_value: tr('Bateria'), battery: tr('Bateria'), residual_electricity: tr('Bateria'), electricity_left: tr('Bateria'), wireless_electricity: tr('Bateria'), battery_state: tr('Stan baterii'),
+  co2_value: tr('Dwutlenek węgla'), co2_state: tr('Dwutlenek węgla'), voc_value: tr('Lotne związki'), voc_state: tr('Lotne związki'), tvoc: tr('Lotne związki'), ch2o_value: tr('Formaldehyd'), ch2o_state: tr('Formaldehyd'), pm25: tr('Pył PM2,5'), pm25_value: tr('Pył PM2,5'), pm25_state: tr('Pył PM2,5'), pm1: tr('Pył PM1'), pm10: tr('Pył PM10'), air_quality: tr('Jakość powietrza'), air_quality_index: tr('Jakość powietrza'), atmospheric_pressture: tr('Ciśnienie'), windspeed: tr('Wiatr'), windspeed_avg: tr('Wiatr'), uv_index: tr('Indeks UV'), rain_rate: tr('Deszcz'), rain_24h: tr('Deszcz dziś'), dew_point_temp: tr('Punkt rosy'), feellike_temp: tr('Temperatura odczuwalna'),
+  mode: tr('Tryb'), work_mode: tr('Tryb'), work_state: tr('Stan pracy'), work_state_e: tr('Stan pracy'), status: tr('Stan pracy'), work_power: tr('Moc pracy'), level: tr('Moc'), eco: tr('Tryb Eco'), mode_eco: tr('Tryb Eco'), sleep: tr('Tryb nocny'), anion: tr('Jonizator'), fan_speed: tr('Nawiew'), fan_speed_enum: tr('Nawiew'), fan_speed_percent: tr('Nawiew'), windspeed_set: tr('Nawiew'), fan_direction: tr('Kierunek nawiewu'), fan_mode: tr('Tryb nawiewu'), switch_horizontal: tr('Ruch na boki'), switch_vertical: tr('Ruch góra–dół'), fan_horizontal: tr('Ruch na boki'), fan_vertical: tr('Ruch góra–dół'), swing: tr('Ruch nawiewu'), valve_state: tr('Zawór'), window_check: tr('Wykrywanie otwartego okna'), window_state: tr('Okno'), frost: tr('Ochrona przed mrozem'), temp_correction: tr('Poprawka temperatury'), upper_temp: tr('Najwyższa temperatura'), lower_temp: tr('Najniższa temperatura'), filter: tr('Zużycie filtra'), filter_life: tr('Filtr'), water_level: tr('Poziom wody'), level_current: tr('Poziom wody'), spray_mode: tr('Tryb pary'), switch_spray: tr('Para'), switch_sound: tr('Dźwięk'), fan_beep: tr('Dźwięk'), muffling: tr('Wyciszenie'), uv: tr('Lampa UV'),
+  control_back: tr('Odwrócony kierunek'), control_back_mode: tr('Kierunek silnika'), percent_control: tr('Położenie'), percent_state: tr('Położenie'), colour_data: tr('Kolor'), bright_min: tr('Najmniejsza jasność'), brightness_min: tr('Najmniejsza jasność'), brightness_max: tr('Największa jasność'), led_type: tr('Rodzaj żarówki'), scene: tr('Scena'), scene_num: tr('Scena'), switch_night_light: tr('Lampka nocna'), switch_music: tr('Muzyka'),
+  power_go: tr('Sprzątanie'), suction: tr('Siła ssania'), cistern: tr('Ilość wody'), edge_brush: tr('Szczotka boczna'), roll_brush: tr('Szczotka główna'), duster_cloth: tr('Mop'), clean_area: tr('Sprzątnięta powierzchnia'), clean_time: tr('Czas sprzątania'), total_clean_area: tr('Powierzchnia łącznie'), total_clean_time: tr('Czas łącznie'), total_clean_count: tr('Liczba sprzątań'), seek: tr('Gdzie jesteś'), switch_disturb: tr('Nie przeszkadzać'), do_not_disturb: tr('Nie przeszkadzać'), volume_set: tr('Głośność'), basic_device_volume: tr('Głośność'), alarm_volume: tr('Głośność alarmu'), alarm_time: tr('Czas alarmu'), alarm_switch: tr('Syrena'), siren_switch: tr('Syrena'), alarm_state: tr('Alarm'), master_mode: tr('Uzbrojenie'), master_state: tr('Stan alarmu'),
+  basic_private: tr('Tryb prywatny'), basic_indicator: tr('Kontrolka'), basic_flip: tr('Obraz do góry nogami'), basic_osd: tr('Data na obrazie'), basic_wdr: tr('Szeroki zakres światła'), basic_nightvision: tr('Widzenie w nocy'), motion_switch: tr('Wykrywanie ruchu'), motion_sensitivity: tr('Czułość na ruch'), motion_tracking: tr('Śledzenie ruchu'), decibel_switch: tr('Wykrywanie dźwięku'), decibel_sensitivity: tr('Czułość na dźwięk'), cry_detection_switch: tr('Wykrywanie płaczu'), record_switch: tr('Nagrywanie'), record_mode: tr('Tryb nagrywania'), floodlight_switch: tr('Reflektor'), floodlight_lightness: tr('Jasność reflektora'), sensitivity: tr('Czułość'), near_detection: tr('Najbliższy zasięg'), far_detection: tr('Najdalszy zasięg'),
+  manual_feed: tr('Nakarm'), feed_report: tr('Ostatnia porcja'), slow_feed: tr('Wolne podawanie'), water_once: tr('Zużycie wody'), water_total: tr('Zużycie wody łącznie'), time_use: tr('Czas podlewania'), warm: tr('Podtrzymanie ciepła'), fault: tr('Usterka')
+};
+const WORDS = { // wartości, które powtarzają się w wielu urządzeniach
+  auto: tr('Automatycznie'), manual: tr('Ręcznie'), low: tr('Niski'), middle: tr('Średni'), mid: tr('Średni'), medium: tr('Średni'), high: tr('Wysoki'), strong: tr('Mocny'), normal: tr('Zwykły'), gentle: tr('Delikatny'), quiet: tr('Cichy'), closed: tr('Zamknięte'), close: tr('Zamknięte'), open: tr('Otwarte'), stop: tr('Stop'), on: tr('Włączone'), off: tr('Wyłączone'),
+  cold: tr('Chłodzenie'), cool: tr('Chłodzenie'), hot: tr('Grzanie'), heat: tr('Grzanie'), heating: tr('Grzanie'), cooling: tr('Chłodzenie'), warming: tr('Podgrzewanie'), wet: tr('Osuszanie'), dry: tr('Osuszanie'), wind: tr('Nawiew'), fan: tr('Nawiew'), fan_only: tr('Nawiew'), eco: tr('Eco'), sleep: tr('Noc'), night: tr('Noc'), nature: tr('Naturalny'), home: tr('W domu'), holiday: tr('Wakacje'), comfort: tr('Komfort'), smart: tr('Inteligentny'), baby: tr('Dziecko'),
+  white: tr('Biały'), colour: tr('Kolor'), scene: tr('Scena'), music: tr('Muzyka'), standby: tr('Czeka'), idle: tr('Czeka'), working: tr('Pracuje'), charging: tr('Ładuje'), charge_done: tr('Naładowany'), charger_charging: tr('Ładuje'), charger_free: tr('Wolna'), charger_insert: tr('Podłączona'), charger_pause: tr('Pauza'), charger_wait: tr('Czeka'), charger_end: tr('Koniec'), chargego: tr('Powrót do bazy'), goto_charge: tr('Wraca do bazy'), paused: tr('Pauza'), pause: tr('Pauza'), cleaning: tr('Sprząta'), cleaning_done: tr('Posprzątane'), completed: tr('Koniec'), cancel: tr('Wyłączony'), led: 'LED', incandescent: tr('Zwykła żarówka'), halogen: tr('Halogen'), fault: tr('Usterka'), great: tr('Bardzo dobra'), good: tr('Dobra'), mild: tr('Średnia'), severe: tr('Zła'),
+  arm: tr('Uzbrojony'), disarmed: tr('Rozbrojony'), sos: 'SOS', alarm: tr('Alarm'), pir: tr('Ruch'), presence: tr('Ktoś jest'), none: tr('Nikogo nie ma'), forward: tr('Zwykły'), back: tr('Odwrócony')
+};
+const YES = { // odczyty, przy których liczy się, czy coś się dzieje: [gdy tak, gdy nie]
+  doorcontact_state: [tr('Otwarte'), tr('Zamknięte')], window_state: [tr('Otwarte'), tr('Zamknięte')], pir: [tr('Ruch'), tr('Bez ruchu')], pir_state: [tr('Ruch'), tr('Bez ruchu')], presence_state: [tr('Ktoś jest'), tr('Nikogo nie ma')],
+  watersensor_state: [tr('Zalanie!'), tr('Sucho')], smoke_sensor_status: [tr('Dym!'), tr('Bez dymu')], smoke_sensor_state: [tr('Dym!'), tr('Bez dymu')], gas_sensor_status: [tr('Gaz!'), tr('Bez gazu')], gas_sensor_state: [tr('Gaz!'), tr('Bez gazu')], co_status: [tr('Czad!'), tr('Bez czadu')], co_state: [tr('Czad!'), tr('Bez czadu')], ch4_sensor_state: [tr('Metan!'), tr('Bez metanu')], temper_alarm: [tr('Ktoś go zdjął'), tr('Na miejscu')], shock_state: [tr('Wstrząs'), tr('Spokój')]
+};
+const ONES = ['1', 'true', 'alarm', 'pir', 'presence', 'yes', 'vibration', 'drop', 'tilt', 'opened', 'open'];
+const OWN = {
+  relay_status: { 0: tr('Wyłączone'), 1: tr('Włączone'), 2: tr('Jak przedtem'), off: tr('Wyłączone'), on: tr('Włączone'), power_off: tr('Wyłączone'), power_on: tr('Włączone'), last: tr('Jak przedtem'), memory: tr('Jak przedtem') },
+  light_mode: { none: tr('Zawsze zgaszona'), on: tr('Zawsze świeci'), relay: tr('Świeci, gdy włączone'), pos: tr('Świeci, gdy wyłączone') }, basic_nightvision: { 0: tr('Automatycznie'), 1: tr('Wyłączone'), 2: tr('Włączone') },
+  motion_sensitivity: { 0: tr('Niski'), 1: tr('Średni'), 2: tr('Wysoki') }, decibel_sensitivity: { 0: tr('Niski'), 1: tr('Wysoki') }, record_mode: { 1: tr('Gdy coś się dzieje'), 2: tr('Cały czas') }, battery_state: { low: tr('Słaba'), middle: tr('Średnia'), high: tr('Dobra') },
+  master_mode: { arm: tr('Pełne'), home: tr('Gdy ktoś jest'), disarmed: tr('Rozbrojony'), sos: 'SOS' }
+};
+const RANK = Object.keys(NAMES);
+const PRIMARY = ['switch', 'power_go', 'start', 'doorcontact_state', 'pir', 'pir_state', 'presence_state', 'watersensor_state', 'smoke_sensor_status', 'smoke_sensor_state', 'gas_sensor_status', 'gas_sensor_state', 'co_status', 'co_state', 'ch4_sensor_state', 'va_temperature', 'temp_current', 'temp_indoor', 'temp_set', 'va_humidity', 'humidity_value', 'co2_value', 'pm25_value', 'air_quality_index', 'total_forward_energy', 'forward_energy_total', 'work_state', 'status', 'master_mode', 'basic_private', 'motion_switch'];
+const LOOKS = [[/^(temp|va_temp|ext_temp|dew|feel|upper_temp|lower_temp)/, 'thermometer'], [/humid|water|liquid|rain|spray/, 'drop'], [/pir|presence|motion|temper_alarm|shock|record|private/, 'shield'], [/door|window/, 'gate'], [/smoke|gas|co_|ch4|fault|alarm|sos|siren/, 'alert'], [/countdown|time/, 'timer'], [/lock/, 'lock'], [/volume|sound|beep/, 'volume'], [/pm\d|co2|voc|ch2o|air|filter/, 'leaf'], [/fan|wind|swing|horizontal|vertical/, 'fan'], [/light|bright|colour|led|scene/, 'lamp'], [/battery|electricity|power|volt|current|energy|ele$|phase|relay/, 'power']];
+
+const baseOf = code => { const m = /^(.*?)_?(\d+)$/.exec(code); return NAMES[code] || !m || !NAMES[m[1]] ? [code.replace(/^colour_data.*/, 'colour_data'), 0] : [m[1], +m[2]]; };
+function nameOf(code) {
+  const [b, n] = baseOf(code), s = NAMES[b] || b.replace(/_/g, ' ').replace(/^./, x => x.toUpperCase());
+  return n ? s + ' ' + n : s;
+}
+const soft = s => /^.[a-ząćęłńóśźż]/.test(s) ? s[0].toLowerCase() + s.slice(1) : s; // „USB” zostaje wielkie
+const word = (code, v) => { const b = baseOf(code)[0]; const o = OWN[b]; v = String(v); return o && o[v] || WORDS[v] || (/^\d+$/.test(v) ? v : v.replace(/_/g, ' ').replace(/^./, x => x.toUpperCase())); };
+const UNITS = { '℃': '°', '°C': '°', C: '°', '℉': '°F', F: '°F', 'kW·h': 'kWh', 'kW.h': 'kWh', KWH: 'kWh', kwh: 'kWh', '度': 'kWh', '秒': 's', S: 's', '分钟': 'min', minute: 'min', minutes: 'min', '小时': 'h', '㎡': 'm²', 'ug/m3': 'µg/m³', '' : '' };
+// Jak pokazać liczbę: [przez ile podzielić, miejsca po przecinku, jednostka].
+function scaleOf(code, c) {
+  const u = c.u in UNITS ? UNITS[c.u] : c.u, s = Math.min(c.s || 0, 4), k = Math.pow(10, s);
+  if (u === 'mA') return [k * 1000, 2, 'A'];
+  if (u === 's' && /countdown/.test(code)) return [k * 60, 0, 'min'];
+  return [k, Math.min(s, 2), u];
+}
+// Jasność i barwa bez jednostki to dla człowieka procenty.
+const isShare = (code, c) => !c.u && c.b > 100 && /^(bright|temp_value|floodlight_light|fan_speed)/.test(code);
+const unit = (n, u) => u === '' || u === '°' || u === '°F' || u === '%' ? n + u : n + ' ' + u;
+function show(code, c, v) {
+  if (isShare(code, c)) return Math.round((v - c.a) / (c.b - c.a) * 100) + '%';
+  const [k, d, u] = scaleOf(code, c), x = v / k;
+  return unit(num(Math.abs(x) >= 100 ? String(Math.round(x)) : String(+x.toFixed(d))), u);
+}
+
+// Jeden odczyt albo ustawienie. base to to, co wspólne dla całego urządzenia.
+function piece(l, code, c, base, main) {
+  const v = val(l, code, c), what = nameOf(code);
+  if (v === undefined || v === null || v === '') { if (!c.seen) return []; } else if (!c.seen && c !== METER[code]) { c.seen = 1; seenNew = true; }
+  const e = Object.assign({}, base, { icon: main ? base.icon : (LOOKS.find(x => x[0].test(code)) || [0, base.icon])[1], levels: [], actions: [] });
+  if (!main) Object.assign(e, { id: base.id + '.' + code, name: base.name + ': ' + soft(what), part: what, label: what, of: ofWhich(l, base.id, code) });
+  const live = !!l.now, off = () => Object.assign(e, { state: 'offline', big: '', status: live ? tr('Brak danych') : l.why || tr('Brak połączenia') });
+  const none = v === undefined || v === null || v === '';
+  e.detail = c.w ? tr('ustawienie') : tr('odczyt');
+  // Zużycie sumuje panel z meldunków w sieci domowej. Bez nich zero wyglądałoby jak prawdziwy odczyt.
+  if (c.sum) return !(specs[l.id].sum || {})[code] && !(l.online && c.dp) ? [] : tally(l, code, c, e, what, live, off);
+  const word1 = s => { e.status = s; if (!main) { if (s.length < 6) e.big = s; else e.label = s; } };
+  if (c.t === 'B' && c.w) {
+    Object.assign(e, { kind: 'switch', detail: main ? tr('włącznik') : tr('ustawienie'), actions: TOGGLE, state: v ? 'on' : 'off', status: v ? tr('Włączone') : tr('Wyłączone') });
+  } else if (c.t === 'I') {
+    const pct = isShare(code, c), [k, , u] = scaleOf(code, c), g = pct ? (c.b - c.a) / 100 : k, z = pct ? c.a : 0;
+    Object.assign(e, { kind: c.w ? 'number' : 'value', state: 'info' });
+    if (!none) { e.big = e.status = show(code, c, v); if (/countdown/.test(code) && !(v > 0)) { e.big = ''; e.state = 'off'; e.status = tr('Nieustawiony'); } else if (/countdown/.test(code)) e.state = 'on'; }
+    if (c.w && c.b > c.a) {
+      const min = (c.a - z) / g, max = (c.b - z) / g;
+      e.levels = [{ id: 'set', label: what, value: none ? min : +((v - z) / g).toFixed(4), min, max: u === 'min' ? Math.min(max, 1439) : max, unit: pct ? '%' : u === '' ? ' ' : u, step: pct ? 5 : /countdown/.test(code) ? 5 : stepOf(c.d / g, min, max) }];
+    }
+  } else if (c.t === 'M') {
+    const bad = (c.r || []).filter((_, i) => v >> i & 1);
+    Object.assign(e, { kind: 'value', state: v ? 'on' : 'off' }); word1(v ? bad.join(', ') || tr('Jest usterka') : tr('Brak'));
+  } else if (c.t === 'S') {
+    if (code.startsWith('phase_')) return none ? [] : phase(code, e, v, what);
+    if (!c.w || none) return [];
+    Object.assign(e, { kind: 'number', state: 'info', big: Math.round(v.h || 0) + '°', status: Math.round(v.h || 0) + '°', levels: [{ id: 'set', label: what, value: v.h || 0, min: 0, max: 360, unit: '°', step: 15 }] });
+  } else {
+    const b = baseOf(code)[0], y = YES[b], yes = b === 'presence_state' ? String(v) !== 'none' : ONES.includes(String(v).toLowerCase()), many = c.w && (c.r || []).length > 1;
+    Object.assign(e, { kind: many ? 'choice' : 'value', state: y || c.t === 'B' ? yes ? 'on' : 'off' : 'info' });
+    if (!none) word1(y ? y[yes ? 0 : 1] : c.t === 'B' ? yes ? tr('Tak') : tr('Nie') : word(code, v));
+    if (many) e.actions = [{ id: 'next', label: tr('Następny') }].concat(c.r.map(x => ({ id: '=' + x, label: word(code, x), on: String(v) === x })));
+  }
+  return [!live || none ? off() : e];
+}
+const TOGGLE = [{ id: 'toggle', label: tr('Przełącz') }, { id: 'on', label: tr('Włącz') }, { id: 'off', label: tr('Wyłącz') }];
+// Ząbek pokrętła ma być odczuwalny: dla szerokich zakresów setna część, ale zawsze wielokrotność kroku urządzenia.
+const stepOf = (d, min, max) => d * Math.max(1, Math.round((max - min) / 100 / d));
+function tally(l, code, c, e, what, live, off) {
+  const m = (specs[l.id].sum || {})[code] || { day: '', now: 0, all: 0 }, out = [];
+  for (const [id, label, v] of [[e.id, tr('Energia dziś'), m.day === today() ? m.now : 0], [e.id + '-all', tr('Energia łącznie'), m.all]])
+    out.push(Object.assign({}, e, { id, name: e.part ? known[l.id].name + ': ' + soft(label) : e.name, part: e.part && label, label: e.part && label, kind: 'value', detail: tr('odczyt'), state: 'info', big: show(code, c, v), status: show(code, c, v) }, live ? {} : { state: 'offline', big: '', status: off().status }));
+  return out;
+}
+function phase(code, e, v, what) { // napięcie, natężenie i moc jednej fazy w ośmiu bajtach
+  let b; try { b = bytes.fromB64(String(v)); } catch (x) { return []; }
+  const at = b.length >= 17 && b[1] === 15 ? 2 : 0, n = (i, k) => { let x = 0; while (k--) x = x * 256 + b[at + i++]; return x; };
+  if (b.length < 8) return [];
+  return [['v', tr('napięcie'), num((n(0, 2) / 10).toFixed(0)) + ' V'], ['a', tr('natężenie'), num((n(2, 3) / 1000).toFixed(1)) + ' A'], ['w', tr('moc'), n(5, 3) + ' W']]
+    .map(([k, s, t]) => Object.assign({}, e, { id: e.id + '-' + k, name: e.name + ', ' + s, part: what + ': ' + s, label: what, kind: 'value', state: 'info', big: t, status: t }));
+}
+// Wyłącznik czasowy drugiego gniazda listwy należy do drugiego gniazda.
+function ofWhich(l, id, code) {
+  const m = /^(?:countdown|cur_power|cur_current|switch_inching)_?([2-8])$/.exec(code);
+  return m && l.sockets && l.sockets.includes(m[1]) ? id + '.' + m[1] : id;
+}
+
+let seenNew = false;
+const LEGACY = /^(switch|switch_[1-8]|switch_led|switch_led_1|bright_value|bright_value_v2|bright_value_1)$/;
+// Co jest samym urządzeniem, a co jego odczytem: { list: włączniki i lampy, main: kod, gdy ich nie ma, rest: kody odczytów }
+function shape(l, d, dps) {
+  const cs = codesOf(l.id, dps), list = parts(d, dps);
+  let rest = Object.keys(cs), main = null, blind = null;
+  const pick = cs.control && (cs.control.r || []).includes('open') && cs.control.w;
+  if (pick) {
+    blind = ['percent_state', 'percent_control', 'position'].filter(k => cs[k]);
+    rest = rest.filter(k => k !== 'control' && !blind.includes(k));
+  } else if (!list.length) main = PRIMARY.find(k => cs[k]) || rest.find(k => cs[k].t !== 'S' && cs[k].t !== 'M') || null;
+  if (list.length && !blind) rest = rest.filter(k => !LEGACY.test(k) && !(list[0].light && /^temp_value/.test(k)));
+  if (main) rest = rest.filter(k => k !== main);
+  const r = k => { const i = RANK.indexOf(baseOf(k)[0]); return (cs[k].w ? 1000 : 0) + (i < 0 ? 900 : i); };
+  return { cs, list: blind ? [] : list, main, blind, rest: rest.sort((a, b) => r(a) - r(b)).slice(0, 60) };
+}
+// Tuya liczy, ile rolety zasłania, a panel, ile jest otwarte; odwrócony silnik liczy tak samo jak panel.
+const opened = (l, cs, v) => (cs.control_back_mode && val(l, 'control_back_mode', cs.control_back_mode) === 'back') ? v : 100 - v;
+function cover(l, s, base) {
+  const pos = s.blind.filter(k => val(l, k, s.cs[k]) !== undefined)[0], v = pos && Math.round(opened(l, s.cs, show1(s.cs[pos], val(l, pos, s.cs[pos])))), go = val(l, 'control', s.cs.control);
+  const open = pos ? v > 0 : go !== 'close';
+  const e = Object.assign({}, base, { kind: 'switch', detail: tr('roleta'), icon: 'gate', state: open ? 'on' : 'off', status: pos ? v <= 0 ? tr('Zamknięte') : v >= 100 ? tr('Otwarte') : tr`Otwarte w ${v}%` : open ? tr('Otwarte') : tr('Zamknięte'),
+    actions: [{ id: 'toggle', label: tr('Otwórz lub zamknij') }, { id: 'open', label: tr('Otwórz') }, { id: 'close', label: tr('Zamknij') }, { id: 'stop', label: tr('Zatrzymaj') }], levels: [] });
+  if (pos && ['percent_control', 'position'].some(k => s.cs[k] && s.cs[k].w)) e.levels = [{ id: 'position', label: tr('Otwarcie'), value: v }];
+  return l.now ? e : Object.assign(e, { state: 'offline', status: l.why || tr('Brak połączenia') });
+}
+const show1 = (c, v) => c.b > c.a ? (v - c.a) / (c.b - c.a) * 100 : v;
+
 // ---- co widać na klawiszach ----
 
-const ICONS = { dj: 'lamp', dd: 'strip', xdd: 'lamp', fwd: 'lamp', dc: 'strip', pc: 'plug', cz: 'plug', kg: 'power', tdq: 'power', fs: 'fan', qn: 'heater', kt: 'snow' };
+const ICONS = { dj: 'lamp', dd: 'strip', xdd: 'lamp', fwd: 'lamp', dc: 'strip', pc: 'plug', cz: 'plug', kg: 'power', tdq: 'power', fs: 'fan', qn: 'heater', wk: 'heater', wkf: 'heater', rs: 'heater', kt: 'ac', ktkzq: 'ac', cs: 'drop', jsq: 'drop', kj: 'leaf', cl: 'gate', clkg: 'gate', ckmkzq: 'gate', mcs: 'gate', pir: 'shield', hps: 'shield', sj: 'drop', wsdcg: 'thermometer', qxj: 'thermometer', ywbj: 'alert', rqbj: 'alert', cobj: 'alert', co2bj: 'leaf', hjjcy: 'leaf', pm25: 'leaf', sp: 'camera', sd: 'vacuum', bh: 'kettle', kfj: 'coffee', ms: 'lock', zndb: 'power', dlq: 'power', mal: 'shield', sgbj: 'alert', sos: 'alert', sfkzq: 'drop', ggq: 'drop' };
 const LIGHTS = ['dj', 'dd', 'xdd', 'fwd', 'dc', 'tgq', 'fsd'];
 
 // Opisuje włączniki i ściemniacze na podstawie numerów punktów danych.
@@ -343,8 +599,15 @@ function parts(dev, dps) {
 const pct = (p, v) => Math.max(1, Math.min(100, Math.round((v - p.min) / (p.max - p.min) * 99 + 1)));
 const unpct = (p, v) => Math.round((Math.max(1, v) - 1) / 99 * (p.max - p.min) + p.min);
 
-let timer = null;
-function publish() { if (!timer) timer = setTimeout(() => { timer = null; publishNow(); }, 30); }
+// Mierniki przysyłają odczyty co sekundę, a opisanie kilkudziesięciu urządzeń trwa na Raspberry Pi Zero do pół sekundy.
+// Im dłużej trwa, tym rzadziej to robimy. Zaraz po poleceniu z klawisza nie czekamy.
+let timer = null, due = 0, slow = 0, hot = 0;
+function publish() {
+  const t = time.mono(), wait = t < hot ? 30 : Math.min(3000, Math.max(30, slow - t));
+  if (timer && due <= t + wait) return;
+  clearTimeout(timer); due = t + wait;
+  timer = setTimeout(() => { timer = null; const t = time.mono(); publishNow(); const end = time.mono(); slow = end + (end - t) * 7; }, wait);
+}
 function publishNow() {
   const out = [];
   let on = 0, all = 0;
@@ -352,20 +615,25 @@ function publishNow() {
     const d = known[id], l = links[id];
     if (!l) continue;
     const live = l.now;
-    if (d.sub && !(l.far && Object.keys(l.far.dps).length)) continue; // czujniki i inne, których panel nie obsługuje
+    const spec = specs[id] && specs[id].codes;
+    if (d.sub && !(l.far && Object.keys(l.far.dps).length) && !(spec && Object.keys(spec).length)) continue; // jeszcze nie wiadomo, co to jest
     all++;
     if (live) on++;
     // Gdy urządzenie zniknie z sieci, lista gniazd zostaje taka, jaka była.
     if (live && Object.keys(live).some(k => !(k in (d.last || {})))) { d.last = Object.assign({}, d.last, live); save(); }
     const dps = live || d.last || (l.far || {}).dps || {};
-    const list = parts(d, dps);
-    for (const p of list.length ? list : [{ dp: '1' }]) {
+    const s = shape(l, d, dps), cs = s.cs, base = { id, name: d.name, icon: d.icon || ICONS[d.category] || 'plug', link: l.online ? tr('Lokalnie') : live ? tr('Przez internet') : tr('Brak połączenia') };
+    l.sockets = s.list.length > 1 ? s.list.map(p => p.dp) : null;
+    const first = out.length;
+    if (s.blind) out.push(cover(l, s, base));
+    else if (s.main) out.push(...piece(l, s.main, cs[s.main], base, true));
+    for (const p of s.list.length ? s.list : s.blind || out.length > first ? [] : [{ dp: '1' }]) {
       const v = !!live && dps[p.dp] === true;
       const e = {
         id: p.dp === '1' || p.dp === '20' ? id : id + '.' + p.dp,
         name: p.many ? d.name + ' ' + p.dp : d.name, kind: p.light ? 'light' : 'switch', detail: p.light ? tr('lampa') : tr('gniazdko'),
         icon: d.icon || ICONS[d.category] || (p.light ? 'lamp' : 'plug'),
-        link: l.online ? tr('Lokalnie') : live ? tr('Przez internet') : tr('Brak połączenia'),
+        link: base.link,
         state: !live ? 'offline' : v ? 'on' : 'off', status: !live ? l.why || tr('Szukam w sieci') : v ? tr('Włączone') : tr('Wyłączone'),
         actions: [{ id: 'toggle', label: tr('Przełącz') }, { id: 'on', label: tr('Włącz') }, { id: 'off', label: tr('Wyłącz') }], levels: []
       };
@@ -373,13 +641,28 @@ function publishNow() {
         const n = pct(p, dps[p.level]);
         e.levels.push({ id: 'brightness', label: tr('Jasność'), value: v ? n : 0 });
         if (v) { e.big = n + '%'; e.status = tr('Włączone, ') + n + '%'; }
+      } else if (!p.light && p.dp === '1' && cs.temp_set && cs.temp_set.w && val(l, 'temp_set', cs.temp_set) !== undefined) {
+        const c = cs.temp_set, set = val(l, 'temp_set', c), k = scaleOf('temp_set', c)[0], room = cs.temp_current && val(l, 'temp_current', cs.temp_current);
+        Object.assign(e, { kind: 'climate', detail: tr('ogrzewanie i chłodzenie') });
+        e.levels.push({ id: 'temp', label: tr('Temperatura'), value: set / k, min: c.a / k, max: c.b / k, unit: '°', step: c.d / k });
+        if (v) { e.big = show('temp_set', c, set); e.status = tr('Włączone') + tr(' do ') + e.big; }
+        if (live && room !== undefined) e.status += tr(', w pokoju ') + show('temp_current', cs.temp_current, room);
       } else if (v && typeof dps[19] === 'number' && !p.many) {
         const w = dps[19] / 10;
         e.status = tr('Włączone, ') + (w < 10 ? num(w.toFixed(1)) : Math.round(w)) + ' W';
       }
+      const warm = p.light && p.dp !== '2' && Object.keys(cs).find(k => /^temp_value/.test(k) && cs[k].w && cs[k].b > cs[k].a);
+      if (warm && val(l, warm, cs[warm]) !== undefined) e.levels.push({ id: 'warmth', label: tr('Ciepło światła'), value: 100 - Math.round((val(l, warm, cs[warm]) - cs[warm].a) / (cs[warm].b - cs[warm].a) * 100) });
       out.push(e);
     }
+    const whole = out[first];
+    if (!whole) continue;
+    for (const k of s.rest) out.push(...piece(l, k, cs[k], Object.assign({}, base, { id: whole.id, icon: whole.icon }), false));
+    // Naciśnięcie klawisza z temperaturą pokazuje na zmianę wilgotność.
+    const wet = /temp/.test(s.main) && out.slice(first).find(e => e.of && e.kind === 'value' && /humidity/.test(e.id));
+    if (wet) { whole.swap = wet.id; wet.swap = whole.id; }
   }
+  if (seenNew) { seenNew = false; saveSpecs(); }
   for (const id in seen) if (!known[id]) out.push({ id, name: 'Tuya ' + id.slice(-5), kind: 'switch', detail: id, icon: 'key', state: 'offline', link: seen[id].ip, status: tr('Czeka na klucz'), label: tr('Brak klucza') });
   entities.set(out);
   const n = all, k = Object.keys(seen).filter(x => !known[x]).length;
@@ -481,9 +764,10 @@ function take(list, home) {
   }
   save(); connect();
   if (account) for (const d of list) heard(d);
-  const more = list.filter(d => d.sub && links[d.id] && links[d.id].far && Object.keys(links[d.id].far.dps).length).length, sub = list.filter(d => d.sub).length - more;
+  const sub = list.filter(d => d.sub && home).length;
+  study();
   hurry(); publish();
-  return tr`Znalezione urządzenia: ${n + more}. Łączę się z nimi.` + (sub ? tr` Pominięto czujniki i inne urządzenia za bramką: ${sub}.` : '');
+  return tr`Znalezione urządzenia: ${n + sub}. Łączę się z nimi i sprawdzam, co potrafią.`;
 }
 
 // Logowanie kodem QR w aplikacji Smart Life albo Tuya Smart. Tą drogą łączy się z Tuya Home Assistant,
@@ -590,6 +874,38 @@ const target = id => {
   const p = parts(l.dev, l.now || l.dps).find(x => dp ? x.dp === dp : x.dp === '1' || x.dp === '20') || { dp: dp || '1' };
   return { l, p };
 };
+// Odczyt albo ustawienie, którego dotyczy polecenie; null, gdy to zwykły włącznik albo lampa.
+function spot(id) {
+  const [dev, sub] = id.split('.'), l = links[dev];
+  if (!l) return null;
+  const s = shape(l, l.dev, l.now || l.dev.last || {});
+  if (sub && !/^\d+$/.test(sub)) return s.cs[sub] ? { l, s, code: sub, c: s.cs[sub] } : null;
+  return s.blind ? { l, s } : s.main ? { l, s, code: s.main, c: s.cs[s.main] } : { l, s, plain: true };
+}
+async function change({ l, s, code, c }, what) {
+  if (!code) {
+    const pos = s.blind.find(k => val(l, k, s.cs[k]) !== undefined), now = val(l, 'control', s.cs.control);
+    const open = pos ? opened(l, s.cs, show1(s.cs[pos], val(l, pos, s.cs[pos]))) > 0 : now !== 'close';
+    return tune(l, { control: what === 'toggle' ? open ? 'close' : 'open' : what });
+  }
+  const v = val(l, code, c);
+  if (c.t === 'B') return tune(l, { [code]: what === 'toggle' ? !v : what === 'on' });
+  if (c.t !== 'E' || !c.r) throw new Error(tr('Tego się nie da przełączyć'));
+  return tune(l, { [code]: what === 'next' ? c.r[(c.r.indexOf(String(v)) + 1) % c.r.length] : what.slice(1) });
+}
+async function dial({ l, s, code, c }, v) {
+  if (!code) {
+    const k = ['percent_control', 'position'].find(k => s.cs[k] && s.cs[k].w);
+    return tune(l, { [k]: Math.round(s.cs[k].a + opened(l, s.cs, v) / 100 * ((s.cs[k].b || 100) - s.cs[k].a)) });
+  }
+  if (c.t === 'S') {
+    const was = val(l, code, c) || {}, top = /v2|hsv/.test(code) ? 1000 : 255, want = { [code]: { h: Math.round(v) % 360, s: was.s > 0 ? was.s : top, v: was.v > 0 ? was.v : top } };
+    const m = s.cs.work_mode;
+    return tune(l, m && m.w && (m.r || []).includes('colour') && val(l, 'work_mode', m) !== 'colour' ? Object.assign({ work_mode: 'colour' }, want) : want);
+  }
+  const share = isShare(code, c), raw = share ? c.a + v / 100 * (c.b - c.a) : v * scaleOf(code, c)[0], d = c.d || 1;
+  await tune(l, { [code]: Math.max(c.a, Math.min(c.b, Math.round(raw / d) * d)) });
+}
 
 module.exports = {
   async start() {
@@ -600,10 +916,18 @@ module.exports = {
     connect(); hurry(); search(); watchAccount();
   },
   async action(id, what) {
+    hot = time.mono() + 2000;
+    const x = spot(id);
+    if (x && !x.plain) return change(x, what);
     const { l, p } = target(id);
     await l.set({ [p.dp]: what === 'on' ? true : what === 'off' ? false : !(l.now || {})[p.dp] });
   },
-  async level(id, _, v) {
+  async level(id, kind, v) {
+    hot = time.mono() + 2000;
+    const x = spot(id);
+    if (x && !x.plain) return dial(x, v);
+    if (x && kind === 'temp') return dial({ l: x.l, s: x.s, code: 'temp_set', c: x.s.cs.temp_set }, v);
+    if (x && kind === 'warmth') { const k = Object.keys(x.s.cs).find(k => /^temp_value/.test(k)); return dial({ l: x.l, s: x.s, code: k, c: x.s.cs[k] }, 100 - v); }
     const { l, p } = target(id);
     if (!p.level) throw new Error(tr('Tego urządzenia nie da się ściemniać'));
     if (v <= 0) return l.set({ [p.dp]: false });
@@ -628,7 +952,7 @@ module.exports = {
     if (!id) throw new Error(tr('Wpisz ID urządzenia'));
     if (step === 'forget') {
       if (!known[id]) throw new Error(tr('Nie mam takiego urządzenia'));
-      delete known[id]; save(); connect();
+      delete known[id]; delete specs[id]; save(); saveSpecs(); connect();
       return { message: tr('Usunięto.') };
     }
     const key = String(input.key || '').trim();

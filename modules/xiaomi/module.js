@@ -8,7 +8,8 @@ const since = (t, ms) => t > now() - ms && t < now() + 60000; // zapisany czas b
 
 let auth = store.get('auth');           // {userId, cUserId, passToken, ssecurity, token}
 let devices = store.get('devices') || []; // [{did, name, model, region, token, ip, key, map, online}]
-const maps = store.get('maps2') || {};   // model → {prop: {nazwa: [siid, piid]}, act: {...}, list: {...}}
+const maps = store.get('maps3') || {};   // model → {prop: {nazwa: [siid, piid]}, act: {...}, list: {...}, more: {siid_piid: odczyt}}
+let scenes = store.get('scenes') || []; // sceny uruchamiane ręcznie w aplikacji: [{id, name, home, owner, region}]
 // Urządzenie dodane w aplikacji od nowa ma inny numer i klucz. Klawisze znają ten pierwszy, więc zostaje w pamięci na stałe.
 const ids = store.get('ids') || {};     // mac → numer, pod którym urządzenie jest na klawiszach
 for (const d of devices) if (d.mac && !ids[d.mac]) ids[d.mac] = d.id || d.did;
@@ -55,11 +56,11 @@ function readSpec(spec) { // MIoT-Spec → nasza mapa
       if (k && vacuum && !m.act[k]) m.act[k] = id;
     }
   }
+  m.more = readMore(services, m);
   return m;
 }
 let nomap = false; // nie udało się pobrać opisu któregoś modelu, więc warto spróbować jeszcze raz
 async function mapFor(d) {
-  if (MAPS[d.model]) return MAPS[d.model];
   if (maps[d.model]) return maps[d.model];
   const get = async u => { const r = await http({ url: 'https://miot-spec.org/miot-spec-v2/' + u, timeout: 40000 }); if (r.status !== 200) throw new Error(tr('Serwer opisów odpowiedział ') + r.status); return r.body; };
   try {
@@ -69,10 +70,12 @@ async function mapFor(d) {
       if (at < 0) throw Object.assign(new Error(tr('nieznany model')), { final: true });
       urn = (/"type":"([^"]+)"/.exec(s.slice(s.lastIndexOf('{', at), s.indexOf('}', at))) || [])[1];
     }
-    maps[d.model] = readSpec(JSON.parse(await get('instance?type=' + encodeURIComponent(urn))));
-    store.set('maps2', maps);
+    const m = readSpec(JSON.parse(await get('instance?type=' + encodeURIComponent(urn)))), own = MAPS[d.model];
+    if (own) for (const k of ['prop', 'act', 'list']) Object.assign(m[k], own[k]);
+    maps[d.model] = m;
+    store.set('maps3', maps); store.set('maps2', null);
     return maps[d.model];
-  } catch (e) { if (!e.final) nomap = true; log(d.model + ':', e.message); return /\.camera\./.test(d.model) ? { prop: { on: [2, 1] }, act: {}, list: {} } : null; }
+  } catch (e) { if (MAPS[d.model]) return MAPS[d.model]; if (!e.final) nomap = true; log(d.model + ':', e.message); return /\.camera\./.test(d.model) ? { prop: { on: [2, 1] }, act: {}, list: {} } : null; }
 }
 
 // ---- chmura ----
@@ -119,18 +122,25 @@ async function loadDevices() {
   const mine = auth; // po wylogowaniu wynik jest już niczyj
   const found = {};
   let error = null, answered = false;
+  const played = [];
   const silent = {}; // regiony, które nie odpowiedziały; ich urządzenia zostają z poprzedniego razu
   await Promise.all(REGIONS.map(async region => {
-    const add = d => { if (d && d.did && !/^(lumi|group)\./.test(d.did)) found[d.did] = Object.assign(found[d.did] || {}, { did: String(d.did), name: d.name, model: d.model, region, token: d.token, ip: d.localip, mac: String(d.mac || '').toLowerCase().replace(/:/g, ''), online: d.isOnline !== false, urn: d.spec_type }); };
+    const add = d => { if (d && d.did && !/^group\./.test(d.did)) found[d.did] = Object.assign(found[d.did] || {}, { did: String(d.did), name: d.name, model: d.model, region, token: d.token, ip: d.localip, mac: String(d.mac || '').toLowerCase().replace(/:/g, ''), online: d.isOnline !== false, urn: d.spec_type }); };
     try {
       ((await cloud(region, 'home/device_list', { getVirtualModel: false, getHuamiDevices: 1, get_split_device: false, support_smart_home: true })).list || []).forEach(add);
       answered = true;
       const homes = await cloud(region, 'v2/homeroom/gethome', { fg: true, fetch_share: true, fetch_share_dev: true, limit: 300, app_ver: 7 });
-      for (const h of homes.homelist || []) ((await cloud(region, 'v2/home/home_device_list', { home_owner: h.uid || +auth.userId, home_id: +h.id, limit: 200, get_split_device: true, support_smart_home: true })).device_info || []).forEach(add);
+      for (const h of homes.homelist || []) {
+        ((await cloud(region, 'v2/home/home_device_list', { home_owner: h.uid || +auth.userId, home_id: +h.id, limit: 200, get_split_device: true, support_smart_home: true })).device_info || []).forEach(add);
+        // Sceny uruchamiane ręcznie, np. sprzątanie wybranego pokoju. Gdy konto ich nie poda, urządzenia działają dalej.
+        const list = await cloud(region, 'appgateway/miot/appsceneservice/AppSceneService/GetSimpleSceneList', { app_version: 12, get_type: 2, home_id: String(h.id), owner_uid: h.uid || +auth.userId }).catch(() => { played.push(...scenes.filter(x => x.region === region && x.home === String(h.id))); return null; });
+        for (const x of list && list.manual_scene_info_list || []) if (x.scene_id && x.name) played.push({ id: String(x.scene_id), name: String(x.name), home: String(h.id), owner: h.uid || +auth.userId, region });
+      }
     } catch (e) { error = e; silent[region] = true; if (region === 'de' || region === 'cn') log(region + ':', e.message); }
   }));
   if (!answered) throw error || new Error(tr('Chmura Xiaomi nie odpowiada'));
   for (const d of devices) if (silent[d.region] && !found[d.did]) found[d.did] = d;
+  const plays = played.concat(scenes.filter(x => silent[x.region] && !played.some(y => y.id === x.id)));
   const out = Object.values(found);
   nomap = false;
   const taken = {}; // różne czujniki miewają na koncie ten sam adres, więc adres nie mówi, że to ten sam czujnik
@@ -148,7 +158,8 @@ async function loadDevices() {
   }
   if (!auth || mine && mine.userId !== auth.userId) return;
   const fresh = out.some(d => isBlt(d) && !devices.some(x => x.did === d.did));
-  devices = out.filter(d => d.map && Object.keys(d.map.prop).length);
+  devices = out.filter(d => d.map && Object.keys(d.map.prop).length + Object.keys(d.map.more || {}).length);
+  scenes = plays; store.set('scenes', scenes);
   store.set('devices', devices); store.set('ids', ids);
   for (const k in tried) delete tried[k];
   listen(); if (fresh) eager(20);
@@ -195,6 +206,102 @@ async function lan(d, method, params) {
   }
 }
 
+// ---- pozostałe odczyty i ustawienia z opisu modelu ----
+
+const NAMES = {
+  'battery-level': tr('Bateria'), 'charging-state': tr('Ładowanie'), 'motion-state': tr('Ruch'), 'contact-state': tr('Otwarcie'), 'submersion-state': tr('Zalanie'), 'occupancy-status': tr('Obecność'), illumination: tr('Oświetlenie'), 'no-one-duration': tr('Czas bez ruchu'), temperature: tr('Temperatura'), 'relative-humidity': tr('Wilgotność'), 'atmospheric-pressure': tr('Ciśnienie'),
+  'pm2.5-density': tr('Pył PM2,5'), 'pm10-density': tr('Pył PM10'), 'co2-density': tr('Dwutlenek węgla'), 'tvoc-density': tr('Lotne związki'), 'hcho-density': tr('Formaldehyd'), 'air-quality': tr('Jakość powietrza'),
+  'electric-power': tr('Pobór mocy'), 'power-consumption': tr('Zużycie energii'), voltage: tr('Napięcie'), 'electric-current': tr('Natężenie'), 'surge-power': tr('Pobór mocy'),
+  status: tr('Stan pracy'), fault: tr('Usterka'), mode: tr('Tryb'), 'fan-level': tr('Nawiew'), 'suction-level': tr('Siła ssania'), 'speed-level': tr('Prędkość'), 'target-temperature': tr('Ustawiona temperatura'), 'target-humidity': tr('Ustawiona wilgotność'), 'water-level': tr('Poziom wody'), 'sweep-type': tr('Rodzaj sprzątania'), 'sweep-mop-type': tr('Rodzaj sprzątania'), 'mop-status': tr('Mop'), 'cleaning-area': tr('Sprzątnięta powierzchnia'), 'cleaning-time': tr('Czas sprzątania'), 'clean-area': tr('Sprzątnięta powierzchnia'), 'clean-time': tr('Czas sprzątania'), 'total-clean-area': tr('Powierzchnia łącznie'), 'total-clean-time': tr('Czas łącznie'), 'total-clean-count': tr('Liczba sprzątań'),
+  'filter-life-level': tr('Filtr'), 'filter-left-time': tr('Filtr wystarczy na'), 'filter-used-time': tr('Filtr pracuje już'), 'brush-life-level': tr('Szczotka'), 'brush-left-time': tr('Szczotka wystarczy na'), 'mop-life-level': tr('Mop'),
+  volume: tr('Głośność'), mute: tr('Wyciszenie'), alarm: tr('Dźwięk'), anion: tr('Jonizator'), uv: tr('Lampa UV'), heater: tr('Grzanie'), eco: tr('Tryb Eco'), 'sleep-mode': tr('Tryb nocny'), 'horizontal-swing': tr('Ruch na boki'), 'vertical-swing': tr('Ruch góra–dół'), 'horizontal-angle': tr('Kąt ruchu'), 'physical-controls-locked': tr('Blokada przed dziećmi'), 'current-physical-control-lock': tr('Blokada przed dziećmi'), 'countdown-time': tr('Wyłącznik czasowy'), 'off-delay-time': tr('Wyłącznik czasowy'), 'delay-time': tr('Wyłącznik czasowy'), 'color-temperature': tr('Barwa bieli'), color: tr('Kolor'), brightness: tr('Jasność'),
+  'night-shot': tr('Widzenie w nocy'), 'recording-mode': tr('Tryb nagrywania'), 'time-watermark': tr('Data na obrazie'), 'image-rollover': tr('Obrót obrazu'), 'wdr-mode': tr('Szeroki zakres światła'), 'glimmer-full-color': tr('Kolor przy słabym świetle'), 'motion-tracking': tr('Śledzenie ruchu'), 'detection-sensitivity': tr('Czułość na ruch'), 'alarm-interval': tr('Przerwa między powiadomieniami'), 'default-power-on-state': tr('Stan po zaniku prądu')
+};
+const PLACES = { 'indicator-light': tr('Kontrolka'), screen: tr('Ekran'), 'ambient-light': tr('Podświetlenie'), light: tr('Światło'), 'night-light': tr('Lampka nocna'), alarm: tr('Dźwięk'), anion: tr('Jonizator'), 'physical-controls-locked': tr('Blokada przed dziećmi'), 'physical-control-locked': tr('Blokada przed dziećmi'), 'no-disturb': tr('Nie przeszkadzać'), switch: tr('Włącznik'), usb: 'USB' }; // czego dotyczy zwykłe „włączone”
+const WORDS = {
+  off: tr('Wyłączone'), on: tr('Włączone'), auto: tr('Automatycznie'), none: tr('Brak'), low: tr('Niski'), middle: tr('Średni'), medium: tr('Średni'), high: tr('Wysoki'), hight: tr('Wysoki'), silent: tr('Cichy'), quiet: tr('Cichy'), basic: tr('Zwykły'), standard: tr('Zwykły'), normal: tr('Zwykły'), strong: tr('Mocny'), turbo: 'Turbo', max: tr('Mocny'), sleep: tr('Noc'), favorite: tr('Ulubiony'), manual: tr('Ręcznie'), idle: tr('Czeka'), paused: tr('Pauza'), heat: tr('Grzanie'), cool: tr('Chłodzenie'), dry: tr('Osuszanie'), fan: tr('Nawiew'),
+  charging: tr('Ładuje się'), 'not charging': tr('Nie ładuje się'), 'not chargeable': tr('Nie ładuje się'), 'continue record': tr('Cały czas'), 'dynamic record': tr('Gdy coś się dzieje'), 'stop record': tr('Bez nagrywania'), sweep: tr('Odkurzanie'), mop: tr('Mopowanie'), 'sweep and mop': tr('Odkurzanie i mopowanie'), 'sweep mop': tr('Odkurzanie i mopowanie'), 'no faults': tr('Brak'), 'no fault': tr('Brak'), excellent: tr('Bardzo dobra'), good: tr('Dobra'), moderate: tr('Średnia'), poor: tr('Zła'), 'has one': tr('Ktoś jest'), 'no one': tr('Nikogo nie ma'), default: tr('Jak przedtem'), memory: tr('Jak przedtem')
+};
+const YES = { 'motion-state': [tr('Ruch'), tr('Bez ruchu')], 'contact-state': [tr('Zamknięte'), tr('Otwarte')], 'submersion-state': [tr('Zalanie!'), tr('Sucho')] };
+const LOOKS = [[/temperature$/, 'thermometer'], [/humid|water|submersion|mop/, 'drop'], [/motion|occup|no-one|record|detect|alarm-int/, 'shield'], [/contact/, 'gate'], [/time|delay/, 'timer'], [/lock/, 'lock'], [/volume|mute|alarm/, 'volume'], [/density|air-q|filter|anion/, 'leaf'], [/fan|swing|angle|suction|speed/, 'fan'], [/light|bright|color|night-shot/, 'lamp'], [/image|water?mark|wdr/, 'camera'], [/fault/, 'alert'], [/batter|power|volt|current|charg/, 'power']];
+const FIRST = ['contact-state', 'motion-state', 'occupancy-status', 'submersion-state', 'pm2.5-density', 'co2-density', 'illumination', 'electric-power', 'status', 'mode'];
+const RANK = Object.keys(NAMES);
+const tidy = s => String(s).replace(/[-_]/g, ' ').trim().replace(/^./, x => x.toUpperCase());
+const soft = s => /^.[a-ząćęłńóśźż]/.test(s) ? s[0].toLowerCase() + s.slice(1) : s;
+function called(x) { // nazwa odczytu; x to wpis z opisu modelu
+  if (x.n === 'on') return PLACES[x.s] || tidy(x.sd || x.s);
+  const brush = /brush/.test(x.n + x.s) && /side|edge/i.test(x.sd || '') ? tr(' boczna') : '';
+  if (x.n === 'brush-life-level' && brush) return tr('Szczotka boczna');
+  const s = NAMES[x.n] || tidy(x.d || x.n), where = ['brightness', 'mode', 'color'].includes(x.n) && PLACES[x.s];
+  return (where && x.s !== 'light' ? where + ': ' + soft(s) : s) + (x.n === 'brush-left-time' && brush ? brush : '');
+}
+// Z opisu modelu bierze wszystko, co ma wartość do pokazania; czego moduł używa osobno, tego nie powtarza.
+function readMore(services, m) {
+  const used = Object.entries(m.prop).filter(([k]) => !['fan', 'led'].includes(k)).map(([, p]) => p.join('_')), names = {}, out = {};
+  for (const s of services) {
+    const sn = s.type.split(':')[3];
+    if (sn === 'device-information') continue;
+    for (const p of s.properties || []) {
+      const raw = p.type.split(':')[3], told = String(p.description || '').toLowerCase().replace(/[^a-z0-9.]+/g, '-'), n = !NAMES[raw] && NAMES[told] ? told : raw, key = s.iid + '_' + p.iid, f = p.format, own = p.type.startsWith('urn:miot-spec-v2:'), list = p['value-list'];
+      if (!(p.access || []).includes('read') || used.includes(key) || !/^(bool|u?int\d+|float)$/.test(f)) continue;
+      const w = p.access.includes('write') ? 1 : 0;
+      // Producenci dopisują też właściwości techniczne; z ich własnych zostają te, które da się nazwać albo zmierzyć.
+      if (!own && !NAMES[n] && !(list && w) && !/life|left|level|area|count|volume|percent/.test(n) && p.unit !== 'percentage') continue;
+      if (f !== 'bool' && !list && !p['value-range'] && !p.unit) continue;
+      const x = { p: [s.iid, p.iid], s: sn, n, t: f === 'bool' ? 'B' : list ? 'E' : 'I' };
+      if (w) x.w = 1;
+      if (p.unit && p.unit !== 'none') x.u = p.unit;
+      if (list) x.l = list.map(v => [v.value, v.description]);
+      if (p['value-range']) x.r = p['value-range'];
+      if (s.description) x.sd = s.description.slice(0, 40);
+      if (!NAMES[n] && p.description) x.d = p.description.slice(0, 40);
+      const label = called(x);
+      names[label] = (names[label] || 0) + 1;
+      if (names[label] > 1) x.no = names[label];
+      out[key] = x;
+      if (Object.keys(out).length >= 50) return out;
+    }
+  }
+  return out;
+}
+const UNITS = { percentage: '%', celsius: '°', minutes: 'min', minute: 'min', hours: 'h', hour: 'h', seconds: 's', second: 's', days: 'dni', day: 'dni', watt: 'W', kelvin: 'K', lux: 'lx', arcdegrees: '°', 'μg/m3': 'µg/m³', 'ug/m3': 'µg/m³', 'm3': 'm³', square_meter: 'm²', 'square meter': 'm²' };
+const unitOf = x => x.u === undefined ? '' : x.u === 'days' || x.u === 'day' ? tr('dni') : UNITS[x.u] || x.u;
+const unit = (n, u) => u === '' || u === '°' || u === '%' ? n + u : n + ' ' + u;
+const hue = rgb => { const r = rgb >> 16 & 255, g = rgb >> 8 & 255, b = rgb & 255, hi = Math.max(r, g, b), d = hi - Math.min(r, g, b); return !d ? 0 : Math.round(60 * (hi === r ? (g - b) / d + 6 : hi === g ? (b - r) / d + 2 : (r - g) / d + 4)) % 360; };
+const rgb = h => [5, 3, 1].reduce((sum, n) => { const k = (n + h / 60) % 6; return sum * 256 + Math.round(255 * (1 - Math.max(0, Math.min(k, 4 - k, 1)))); }, 0);
+const moreKey = ent => (/\.x(\d+_\d+)$/.exec(ent) || [])[1];
+// Jeden odczyt albo ustawienie; whole mówi, że to samo urządzenie, a nie jego część.
+function extra(d, key, x, parent, whole) {
+  const v = (st(eid(d)).x || {})[key], name = called(x) + (x.no ? ' ' + x.no : '');
+  if (v === undefined || v === null) return null;
+  const e = { kind: 'value', state: 'info', detail: x.w ? tr('ustawienie') : tr('odczyt'), icon: (LOOKS.find(l => l[0].test(x.n === 'on' ? x.s : x.n)) || [0, parent.icon])[1] };
+  if (!whole) Object.assign(e, { name: d.name + ': ' + soft(name), part: name, label: name, of: parent.id });
+  const say = s => { e.status = s; if (!whole) { if (s.length < 6) e.big = s; else e.label = s; } };
+  if (x.t === 'B') {
+    const yes = YES[x.n], on = x.n === 'contact-state' ? !v : !!v;
+    e.state = on ? 'on' : 'off';
+    if (x.w) Object.assign(e, { kind: 'switch', status: v ? tr('Włączone') : tr('Wyłączone'), actions: TG });
+    else say(yes ? yes[v ? 0 : 1] : v ? tr('Tak') : tr('Nie'));
+  } else if (x.t === 'E') {
+    const say1 = l => WORDS[String(l).toLowerCase().replace(/[-_]/g, ' ')] || tidy(l), cur = x.l.find(l => l[0] === v);
+    say(cur ? say1(cur[1]) : String(v));
+    if (x.w && x.l.length > 1) Object.assign(e, { kind: 'choice', actions: [{ id: 'next', label: tr('Następny') }].concat(x.l.map(l => ({ id: '=' + l[0], label: say1(l[1]), on: l[0] === v }))) });
+  } else if (x.n === 'color') {
+    const h = hue(v);
+    Object.assign(e, { big: h + '°', status: h + '°' }, x.w ? { kind: 'number', levels: [{ id: 'set', label: name, value: h, min: 0, max: 360, unit: '°', step: 15 }] } : {});
+  } else {
+    const u = unitOf(x), n = typeof v === 'number' ? v : +v || 0;
+    e.big = e.status = unit(num(Math.round(n * 10) / 10), u);
+    if (x.w && x.r && x.r[1] > x.r[0]) {
+      const [min, max, step] = x.r, d = step || 1;
+      Object.assign(e, { kind: 'number', levels: [{ id: 'set', label: name, value: n, min, max, unit: u || ' ', step: d * Math.max(1, Math.round((max - min) / 100 / d)) }] });
+    }
+  }
+  return e;
+}
+const mainOf = more => FIRST.map(n => Object.keys(more).find(k => more[k].n === n)).find(Boolean) || order(more)[0];
+const order = m => { const r = k => { const i = RANK.indexOf(m[k].n); return (m[k].w ? 1000 : 0) + (i < 0 ? 900 : i); }; return Object.keys(m).sort((a, b) => r(a) - r(b)); };
+
 // ---- odczyt i polecenia ----
 const eid = d => d.id || d.did; // tak urządzenie nazywa się na klawiszach
 const st = did => state[did] = state[did] || { v: {}, at: {}, hold: {}, seen: 0, ble: 0, born: time.mono() };
@@ -203,6 +310,8 @@ function take(d, list, via) {
   const s = st(eid(d)), names = Object.keys(d.map.prop);
   let any = false;
   for (const r of list || []) {
+    const key = r.siid + '_' + r.piid, x = s.x = s.x || {};
+    if (d.map.more && d.map.more[key] && good(r)) { if (!(s.hold[key] > now())) x[key] = r.value; any = any || lean(d); }
     const n = names.find(k => d.map.prop[k][0] === r.siid && d.map.prop[k][1] === r.piid);
     if (n === 'temperature') s.code = good(r) ? 0 : r.code;
     if (!n || !good(r)) continue;
@@ -212,7 +321,37 @@ function take(d, list, via) {
   if (any) { s.seen = now(); s.via = via; }
   return any;
 }
-const reads = d => Object.values(d.map.prop).map(p => ({ did: d.did, siid: p[0], piid: p[1] }));
+// Urządzenie, którego główny odczyt wynika tylko z opisu modelu; baterię może mieć osobno.
+const lean = d => !['on', 'motion', 'temperature', 'humidity'].some(k => d.map.prop[k]) && !isVac(d);
+const ask = (d, p) => ({ did: d.did, siid: p[0], piid: p[1] });
+const reads = d => Object.values(d.map.prop).map(p => ask(d, p)).concat(lean(d) ? extras(d, mainOf(d.map.more || {})).slice(0, 8) : []);
+const extras = (d, first) => order(d.map.more || {}).sort((a, b) => (b === first) - (a === first)).map(k => ask(d, d.map.more[k].p));
+// Reszta odczytów zmienia się rzadko, więc panel pyta o nie co kilka minut i po małym kawałku.
+async function deep(which) {
+  const far = [];
+  await Promise.all(devices.filter(which).map(async d => {
+    const all = extras(d);
+    try { for (let i = 0; i < all.length; i += 12) take(d, await lan(d, 'get_properties', all.slice(i, i + 12)), 'lan'); } catch (e) { if (all.length) far.push(d); }
+  }));
+  if (auth) for (const region of new Set(far.map(d => d.region))) {
+    const some = far.filter(d => d.region === region), all = some.flatMap(extras);
+    try {
+      for (let i = 0; i < all.length; i += 60) {
+        const got = await cloud(region, 'miotspec/prop/get', { params: all.slice(i, i + 60) });
+        for (const d of some) take(d, (got || []).filter(x => String(x.did) === d.did), 'cloud');
+      }
+    } catch (e) { log(tr('odczyty Xiaomi:'), e.message || e); }
+  }
+  publish();
+}
+async function setMore(d, key, value) {
+  const [siid, piid] = d.map.more[key].p, p = [{ did: d.did, siid, piid, value }];
+  await either(d, 'set_properties', 'prop/set', p, p);
+  const s = st(eid(d)); (s.x = s.x || {})[key] = value; s.hold[key] = now() + 6000; publish();
+}
+async function play(x) {
+  await cloud(x.region, 'appgateway/miot/appsceneservice/AppSceneService/NewRunScene', { scene_id: x.id, scene_type: 2, phone_id: 'null', home_id: x.home, owner_uid: x.owner });
+}
 const isVac = d => !!(d.map.act.start || d.map.prop.status);
 async function poll(which) {
   const rest = [];
@@ -438,21 +577,28 @@ const shown = v => num(Math.round(v * 10) / 10).replace('-', '−');
 const sensor = d => !!d.map.prop.temperature && !d.map.prop.on && !isVac(d); // rzadko się odzywa, bo oszczędza baterię
 const alive = (d, s) => since(s.seen, sensor(d) ? s.via === 'hub' ? QUIET : 5400000 : 300000);
 
+const TG = [{ id: 'toggle', label: tr('Przełącz') }, { id: 'on', label: tr('Włącz') }, { id: 'off', label: tr('Wyłącz') }];
 const pct = (m, v) => { const [lo, hi] = m.list.brightnessRange || [1, 100]; return Math.round(Math.max(0, (v || 0) - lo) * 100 / (hi - lo)); };
 function publish() {
-  const out = [], TG = [{ id: 'toggle', label: tr('Przełącz') }, { id: 'on', label: tr('Włącz') }, { id: 'off', label: tr('Wyłącz') }];
+  const out = [];
   let ok = 0;
   for (const d of devices) {
     const s = st(eid(d)), v = s.v, up = alive(d, s), m = d.map;
     if (up) ok++;
     const id = eid(d), base = { name: d.name, link: up ? { lan: tr('Lokalnie'), ble: 'Bluetooth', hub: tr('Przez bramkę Xiaomi'), cloud: tr('Przez internet') }[s.via] : tr('Brak połączenia') }, off = { state: 'offline', status: sensor(d) ? silence(d, s) : tr('Brak odpowiedzi'), big: '' };
-    const add = (id, x) => out.push(Object.assign({ id }, base, x, up ? {} : off));
+    const first = out.length, add = (id, x) => out.push(Object.assign({ id }, base, x, up ? {} : off));
+    const more = m.more || {}, rest = skip => { // odczyty należą do pierwszego wpisu tego urządzenia
+      const parent = out[first]; if (!parent) return;
+      if (v.battery !== undefined) add(id + '.b', { name: d.name + tr(': bateria'), part: tr('Bateria'), of: parent.id, label: d.name, kind: 'value', icon: 'power', detail: tr('odczyt'), state: 'info', big: v.battery + '%', status: tr`Bateria ${v.battery}%` });
+      for (const k of order(more)) { const e = k !== skip && extra(d, k, more[k], parent); if (e) add(id + '.x' + k, e); }
+    };
+    const inside = (e, part) => out.length > first ? Object.assign(e, { of: out[first].id, part }) : e;
     const bat = v.battery !== undefined ? tr`bateria ${v.battery}%` : '';
     if (isVac(d)) {
       const [, text, on] = vacState(d), bad = v.fault >= 500 && v.fault < 600 && on !== 'on' ? FAULTS[v.fault] || tr('błąd ') + v.fault : '', fan = (FANS.find(x => x[0].test(word(d, 'fan'))) || [])[1];
       add(id, { kind: 'vacuum', detail: tr('odkurzacz'), icon: 'vacuum', state: on, status: [bad ? tr('Uwaga: ') + bad : text, bat, on === 'on' && fan ? tr('moc ') + fan : ''].filter(Boolean).join(', '),
         actions: [{ id: 'toggle', label: tr('Sprzątaj lub wstrzymaj') }, { id: 'start', label: tr('Sprzątaj') }, { id: 'pause', label: tr('Wstrzymaj') }, { id: 'dock', label: tr('Wróć do stacji') }].concat(m.act.find ? [{ id: 'find', label: tr('Odezwij się') }] : [], m.prop.fan ? [{ id: 'fan', label: tr('Następna moc ssania') }] : []) });
-      if (v.battery !== undefined) add(id + '.b', { name: d.name + tr(': bateria'), label: d.name, kind: 'value', icon: 'power', detail: tr('odczyt'), state: 'info', big: v.battery + '%', status: tr`Bateria ${v.battery}%` });
+      rest();
       continue;
     }
     if (m.prop.on) {
@@ -461,10 +607,18 @@ function publish() {
         actions: (cam ? [{ id: 'toggle', label: tr('Obudź lub uśpij') }, { id: 'on', label: tr('Obudź') }, { id: 'off', label: tr('Uśpij') }] : TG).concat(m.prop.motion ? [{ id: 'motion', label: tr('Włącz lub wyłącz monitoring'), on: !!v.motion }] : [], m.prop.led ? [{ id: 'led', label: tr('Włącz lub wyłącz diodę'), on: !!v.led }] : []),
         levels: m.prop.brightness ? [{ id: 'brightness', label: tr('Jasność'), value: pct(m, v.brightness) }] : [] });
     }
-    if (m.prop.motion) add(id + '.m', { name: d.name + tr(': monitoring'), label: 'Monitoring', kind: 'camera', detail: 'monitoring', icon: 'shield', state: v.motion ? 'on' : 'off', status: v.motion ? tr('Monitoring włączony') : tr('Monitoring wyłączony'), actions: TG });
-    if (m.prop.temperature) add(id + '.t', { swap: m.prop.humidity ? id + '.h' : '', name: d.name + tr(': temperatura'), label: d.name, kind: 'value', icon: 'thermometer', detail: tr('odczyt'), state: 'info', big: v.temperature === undefined ? '' : shown(v.temperature) + '°', status: v.temperature === undefined ? tr('Czeka na odczyt') : [shown(v.temperature) + '°C', bat].filter(Boolean).join(', ') });
-    if (m.prop.humidity) add(id + '.h', { swap: m.prop.temperature ? id + '.t' : '', name: d.name + tr(': wilgotność'), label: d.name, kind: 'value', icon: 'drop', detail: tr('odczyt'), state: 'info', big: v.humidity === undefined ? '' : Math.round(v.humidity) + '%', status: v.humidity === undefined ? tr('Czeka na odczyt') : [shown(v.humidity) + tr('% wilgotności'), bat].filter(Boolean).join(', ') });
+    if (m.prop.motion) add(id + '.m', inside({ name: d.name + tr(': monitoring'), label: 'Monitoring', kind: 'camera', detail: 'monitoring', icon: 'shield', state: v.motion ? 'on' : 'off', status: v.motion ? tr('Monitoring włączony') : tr('Monitoring wyłączony'), actions: TG }, 'Monitoring'));
+    if (m.prop.temperature) add(id + '.t', inside({ swap: m.prop.humidity ? id + '.h' : '', name: d.name + tr(': temperatura'), label: d.name, kind: 'value', icon: 'thermometer', detail: tr('odczyt'), state: 'info', big: v.temperature === undefined ? '' : shown(v.temperature) + '°', status: v.temperature === undefined ? tr('Czeka na odczyt') : [shown(v.temperature) + '°C', bat].filter(Boolean).join(', ') }, tr('Temperatura')));
+    if (m.prop.humidity) add(id + '.h', inside({ swap: m.prop.temperature ? id + '.t' : '', name: d.name + tr(': wilgotność'), label: d.name, kind: 'value', icon: 'drop', detail: tr('odczyt'), state: 'info', big: v.humidity === undefined ? '' : Math.round(v.humidity) + '%', status: v.humidity === undefined ? tr('Czeka na odczyt') : [shown(v.humidity) + tr('% wilgotności'), bat].filter(Boolean).join(', ') }, tr('Wilgotność')));
+    let main;
+    if (out.length === first) { // czujnik albo urządzenie znane tylko z opisu modelu
+      main = mainOf(more);
+      const e = main && extra(d, main, more[main], base, true);
+      add(id, e || { kind: 'value', icon: 'power', detail: tr('urządzenie'), state: up && bat ? 'info' : 'offline', status: up ? bat || tr('Czeka na odczyt') : tr('Brak odpowiedzi') });
+    }
+    rest(main);
   }
+  for (const x of auth ? scenes : []) out.push({ id: 'scene.' + x.id, name: x.name, kind: 'button', detail: tr('scena z Xiaomi Home'), icon: 'scene', link: tr('Przez internet'), state: 'info', status: tr('Scena z Xiaomi Home'), actions: [{ id: 'run', label: tr('Uruchom') }] });
   entities.set(out);
   if (login > now()) return status(tr('Czekam, aż zalogujesz się na stronie Xiaomi'), 'busy');
   if (!auth) return status(failed || tr('Zaloguj się do Xiaomi'), false);
@@ -476,6 +630,7 @@ async function refresh() {
   if (!auth) return publish();
   try { await loadDevices(); failed = ''; again = false; } catch (e) { failed = String(e.message || e); again = true; }
   await poll(() => true);
+  deep(() => true);
 }
 async function awaitLogin(j, mine) {
   while (now() < mine && login === mine) {
@@ -494,7 +649,7 @@ module.exports = {
     sock = net.udp(0, onUDP);
     listen(); publish(); refresh();
     let n = 0;
-    setInterval(() => { n++; poll(d => isVac(d) && vacState(d)[2] === 'on' || n % 3 === 0 && !sensor(d) || n % 12 === 0); }, 10000);
+    setInterval(() => { n++; poll(d => isVac(d) && vacState(d)[2] === 'on' || n % 3 === 0 && !sensor(d) || n % 12 === 0); if (n % 6 === 0) deep(d => n % 30 === 0 || isVac(d) && vacState(d)[2] === 'on'); }, 10000);
     setInterval(refresh, 6 * 3600000);
     setInterval(() => { if (again || nomap && n % 60 < 6) refresh(); }, 60000);
     // Milczący czujnik mógł zostać dodany w aplikacji od nowa.
@@ -502,8 +657,19 @@ module.exports = {
     setInterval(remember, 60000); // zapisuje najwyżej co 20 minut, żeby oszczędzać kartę
   },
   async action(ent, what) {
-    const watch = /\.m$/.test(ent), d = devices.find(x => eid(x) === ent.replace(/\.m$/, ''));
+    const scene = scenes.find(x => 'scene.' + x.id === ent);
+    if (scene) return play(scene);
+    const watch = /\.m$/.test(ent), at = moreKey(ent), d = devices.find(x => eid(x) === ent.replace(/\.(m|x\d+_\d+)$/, ''));
     if (!d) throw new Error(tr('Urządzenie jest niedostępne'));
+    const key = at || lean(d) && mainOf(d.map.more || {}), x = key && (d.map.more || {})[key];
+    if (key) {
+      const was = (st(eid(d)).x || {})[key];
+      if (!x || !x.w || x.t === 'I') throw new Error(tr('To urządzenie tylko podaje odczyt'));
+      if (x.t === 'B') return setMore(d, key, what === 'toggle' ? !was : what === 'on');
+      const i = what === 'next' ? (x.l.findIndex(l => l[0] === was) + 1) % x.l.length : x.l.findIndex(l => '=' + l[0] === what);
+      if (i < 0) throw new Error(tr('To urządzenie tego nie potrafi'));
+      return setMore(d, key, x.l[i][0]);
+    }
     const v = st(eid(d)).v;
     if (isVac(d)) {
       const on = vacState(d)[2] === 'on';
@@ -521,14 +687,21 @@ module.exports = {
     await set(d, 'on', what === 'toggle' ? !v.on : what === 'on');
   },
   level(ent, id, value) {
-    const d = devices.find(x => eid(x) === ent);
+    const at = moreKey(ent), d = devices.find(x => eid(x) === (at ? ent.slice(0, -at.length - 2) : ent));
+    const key = at || d && lean(d) && mainOf(d.map.more || {}), x = key && (d && d.map.more || {})[key];
+    if (x && x.w) {
+      if (x.n === 'color') return setMore(d, key, rgb(value % 360));
+      if (!x.r) throw new Error(tr('To urządzenie tego nie potrafi'));
+      const [lo, hi, step] = x.r, k = step || 1;
+      return setMore(d, key, +Math.max(lo, Math.min(hi, lo + Math.round((value - lo) / k) * k)).toFixed(3));
+    }
     if (!d || !d.map.prop[id]) throw new Error(tr('Urządzenie jest niedostępne'));
     const [lo, hi] = d.map.list[id + 'Range'] || [1, 100];
     return set(d, id, Math.max(lo, Math.round(lo + (hi - lo) * value / 100)));
   },
   async setup(step) {
-    if (step === 'logout') { auth = null; devices = []; login = 0; failed = ''; for (const k in state) delete state[k]; last = {}; if (ears) { ears(); ears = null; } for (const k of ['auth', 'devices', 'last']) store.set(k, null); publish(); return { message: tr('Wylogowano. Klucze zostały usunięte z panelu.') }; }
-    if (step === 'refresh') { if (!auth) throw new Error(tr('Najpierw zaloguj się do Xiaomi')); await loadDevices(); eager(10); for (const k in state) state[k].next = {}; poll(() => true); return { message: tr`Znalezione urządzenia: ${devices.length}` }; }
+    if (step === 'logout') { auth = null; devices = []; login = 0; failed = ''; for (const k in state) delete state[k]; last = {}; scenes = []; if (ears) { ears(); ears = null; } for (const k of ['auth', 'devices', 'last', 'scenes']) store.set(k, null); publish(); return { message: tr('Wylogowano. Klucze zostały usunięte z panelu.') }; }
+    if (step === 'refresh') { if (!auth) throw new Error(tr('Najpierw zaloguj się do Xiaomi')); await loadDevices(); eager(10); for (const k in state) state[k].next = {}; poll(() => true); deep(() => true); return { message: tr`Znalezione urządzenia: ${devices.length}` }; }
     const r = await http({ url: ACCOUNT + '/longPolling/loginUrl?' + query({ _qrsize: 480, qs: '%3Fsid%3Dxiaomiio%26_json%3Dtrue', callback: 'https://sts.api.io.mi.com/sts', _hasLogo: 'false', sid: 'xiaomiio', serviceParam: '', _locale: 'pl_PL', _dc: now() }) });
     const j = r.status === 200 ? unwrap(r.body) : {};
     if (!j.loginUrl || !j.lp) throw new Error(tr('Xiaomi nie otworzyło logowania, spróbuj za chwilę'));

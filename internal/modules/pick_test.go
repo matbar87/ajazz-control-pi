@@ -7,6 +7,10 @@ import (
 
 func TestPick(t *testing.T) {
 	only := map[string]any{"items": map[string]any{"album": map[string]any{"name": int64(1), "images": int64(1)}}, "total": int64(1)}
+	star := map[string]any{"a": int64(1), "*": map[string]any{"x": int64(1)}}
+	if got := string(pick([]byte(`{"a":{"y":1},"b":{"x":2,"y":3},"c":4}`), star)); got != `{"a":{"y":1},"b":{"x":2},"c":4}` {
+		t.Error("gwiazdka:", got)
+	}
 	for in, want := range map[string]string{
 		`{"href":"x","items":[{"at":1,"album":{"tracks":{"items":[{"name":"nie"}]},"name":"Pły\"ta {[,","images":[{"url":"u","width":3.5e2}]}},null],"total": 2 }`: `{"items":[{"album":{"name":"Pły\"ta {[,","images":[{"url":"u","width":3.5e2}]}},null],"total":2}`,
 		` {"a":1} `:          `{}`,

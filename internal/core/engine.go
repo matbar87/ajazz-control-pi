@@ -293,6 +293,9 @@ func (e *Engine) replace(module string, list []Entity) {
 		if x.Swap != "" {
 			x.Swap = module + ":" + x.Swap
 		}
+		if x.Of != "" {
+			x.Of = module + ":" + x.Of
+		}
 		if x.steered() {
 			x.Actions = append(slices.Clip(x.Actions), controlChoice())
 		}
@@ -315,7 +318,7 @@ func (e *Engine) replace(module string, list []Entity) {
 // same pomija miejsce w utworze, które zmienia się cały czas i nie jest nigdzie pokazane.
 func same(a, b Entity) bool {
 	return a.ID == b.ID && a.Name == b.Name && a.Kind == b.Kind && a.Detail == b.Detail && a.Link == b.Link &&
-		a.State == b.State && a.Status == b.Status && a.Icon == b.Icon && a.Big == b.Big && a.Label == b.Label && a.Color == b.Color && a.Plays == b.Plays && a.Swap == b.Swap && a.Media == b.Media &&
+		a.State == b.State && a.Status == b.Status && a.Icon == b.Icon && a.Big == b.Big && a.Label == b.Label && a.Color == b.Color && a.Plays == b.Plays && a.Swap == b.Swap && a.Of == b.Of && a.Part == b.Part && a.Media == b.Media &&
 		(a.Card == b.Card || a.Card != nil && b.Card != nil && *a.Card == *b.Card) &&
 		slices.EqualFunc(a.Lists, b.Lists, func(x, y List) bool {
 			return x.ID == y.ID && x.Label == y.Label && x.At == y.At && slices.Equal(x.Items, y.Items)
@@ -338,6 +341,14 @@ func (e *Engine) entity(id string) (Entity, bool) {
 	}
 	if n := e.names[id]; ok && n != "" {
 		x.Orig, x.Name, x.Label = x.Name, n, ""
+	} else if n := e.names[x.Of]; n != "" && x.Of != "" { // odczyt nazywa się jak jego urządzenie
+		orig := e.entities[x.Of].Name
+		if rest, found := strings.CutPrefix(x.Name, orig); found && orig != "" {
+			x.Name = n + rest
+		}
+		if x.Label == orig {
+			x.Label = n
+		}
 	}
 	return x, ok
 }
@@ -1499,9 +1510,14 @@ func (e *Engine) turn(knob int, t config.Turn, delta int) {
 		}
 		step = max(math.Round(step*(hi-lo)/100), 1) // krok jest procentem zakresu
 	}
-	v = math.Round(min(max(v+float64(delta)*step, lo), hi))
+	grain := 1.0 // termostaty zmienia się też co pół stopnia
+	if l.Step > 0 && l.Step < 1 {
+		grain = l.Step
+	}
+	v = min(max(math.Round((v+float64(delta)*step)/grain)*grain, lo), hi)
+	v = math.Round(v*1000) / 1000
 	if !t.Quiet {
-		pct := strconv.Itoa(int(v)) + unit
+		pct := figure(v) + unit
 		if unit == Time {
 			pct = clock(v)
 		}

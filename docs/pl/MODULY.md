@@ -99,7 +99,7 @@ i uruchomiony ponownie.
 | Pole | Znaczenie |
 |---|---|
 | `id`, `name` | stały identyfikator i nazwa |
-| `kind` | `light`, `switch`, `speaker`, `screen`, `player`, `value`, `button`, a w *api 4* także `cover`: klawisz wypełnia okładka z `card`; „Zgaś wszystkie lampy” wysyła `off` do `light` |
+| `kind` | `light`, `switch`, `speaker`, `screen`, `player`, `value`, `button`, a w *api 4* także `cover`: klawisz wypełnia okładka z `card`; „Zgaś wszystkie lampy” wysyła `off` do `light`. *Api 10*: `number` to liczba do ustawienia (poziom `set`), a `choice` wybór z listy (polecenia `next` i `=<wartość>`) |
 | `state` | `on`, `off`, `info` (sama informacja), `offline` |
 | `status` | stan słowami, dla konfiguratora |
 | `icon`, `big`, `label` | ikona, duża liczba zamiast ikony, napis inny niż nazwa |
@@ -110,6 +110,7 @@ i uruchomiony ponownie.
 | `levels` | `[{ id: 'volume', label: 'Głośność', value: 32 }]`; inny zakres: `min`, `max`, `unit`, np. `16`, `30`, `'°'`. Miejsce w utworze ma `id: 'position'`, `unit: 'time'`, `value` i `max` w sekundach (`max: 0`, gdy nie da się przewijać) oraz `at`: chwilę odczytu w ms, jeśli utwór gra. *Api 3*: `step` to stała zmiana na jeden ząbek; taki poziom ustawia się tylko pokrętłem, bo może zmieniać znaczenie |
 | `card` | *api 4*: co teraz gra: `{ name, detail, art }`, czyli tytuł, wykonawca i adres okładki. Obrazek pobiera panel, więc jego adres musi być objęty zgodą `http` |
 | `dial` | *api 5*: ustawiony czas minutnika w sekundach. Polecenie `step` otwiera wtedy na panelu ustawianie minut i sekund pokrętłem, a wybrany czas przychodzi jako `action(id, 'start', '150')`. Gdy `state` to `on`, `step` trafia do modułu |
+| `of`, `part` | *api 10*: odczyt albo ustawienie innego urządzenia modułu: `of` to jego `id`, `part` to krótka nazwa, np. `Pobór mocy`. `name` podaj nadal w całości. Takie pozycje konfigurator zwija pod urządzeniem |
 | `lists` | *api 4*: listy do przeglądania pokrętłem: `[{ id: 'albums', label: 'Wybór albumu', at: 3, items: [{ id, name, detail, art }] }]`. `at` to numer bieżącej pozycji (`-1`, gdy żadna), najwyżej 100 pozycji. Wybór wywołuje `action(id, 'pick:albums', <id pozycji>)`. *api 9*: `empty` to napis, gdy lista jest pusta |
 
 Pierwsze polecenie z `actions` trafia na klawisz jako domyślne. Co gra, niech ma polecenia `toggle`, `next`, `prev` i `mute` oraz poziomy `volume` i `position`. Z nich konfigurator układa gotowe zestawy dla pokręteł. *Api 4*: polecenie `@cover` pokazuje dużą okładkę z `card` i nie trafia do modułu.
@@ -133,7 +134,7 @@ heart scene clock key puzzle check alert`, a w *api 2* także `trash bus compute
 | `log(…)` | wpis w dzienniku; nie zapisuj tu kluczy ani haseł |
 | `store.get(k)`, `store.set(k, v)` | trwały zapis; trafia na kartę SD, więc nie rób tego co chwilę |
 | `sleep(ms)`, `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval` | czas |
-| `http({ url, method, headers, body, timeout, only })` | obietnica `{ status, headers, cookies, body }`; odpowiedź do 12 MB. *api 9*: `only` to drzewo potrzebnych pól JSON, np. `{ items: { name: 1, images: 1 } }`; listy przechodzą w całości, a reszta odpada, zanim trafi do modułu. Używaj przy dużych odpowiedziach: odczytanie 1 MB w JavaScripcie zajmuje Zero W kilka sekund |
+| `http({ url, method, headers, body, timeout, only })` | obietnica `{ status, headers, cookies, body }`; odpowiedź do 12 MB. *api 9*: `only` to drzewo potrzebnych pól JSON, np. `{ items: { name: 1, images: 1 } }`; listy przechodzą w całości, a reszta odpada, zanim trafi do modułu. *Api 10*: `'*'` w drzewie pasuje do każdej nazwy, której w nim nie ma. Używaj przy dużych odpowiedziach: odczytanie 1 MB w JavaScripcie zajmuje Zero W kilka sekund |
 | `net.tcp({ host, port, tls, timeout })` | obietnica połączenia: `write(dane)`, `close()`, `localIP`, `onData = b => …`, `onClose = () => …` |
 | `net.udp(port, (dane, ip, port) => …)` | gniazdo z `send(dane, ip, port)` i `close()`; port `0` wybiera system |
 | `net.alive(ip)` | *api 2*: obietnica `{ state, mac }`; `up` odpowiada, `silent` jest w sieci, ale zapora milczy, `down` nie ma go |

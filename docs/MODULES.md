@@ -100,7 +100,7 @@ and started again.
 | Field | Meaning |
 |---|---|
 | `id`, `name` | a fixed identifier and a name |
-| `kind` | `light`, `switch`, `speaker`, `screen`, `player`, `value`, `button`, and in *api 4* also `cover`: the key is filled by the cover from `card`; "Turn all lights off" sends `off` to every `light` |
+| `kind` | `light`, `switch`, `speaker`, `screen`, `player`, `value`, `button`, and in *api 4* also `cover`: the key is filled by the cover from `card`; "Turn all lights off" sends `off` to every `light`. *Api 10*: `number` is a number to set (the level `set`), and `choice` is a pick from a list (the commands `next` and `=<value>`) |
 | `state` | `on`, `off`, `info` (information only), `offline` |
 | `status` | the state in words, for the configurator |
 | `icon`, `big`, `label` | an icon, a large number in place of the icon, a text other than the name |
@@ -111,6 +111,7 @@ and started again.
 | `levels` | `[{ id: 'volume', label: 'Volume', value: 32 }]`; for another range: `min`, `max`, `unit`, e.g. `16`, `30`, `'°'`. The position in a track has `id: 'position'`, `unit: 'time'`, `value` and `max` in seconds (`max: 0` if seeking is impossible) and `at`: the time of reading in ms if the track is playing. *Api 3*: `step` is a fixed change per click; such a level can be set only with a knob, because it may change its meaning |
 | `card` | *api 4*: what is playing now: `{ name, detail, art }`, that is the title, the artist and the cover's address. The panel downloads the image, so its address must be covered by the `http` permission |
 | `dial` | *api 5*: the set time of a timer in seconds. The `step` command then opens setting minutes and seconds with a knob on the panel, and the chosen time arrives as `action(id, 'start', '150')`. When `state` is `on`, `step` goes to the module |
+| `of`, `part` | *api 10*: a reading or a setting of another device of the module: `of` is that device's `id`, `part` is a short name, e.g. `Power use`. Still give the full `name`. The configurator folds such items under the device |
 | `lists` | *api 4*: lists to browse with a knob: `[{ id: 'albums', label: 'Pick an album', at: 3, items: [{ id, name, detail, art }] }]`. `at` is the number of the current item (`-1` if none), at most 100 items. Choosing one calls `action(id, 'pick:albums', <item id>)`. *api 9*: `empty` is what to show when the list has no items |
 
 The first command in `actions` becomes the default one on a key. Anything that plays should have the commands `toggle`, `next`, `prev` and `mute` and the levels `volume` and `position`. The configurator builds ready-made knob sets from them. *Api 4*: the `@cover` command shows the large cover from `card` and does not reach the module.
@@ -134,7 +135,7 @@ heart scene clock key puzzle check alert`, in *api 2* also `trash bus computer s
 | `log(…)` | a log entry; never write keys or passwords here |
 | `store.get(k)`, `store.set(k, v)` | permanent storage; it goes to the SD card, so don't use it all the time |
 | `sleep(ms)`, `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval` | time |
-| `http({ url, method, headers, body, timeout, only })` | a promise of `{ status, headers, cookies, body }`; a response of up to 12 MB. *api 9*: `only` is a tree of the JSON fields you need, e.g. `{ items: { name: 1, images: 1 } }`; lists are passed through and everything else is dropped before it reaches the module. Use it for large answers: parsing 1 MB in JavaScript takes the Zero W several seconds |
+| `http({ url, method, headers, body, timeout, only })` | a promise of `{ status, headers, cookies, body }`; a response of up to 12 MB. *api 9*: `only` is a tree of the JSON fields you need, e.g. `{ items: { name: 1, images: 1 } }`; lists are passed through and everything else is dropped before it reaches the module. *Api 10*: `'*'` in the tree matches every name that is not in it. Use it for large answers: parsing 1 MB in JavaScript takes the Zero W several seconds |
 | `net.tcp({ host, port, tls, timeout })` | a promise of a connection: `write(data)`, `close()`, `localIP`, `onData = b => …`, `onClose = () => …` |
 | `net.udp(port, (data, ip, port) => …)` | a socket with `send(data, ip, port)` and `close()`; with port `0` the system chooses one |
 | `net.alive(ip)` | *api 2*: a promise of `{ state, mac }`; `up` answers, `silent` is on the network but its firewall is silent, `down` is not there |

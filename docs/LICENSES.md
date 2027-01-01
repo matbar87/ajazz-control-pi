@@ -26,4 +26,4 @@ are built is in `os/build.sh` and `os/deps.sh`. The licence texts of the chip fi
 
 I checked how devices communicate in these projects: opendeck-akp03, opendeck-akp153, mirajazz and ajazz-akp03e (the panels), the Linux fbtft driver and the Waveshare device tree overlays (GPIO screens), tinytuya and tuya-device-sharing-sdk (Tuya),
 SonoffLAN (Sonoff), SoCo (Sonos), pychromecast (Chromecast), greeclimate (Sinclair), msmart-ng, midea-beautiful-air and midea-cloud-control (Midea), python-miio,
-hass-xiaomi-miot and Xiaomi-cloud-tokens-extractor (Xiaomi). The code in this repository is written from scratch.
+hass-xiaomi-miot and Xiaomi-cloud-tokens-extractor (Xiaomi), gvigroux/hon, vjt/peppina and pyhOn (hOn). The code in this repository is written from scratch.

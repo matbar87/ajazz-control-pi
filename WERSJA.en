@@ -1,3 +1,12 @@
+2.2.0
+- A new window for choosing what a key or knob controls: search, filters and groups by module. The readings and settings of a device are folded under it. They fold the same way in the Devices tab.
+- Tuya: every reading and setting a device has, for example power, voltage, energy, mode, countdown and the state after a power cut. New kinds of devices: blinds, thermostats and sensors, also behind a gateway.
+- Xiaomi: readings and settings from the description of each model, for example brush and filter wear, water level, and the camera's night vision and sensitivity. A key can run scenes from the Xiaomi Home app, so the vacuum can clean a chosen room.
+- NetHome Plus: power use and energy, humidity, errors, filter state, louvre position and other functions the air conditioner reports.
+- hOn washing machine: temperature, spin, use of energy and water, wash count, filter and drum cleaning, door. You can choose and start a programme from a key while remote control is on at the machine.
+- Fixed: two Xiaomi sensors with the same address on the account could show the same values. Now each one shows only its own readings.
+- The knob and keys can now change a level by half a degree or less when the device supports it, for example a thermostat.
+
 2.1.4
 - The System tab is split into sections. The list shows the state of each one, and a tap opens its settings.
 - When the panel stops answering on USB, the system resets it, and if that does not help, restarts the USB port. Before, you had to unplug it and plug it in again.

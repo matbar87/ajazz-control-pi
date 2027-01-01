@@ -406,8 +406,8 @@ func (r *Runtime) bind(settings map[string]any) {
 		r.throw(err)
 		var list []core.Entity
 		r.throw(json.Unmarshal(b, &list))
-		if len(list) > 500 {
-			list = list[:500]
+		if len(list) > 1000 {
+			list = list[:1000]
 		}
 		for i := range list {
 			for j := range list[i].Lists {

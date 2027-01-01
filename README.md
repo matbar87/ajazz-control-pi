@@ -144,7 +144,7 @@ A panel named "Kitchen" opens at `http://klikaros-kitchen.local`, and `http://kl
 
 | Module | What it supports | What it requires |
 |---|---|---|
-| Tuya | Wi-Fi sockets, power strips, lights | scanning a QR code once in the Smart Life app |
+| Tuya | sockets, power strips, lights, blinds, heating, sensors; power use and the settings each device has | scanning a QR code once in the Smart Life app |
 | Sonoff | sockets and relays on the home network | DIY mode or a one-time eWeLink sign-in with a key from dev.ewelink.cc |
 | Sonos | Sonos and IKEA Symfonisk | nothing |
 | Chromecast | Google Cast TVs and screens | nothing |
@@ -153,9 +153,9 @@ A panel named "Kitchen" opens at `http://klikaros-kitchen.local`, and `http://kl
 | Time | stopwatch, timers, date, world clocks | nothing |
 | Calendar | Google and Outlook through an iCal address | an iCal address |
 | Sinclair air conditioning | air conditioners from the Gree+ and EWPE Smart apps | an air conditioner on your home Wi-Fi |
-| NetHome Plus air conditioning | Sinclair, Midea and others from the NetHome Plus app | a NetHome Plus account (e-mail and password) |
-| hOn washing machine | state and time left for Haier, Candy and Hoover appliances | an hOn account (e-mail and password) |
-| Xiaomi | vacuum, camera (sleep, monitoring), temperature sensors, sockets | a Xiaomi account |
+| NetHome Plus air conditioning | Sinclair, Midea and others from the NetHome Plus app; power use, humidity and extra functions if the model has them | a NetHome Plus account (e-mail and password) |
+| hOn washing machine | state, time left, use of energy and water, and starting a programme for Haier, Candy and Hoover appliances | an hOn account (e-mail and password) |
+| Xiaomi | vacuum, camera (sleep, monitoring, settings), sensors, sockets, lights, scenes from Xiaomi Home | a Xiaomi account |
 
 From the store:
 
@@ -178,11 +178,12 @@ From the store:
 ### What it can't do
 
 - Google does not share the device list from Google Home, so the panel connects to devices directly.
-- Tuya devices that the panel can't see on the home network, and sockets and lights behind a Zigbee or Bluetooth gateway, work over the internet through a Smart Life account. Sensors behind a gateway are not shown.
+- Tuya devices that the panel can't see on the home network, and those behind a Zigbee or Bluetooth gateway, work over the internet through a Smart Life account.
 - The Sonoff module works only on the home network, so the device needs LAN control enabled in eWeLink.
 - The hOn module uses an unofficial connection to the Haier server, so it may stop working if they change something.
 - Sonos albums are the ones in your favourites in the Sonos app, and Spotify albums are the ones saved in your library.
-- The Xiaomi module does not show the camera picture or send the vacuum to chosen rooms.
+- The Xiaomi module does not show the camera picture. To clean a chosen room from a key, make a scene for it in the Xiaomi Home app.
+- Energy used today is counted by the panel, so it covers only the time when the panel was running.
 - The older panel revision (USB `0300:1001`–`1003`) does not report key releases, so it has no "when held" action.
 
 ## Updates

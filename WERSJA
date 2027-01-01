@@ -1,3 +1,12 @@
+2.2.0
+- Nowe okno wyboru urządzenia dla klawisza i pokrętła: szukanie, filtry i grupy według modułów. Odczyty i ustawienia urządzenia są pod nim, po rozwinięciu. Tak samo zwijają się w zakładce Urządzenia.
+- Tuya: wszystkie odczyty i ustawienia, które ma urządzenie, na przykład pobór mocy, napięcie, energia, tryb, wyłącznik czasowy i stan po zaniku prądu. Nowe rodzaje urządzeń: rolety, termostaty i czujniki, także za bramką.
+- Xiaomi: odczyty i ustawienia z opisu każdego modelu, na przykład zużycie szczotek i filtra, poziom wody, widzenie w nocy i czułość kamery. Sceny z aplikacji Xiaomi Home uruchomisz klawiszem, więc odkurzacz może sprzątnąć wybrany pokój.
+- NetHome Plus: pobór prądu i energia, wilgotność, błędy, stan filtra, ustawienie żaluzji i inne funkcje, które zgłasza klimatyzator.
+- Pralka hOn: temperatura, wirowanie, zużycie prądu i wody, liczba prań, czyszczenie filtra i bębna, drzwi. Program wybierzesz i uruchomisz z klawisza, gdy na pralce jest włączone zdalne sterowanie.
+- Naprawione: dwa czujniki Xiaomi z tym samym adresem na koncie mogły pokazywać te same wartości. Teraz każdy pokazuje tylko własne odczyty.
+- Pokrętło i klawisze zmieniają poziom także co pół stopnia i drobniej, gdy urządzenie na to pozwala, na przykład termostat.
+
 2.1.4
 - Zakładka System jest podzielona na działy. Lista pokazuje stan każdego z nich, a ustawienia otwierasz dotknięciem.
 - Gdy panel przestanie odpowiadać na USB, system sam go resetuje, a jeśli to nie pomoże, uruchamia od nowa port USB. Wcześniej trzeba było wyjąć i włożyć wtyczkę.

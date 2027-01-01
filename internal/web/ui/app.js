@@ -553,17 +553,64 @@ async function saveLayout() {
 }
 
 const usable = () => ents.filter(e => e.id !== 'core:nav');
-// Lista urządzeń pogrupowana według modułów.
-function entitySelect(value, onchange, filter, empty) {
-  const groups = {};
-  for (const e of ents.filter(filter)) (groups[modName(e.id)] = groups[modName(e.id)] || []).push(e);
-  const known = !value || ents.some(e => e.id === value && filter(e));
-  return h('select', { onchange: e => onchange(e.target.value) },
-    h('option', { value: '', selected: !value }, empty),
-    !known && h('option', { value, selected: true }, (byId[value] || { name: tr('Niedostępne: ') + value }).name),
-    Object.keys(groups).sort((a, b) => (a === 'Panel') - (b === 'Panel') || a.localeCompare(b, lang)).map(g => h('optgroup', { label: g }, groups[g].map(e =>
-      h('option', { value: e.id, selected: e.id === value }, e.kind === 'page' ? tr('Strona ') + (e.detail || e.name) : e.name + (e.detail === tr('playlista') ? tr(' (playlista)') : ''))))));
+// ---- okno wyboru ----
+// Zastępuje długą listę rozwijaną: szukanie, filtry i pozycje w grupach. Pozycja: { v, name, note, icon, state, group, cat, kids };
+// bez v służy tylko do rozwinięcia. kids to odczyty i ustawienia urządzenia, widoczne po rozwinięciu albo gdy pasują do szukania.
+const CATS = [['light', tr('Światła')], ['switch', tr('Gniazdka')], ['music', tr('Muzyka')], ['screen', tr('Telewizory')], ['climate', tr('Klimat')], ['value', tr('Odczyty')], ['set', tr('Ustawienia')], ['other', tr('Inne')], ['core', tr('Panel')]];
+const catOf = e => MODULE(e.id) === 'core' ? 'core' : { light: 'light', switch: 'switch', speaker: 'music', player: 'music', cover: 'music', screen: 'screen', climate: 'climate', value: 'value', number: 'set', choice: 'set' }[e.kind] || 'other';
+let cats = ''; // ostatni filtr zostaje, bo zwykle ustawia się kilka podobnych klawiszy
+function choose({ title, value, items, empty, pick }) {
+  const many = items.length + items.reduce((n, x) => n + (x.kids || []).length, 0) > 8, open = new Set(items.filter(x => (x.kids || []).some(k => k.v === value)));
+  const used = CATS.filter(c => items.some(x => x.cat === c[0] || (x.kids || []).some(k => k.cat === c[0])));
+  let at = used.some(c => c[0] === cats) ? cats : '';
+  const q = h('input', { type: 'search', placeholder: tr('Szukaj'), 'aria-label': tr('Szukaj'), autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', enterkeyhint: 'search', oninput: () => fill(true), onkeydown: e => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); const b = list.querySelector('button'); if (b) b.focus(); } else if (e.key === 'Enter') { e.preventDefault(); q.blur(); }
+  } });
+  const chips = h('div.chips', { role: 'group', 'aria-label': tr('Filtry') }), list = h('div.found'), none = h('p.dim', { role: 'status' });
+  const done = v => { box.close(); pick(v); };
+  const row = (x, sub) => h('button.opt', { type: 'button', class: (sub ? 'sub' : '') + (x.v !== undefined && x.v === value ? ' on' : ''), 'aria-current': x.v !== undefined && x.v === value ? 'true' : undefined, onclick: () => x.v === undefined ? flip(x) : done(x.v) },
+    x.icon !== undefined && h('img', { alt: '', loading: 'lazy', width: 40, height: 40, src: lookURL({ icon: x.icon || 'puzzle', state: x.state === 'on' ? 'on' : 'off' }, 80) }), h('span.grow', null, h('b', null, x.name), x.note && h('small', null, x.note)));
+  const flip = x => { open.has(x) ? open.delete(x) : open.add(x); fill(); const b = [...list.querySelectorAll('.unfold')].find(b => b.item === x); if (b) b.focus(); };
+  const fill = top => {
+    const words = plain(q.value).split(/\s+/).filter(Boolean), cat = at;
+    const fits = (x, more) => { const t = plain([x.name, x.note, x.group, x.find, more].filter(Boolean).join(' ')); return (!cat || x.cat === cat) && words.every(w => t.includes(w)); };
+    put(chips, used.length > 1 ? [['', tr('Wszystkie')], ...used].map(c => h('button', { type: 'button', 'aria-pressed': String(c[0] === at), onclick: () => { at = cats = c[0]; fill(true); [...chips.children].find(b => b.getAttribute('aria-pressed') === 'true').focus(); } }, c[1])) : []);
+    const out = []; let group = null;
+    for (const x of items) {
+      const own = fits(x), all = x.kids || [], kids = all.filter(k => fits(k, x.name + ' ' + (x.group || '')));
+      if (!own && !kids.length) continue;
+      if (x.group !== undefined && x.group !== group) { group = x.group; out.push(h('h3', null, group)); }
+      const wide = open.has(x) || !own, show = wide ? own ? all : kids : [];
+      const more = own && all.length > 0 && h('button.unfold', { type: 'button', 'aria-expanded': String(wide), 'aria-label': tr`${x.name}: pokaż więcej (${all.length})`, onclick: () => flip(x) }, String(all.length));
+      if (more) more.item = x;
+      out.push(h('div.line', null, row(x), more), ...show.map(k => row(k, true)));
+    }
+    put(list, !words.length && !cat && empty !== undefined ? row({ v: '', name: empty }) : null, out);
+    none.textContent = out.length ? '' : tr('Nic nie pasuje');
+    if (top) list.scrollTop = 0;
+  };
+  const box = h('dialog.pickbox', { 'aria-label': title, onclose: () => box.remove(), onclick: e => { if (e.target === box) box.close(); } },
+    h('div.row.between', null, h('h2', null, title), h('button.btn.small', { type: 'button', onclick: () => box.close() }, tr('Zamknij'))), many && q, chips, none, list);
+  fill(); document.body.append(box); box.showModal();
+  if (many && !touchy.matches) q.focus(); else if (many) { box.tabIndex = -1; box.focus(); } // na telefonie klawiatura zasłoniłaby listę
+  const now = list.querySelector('.on'); if (now) now.scrollIntoView({ block: 'center' });
 }
+// Przycisk, który pokazuje obecny wybór i otwiera okno.
+function chooser(label, o) {
+  const all = o.items.flatMap(x => [x, ...(x.kids || []).map(k => ({ ...k, up: x }))]), x = all.find(x => x.v !== undefined && x.v === o.value);
+  const name = x ? x.up && !x.up.whole ? x.up.name + ': ' + x.name : x.name : o.value ? o.lost || tr('Niedostępne: ') + o.value : o.empty;
+  return h('button.chosen', { type: 'button', 'aria-haspopup': 'dialog', 'aria-label': label + ': ' + name, onclick: () => choose({ title: label, ...o }) },
+    x && x.icon !== undefined && h('img', { alt: '', width: 32, height: 32, src: lookURL({ icon: x.icon || 'puzzle', state: x.state === 'on' ? 'on' : 'off' }, 64) }), h('span.grow', null, name, (t => t && h('small', null, t))(x && (x.told || (x.up || x).group))));
+}
+const shownName = e => e.kind === 'page' ? tr('Strona ') + (e.detail || e.name) : e.name + (e.detail === tr('playlista') ? tr(' (playlista)') : '');
+// Urządzenia pogrupowane według modułów, a w nich odczyty schowane za swoim urządzeniem.
+function entityItems(filter) {
+  const ok = ents.filter(filter), has = new Set(ok.map(e => e.id)), groupOf = e => e.kind === 'page' ? tr('Strony') : e.kind === 'scene' ? tr('Sceny') : modName(e.id), last = [tr('Strony'), tr('Sceny'), 'Panel'];
+  const item = (e, sub) => ({ v: e.id, name: sub ? e.part || e.name : shownName(e), note: e.status && e.status !== e.name ? e.status : '', icon: e.icon || '', state: e.state, group: groupOf(e), cat: catOf(e), find: [e.orig, e.detail, sub && e.name].filter(Boolean).join(' ') });
+  const out = ok.filter(e => !has.has(e.of)).map(e => { const x = item(e), kids = ok.filter(k => k.of === e.id).map(k => item(k, true)); return kids.length ? { ...x, kids } : x; });
+  return out.sort((a, b) => last.indexOf(a.group) - last.indexOf(b.group) || a.group.localeCompare(b.group, lang) || a.name.localeCompare(b.name, lang, { numeric: true }));
+}
+const entityPick = (label, value, pick, filter, empty) => chooser(label, { value, pick, empty, items: entityItems(filter), lost: value && (byId[value] || {}).name });
 // Zakres poziomu: zwykle 0–100%, a na przykład temperatura klimatyzatora 16–30°.
 function range(entity, id) {
   const l = ((byId[entity] || {}).levels || []).find(x => x.id === id) || {};
@@ -582,11 +629,12 @@ function actionEditor(label, value, set, prefer, none) {
     const x = byId[id];
     set({ entity: id, do: x.actions && x.actions.length ? x.actions[0].id : 'level:' + x.levels[0].id, value: x.actions && x.actions.length ? undefined : range(id, x.levels[0].id).mid });
   };
-  const kids = [entitySelect(value ? value.entity : '', pickEntity, can, none || tr('Nic'))];
+  const kids = [entityPick(label, value ? value.entity : '', pickEntity, can, none || tr('Nic'))];
   if (value && e) {
     const list = (e.actions || []).map(a => [a.id, a.label]).concat((e.levels || []).filter(fixed).map(l => ['level:' + l.id, tr('Ustaw: ') + l.label.toLowerCase()]));
     if (!list.some(o => o[0] === value.do)) list.unshift([value.do, value.do]);
-    kids.push(select(list, value.do, v => set({ ...value, do: v, value: v.startsWith('level:') ? range(value.entity, v.slice(6)).mid : undefined })));
+    const order = v => set({ ...value, do: v, value: v.startsWith('level:') ? range(value.entity, v.slice(6)).mid : undefined });
+    kids.push(list.length > 8 ? chooser(tr('Polecenie'), { value: value.do, pick: order, items: list.map(o => ({ v: o[0], name: o[1] })) }) : select(list, value.do, order));
     const rg = range(value.entity, value.do.slice(6));
     const m = /^@(up|down):(.+)$/.exec(value.do), lv = m && ((e.levels || []).find(l => l.id === m[2]) || { id: m[2], unit: m[2] === 'position' ? 'time' : '' });
     if (m && !lv.step && (!(lv.max > 0) || lv.unit === '%' || lv.unit === 'time')) {
@@ -617,13 +665,13 @@ const inkOn = c => { const n = parseInt(c.slice(1), 16); return 299 * (n >> 16) 
 
 function keyForm() {
   const pg = pageAt(page), k = pg.keys[sel.i];
-  const choose = id => change(() => {
+  const put = id => change(() => {
     if (!id) { pg.keys[sel.i] = null; return; }
     const e = byId[id];
     pg.keys[sel.i] = { entity: id, name: e.name, icon: e.icon, press: e.actions && e.actions.length ? { entity: id, do: e.actions[0].id } : undefined, looks: {} };
     look = null;
   });
-  const what = field(tr('Pokazuje'), entitySelect(k ? k.entity : '', choose, e => e.id !== 'core:panel' && (page !== SAVER && !isSide(sel.i) || e.kind !== 'page' && e.id !== 'core:nav'), tr('Wolny klawisz')));
+  const what = h('div.f', null, h('span', null, tr('Pokazuje')), entityPick(tr('Pokazuje'), k ? k.entity : '', put, e => e.id !== 'core:panel' && (page !== SAVER && !isSide(sel.i) || e.kind !== 'page' && e.id !== 'core:nav'), tr('Wolny klawisz')));
   if (!k) return [h('h2', null, keyNo(sel.i)), isSide(sel.i) && page > 0 && h('p.hint', null, tr('Pusty pokazuje to samo co na pierwszej stronie.')), what, copyFrom(), ents.some(e => MODULE(e.id) !== 'core') ? null : h('p.hint', null, tr('Nie ma jeszcze żadnych urządzeń. Ustaw moduły w '), h('a', { href: '#sklep' }, tr('Sklepie')), '.')];
   const e = byId[k.entity] || { state: 'offline', name: k.name };
   const states = DEVICE.includes(e.state) ? DEVICE : [e.state, 'offline'];
@@ -658,7 +706,7 @@ function keyForm() {
     isSide(sel.i) && page !== SAVER ? h('p.hint', null, tr('Tego ekranika nie da się nacisnąć, więc tylko pokazuje.')) : page === SAVER ? h('p.hint', null, tr('Pogody i okładki nie widać, dopóki moduł Pogoda nie ma miejscowości albo gdy nic nie gra.')) : h('hr'),
     page !== SAVER && !isSide(sel.i) && actionEditor(tr('Po naciśnięciu'), k.press, v => change(() => { k.press = v; }), (e.actions || []).length ? k.entity : null, byId[e.swap] && tr`Domyślnie: na zmianę z „${byId[e.swap].name}”`),
     page !== SAVER && !isSide(sel.i) && holdEditor(k),
-    h('div.row', null, page !== SAVER && !isSide(sel.i) && k.press && act(tr('Wypróbuj'), 'small', () => api('POST', 'do', k.press)), h('button.btn.small.danger', { type: 'button', onclick: () => choose('') }, tr('Usuń z klawisza')))
+    h('div.row', null, page !== SAVER && !isSide(sel.i) && k.press && act(tr('Wypróbuj'), 'small', () => api('POST', 'do', k.press)), h('button.btn.small.danger', { type: 'button', onclick: () => put('') }, tr('Usuń z klawisza')))
   ];
 }
 let iconsOpen = false, sameIcon = true;
@@ -749,16 +797,18 @@ let ownTurn = ''; // pokrętło, w którym widać oba polecenia, choć to zwykł
 function knobForm() {
   const { c, put, scope } = scoped('knobs'), t = c.turn, here = page + '/' + sel.i, simple = track(t) && ownTurn !== here;
   const set = v => change(() => { c.turn = v; put(); });
-  const list = [['', tr('Nic')]].concat(
-    ents.flatMap(e => (e.levels || []).map(l => [e.id + '\n' + l.id, l.id === '@page' ? tr('Zmiana strony') : l.id === '@sub' ? tr('Zmiana podstrony') : MODULE(e.id) === 'core' ? l.label : `${l.label}: ${e.name}`])),
-    ents.flatMap(e => (e.lists || []).map(l => [e.id + '\nlist:' + l.id, tr`${l.label} z okładką: ${e.name}`])),
-    ents.filter(e => ['next', 'prev'].every(d => (e.actions || []).some(a => a.id === d)) && MODULE(e.id) !== 'core' && e.kind !== 'cover').map(e => ['@track\n' + e.id, tr`Poprzedni i następny utwór: ${e.name}`]),
-    [['@do\n', tr('Własne polecenia w lewo i w prawo')]]);
   const cur = !t ? '' : simple ? '@track\n' + t.left.entity : t.level === '@do' ? '@do\n' : t.entity + '\n' + t.level;
-  if (!list.some(o => o[0] === cur)) list.push([cur, tr('Niedostępne: ') + (t.entity || t.left.entity)]);
+  // Co da się kręcić w danym urządzeniu, razem z jego ustawieniami.
+  const ways = e => (e.levels || []).map(l => [e.id + '\n' + l.id, l.id === '@page' ? tr('Zmiana strony') : l.id === '@sub' ? tr('Zmiana podstrony') : e.of && e.part ? e.part : l.label])
+    .concat((e.lists || []).map(l => [e.id + '\nlist:' + l.id, tr`${l.label} z okładką`]), ['next', 'prev'].every(d => (e.actions || []).some(a => a.id === d)) && MODULE(e.id) !== 'core' && e.kind !== 'cover' && e.kind !== 'choice' ? [['@track\n' + e.id, tr('Poprzedni i następny utwór')]] : []);
+  const items = [{ v: '@do\n', name: tr('Własne polecenia w lewo i w prawo') }], turns = entityItems(e => ways(e).length || ents.some(k => k.of === e.id && ways(k).length));
+  for (const x of turns) {
+    const all = [x, ...(x.kids || [])].flatMap(k => ways(byId[k.v]).map(w => ({ v: w[0], name: w[1], note: k === x ? '' : k.note })));
+    items.push(all.length === 1 || MODULE(x.v) === 'core' ? all.map(w => ({ ...x, kids: undefined, v: w.v, name: MODULE(x.v) === 'core' ? w.name : x.name, note: MODULE(x.v) === 'core' ? '' : w.name, told: w.name })) : { ...x, v: undefined, note: all.map(w => w.name).slice(0, 4).join(', '), kids: all });
+  }
   const time = t && range(t.entity, t.level).unit === 's', say = v => tr`Zmiana na jeden ząbek: ${v}${time ? ' s' : '%'}`, step = t && t.step || (time ? 10 : 2);
   const out = h('span', null, say(step)), sets = knobPresets();
-  const choose = v => {
+  const turnTo = v => {
     const [entity, level] = v.split('\n');
     ownTurn = entity === '@do' ? here : '';
     if (!v) return set(undefined);
@@ -768,9 +818,9 @@ function knobForm() {
   };
   const lists = !!t && t.level.startsWith('list:'), near = t && (t.entity || (t.right || t.left || {}).entity);
   return [h('h2', null, KNOBS[sel.i]),
-    sets.length > 0 && field(tr('Gotowe zestawy'), select([['', tr('Wybierz, aby ustawić obrót i naciśnięcie')]].concat(sets.map((s, i) => [String(i), s[0]])), '', v => v && change(() => { ownTurn = ''; c.turn = clone(sets[v][1]); c.press = sets[v][2] && clone(sets[v][2]); put(); }))),
+    sets.length > 0 && h('div.f', null, h('span', null, tr('Gotowe zestawy')), chooser(tr('Gotowe zestawy'), { value: '', empty: tr('Wybierz, aby ustawić obrót i naciśnięcie'), pick: v => v && change(() => { ownTurn = ''; c.turn = clone(sets[v][1]); c.press = sets[v][2] && clone(sets[v][2]); put(); }), items: sets.map((s, i) => ({ v: String(i), name: s[0] })) })),
     nameField(c, put, knobName({ ...c, name: '' })),
-    field(tr('Obrót'), select(list, cur, choose)),
+    h('div.f', null, h('span', null, tr('Obrót')), chooser(tr('Obrót'), { value: cur, pick: turnTo, empty: tr('Nic'), items: items.flat(), lost: t && tr('Niedostępne: ') + (t.entity || (t.left || {}).entity) })),
     t && t.level === '@do' && !simple && [actionEditor(tr('Obrót w lewo'), t.left, v => set({ ...t, left: v })), actionEditor(tr('Obrót w prawo'), t.right, v => set({ ...t, right: v }))],
     t && !lists && t.level[0] !== '@' && (time || range(t.entity, t.level).unit === '%') && h('label.f', null, out, h('input', { type: 'range', min: 1, max: time ? 60 : 10, value: step, oninput: e => { out.textContent = say(e.target.value); }, onchange: e => set({ ...t, step: +e.target.value }) })),
     lists && h('p.hint', null, tr('Kręcenie pokazuje okładki i nazwy na klawiszach. Wybrana pozycja włącza się po chwili bez ruchu albo od razu po naciśnięciu pokrętła.')),
@@ -868,17 +918,18 @@ function finder(name, label, filters, draw, group) {
 
 // ---- urządzenia ----
 const song = e => e.detail === tr('playlista') || e.detail === tr('ulubione Sonos');
+const partsOf = e => ents.filter(x => x.of === e.id);
 const toggler = e => (e.actions || []).some(a => a.id === 'toggle') && e.state !== 'offline' ? act(tr('Przełącz'), 'small', () => api('POST', 'do', { entity: e.id, do: 'toggle' }), { 'aria-label': tr('Przełącz: ') + e.name }) : null;
 // Urządzenia jednego modułu, na żywo: od razu widać, co już się połączyło, a co nie i dlaczego.
 function devicesOf(id, changed) {
   const rows = h('div.col.kept'), sum = h('summary'), box = h('details.step', null, sum, rows);
   let last = '', ids = '';
   const show = () => {
-    const list = ents.filter(e => MODULE(e.id) === id && !song(e)), key = JSON.stringify(list.map(e => [e.id, e.name, e.state, e.status, e.link, !!(e.actions || []).length]));
+    const list = ents.filter(e => MODULE(e.id) === id && !song(e) && !byId[e.of]), key = JSON.stringify(list.map(e => [e.id, e.name, e.state, e.status, e.link, !!(e.actions || []).length]));
     if (key === last) return;
     if (!ids && list.length) box.open = list.length <= 8 && list.some(e => e.kind !== 'value'); // długa lista odsunęłaby ustawienia
     last = key; box.hidden = !list.length; sum.textContent = tr`Urządzenia i odczyty: ${list.length}`;
-    put(rows, list.map(e => h('div.row.between', null, h('span.grow', null, e.name, h('small', null, [e.link, e.state === 'offline' ? '' : e.detail].filter(Boolean).join(', '))), h('span.tag', { class: e.state }, e.status || STATES[e.state] || ''), toggler(e))));
+    put(rows, list.map(e => h('div.row.between', null, h('span.grow', null, e.name, h('small', null, [e.link, e.state === 'offline' ? '' : e.detail, partsOf(e).length && tr`odczyty i ustawienia: ${partsOf(e).length}`].filter(Boolean).join(', '))), h('span.tag', { class: e.state }, e.status || STATES[e.state] || ''), toggler(e))));
     const now = list.map(e => e.id).join('|');
     if (changed && ids && ids !== now) changed();
     ids = now;
@@ -886,6 +937,7 @@ function devicesOf(id, changed) {
   live.push(show); show();
   return box;
 }
+const spread = new Set(); // rozwinięte urządzenia
 function drawDevices() {
   const body = h('tbody'), bands = h('div.col'), empty = h('p.dim', null, tr('Nie znalazłem jeszcze żadnych urządzeń. Włącz i ustaw moduły w '), h('a', { href: '#sklep' }, tr('Sklepie')), '.');
   let last = '';
@@ -893,19 +945,22 @@ function drawDevices() {
   const uses = (p, id) => [p.keys, p.knobs, p.rounds].some(l => (l || []).some(x => x && (x.entity === id || [x.press, x.hold, x.turn, (x.turn || {}).left, (x.turn || {}).right].some(a => a && a.entity === id))));
   const keyed = e => layout.pages.some(p => p.keys.some(k => k && k.entity === e.id));
   const where = e => layout.pages.filter(p => uses(p, e.id)).map(pageName).concat(uses(layout, e.id) ? tr('Wszystkie strony') : [], layout.saver && uses(layout.saver, e.id) ? tr('Wygaszacz') : []).join(', ');
-  const find = finder('urzadzenia', tr('Szukaj urządzenia'), [['off', tr('Niedostępne'), e => e.state === 'offline'], ['loose', tr('Poza układem'), e => !where(e)], ['dev', tr('Do sterowania'), e => e.kind !== 'value'], ['value', tr('Odczyty'), e => e.kind === 'value']],
+  const find = finder('urzadzenia', tr('Szukaj urządzenia'), [['off', tr('Niedostępne'), e => e.state === 'offline' && !byId[e.of]], ['loose', tr('Poza układem'), e => !byId[e.of] && !where(e)], ['dev', tr('Do sterowania'), e => e.kind !== 'value'], ['value', tr('Odczyty'), e => e.kind === 'value']],
     () => fill(), { label: tr('Moduł'), all: tr('Każdy moduł'), of: e => modName(e.id) });
   const fill = () => {
     const all = ents.filter(e => MODULE(e.id) !== 'core' && !song(e))
       .sort((a, b) => (a.kind === 'value') - (b.kind === 'value')); // najpierw urządzenia, potem same odczyty
     const list = find.hits(all, e => [e.name, e.orig, e.detail, e.label, modName(e.id), e.link, where(e)].filter(Boolean).join(' '));
     empty.hidden = all.length > 0; table.hidden = !list.length;
-    const key = JSON.stringify(list.map(e => [e, where(e)]));
+    // Odczyty stoją pod swoim urządzeniem i pokazują się po rozwinięciu. Gdy pasują tylko one, widać je od razu.
+    const has = new Set(list.map(e => e.id)), rows = list.filter(e => !has.has(e.of)).flatMap(e => [e, ...(spread.has(e.id) ? partsOf(e) : [])]);
+    const key = JSON.stringify(rows.map(e => [e, where(e), partsOf(e).length]));
     if (key === last) return;
     last = key;
-    put(body, ...list.map(e => {
-      const on = where(e);
-      return h('tr', { class: keyed(e) ? '' : 'loose' }, h('th', { scope: 'row' }, e.name, ' ', h('span.dim', { style: 'font-weight:500' }, e.orig || e.detail || '')), h('td', null, modName(e.id)), h('td', null, e.link || ''),
+    put(body, ...rows.map(e => {
+      const on = where(e), n = has.has(e.id) ? partsOf(e).length : 0, sub = spread.has(e.of) && has.has(e.of);
+      return h('tr', { class: (keyed(e) ? '' : 'loose') + (sub ? ' inner' : '') }, h('th', { scope: 'row' }, sub ? e.part || e.name : e.name, ' ', h('span.dim', { style: 'font-weight:500' }, e.orig || e.detail || ''),
+        n > 0 && h('button.parts', { type: 'button', 'data-of': e.id, 'aria-expanded': String(spread.has(e.id)), onclick: () => { spread.has(e.id) ? spread.delete(e.id) : spread.add(e.id); fill(); const b = body.querySelector(`[data-of="${CSS.escape(e.id)}"]`); if (b) b.focus(); } }, tr`Odczyty i ustawienia: ${n}`)), h('td', null, modName(e.id)), h('td', null, e.link || ''),
         h('td', null, h('span.tag', { class: e.state }, e.status || '')), h('td.on', null, h('div.row', null, on && h('span', null, on), !keyed(e) && h('button.btn.small', { type: 'button', onclick: () => pickPage(e) }, tr('Dodaj do układu')))),
         h('td', null, h('div.row', { style: 'flex-wrap:nowrap' }, act(tr('Zmień nazwę'), 'small', () => rename(e)), toggler(e))));
     }));

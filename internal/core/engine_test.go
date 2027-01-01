@@ -874,6 +874,31 @@ func TestSubpages(t *testing.T) {
 }
 
 // Co robi obrót, może też robić klawisz.
+// Termostat zmienia się co pół stopnia, a poprawka temperatury co dwie dziesiąte.
+func TestFineSteps(t *testing.T) {
+	e, m, _ := setup(t, true)
+	e.SetEntities("m", []Entity{{ID: "grzejnik", Name: "Grzejnik", Kind: "climate", State: "on", Icon: "heater", Levels: []Level{{ID: "temp", Label: "Temperatura", Value: 21, Min: 5, Max: 30, Unit: "°", Step: 0.5}, {ID: "set", Label: "Poprawka", Value: 0, Min: -1, Max: 1, Unit: "°", Step: 0.2}}}})
+	if err := e.Cfg.Update(func(c *config.Config) error {
+		c.Pages[0].Knobs[0] = &config.Control{Turn: &config.Turn{Entity: "m:grzejnik", Level: "temp"}}
+		c.Pages[0].Knobs[1] = &config.Control{Turn: &config.Turn{Entity: "m:grzejnik", Level: "set"}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	e.Reload()
+	e.turn(0, *e.Cfg.Get().Pages[0].Knobs[0].Turn, -1)
+	expect(t, m, "grzejnik temp=20.5")
+	if l := e.View().Looks; l[1].Big != "20,5°" {
+		t.Errorf("napis: %+v", l[1])
+	}
+	e.turn(0, *e.Cfg.Get().Pages[0].Knobs[0].Turn, -1)
+	expect(t, m, "grzejnik temp=20")
+	e.turn(1, *e.Cfg.Get().Pages[0].Knobs[1].Turn, 1)
+	expect(t, m, "grzejnik set=0.2")
+	e.turn(1, *e.Cfg.Get().Pages[0].Knobs[1].Turn, 2)
+	expect(t, m, "grzejnik set=0.6")
+}
+
 func TestTurnKeys(t *testing.T) {
 	e, m, _ := setup(t, true)
 	set := func(max float64) {

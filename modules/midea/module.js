@@ -8,7 +8,7 @@ const HELLO = bytes.fromHex('5a5a01114800920000000000000000000000000000000000000
 const MODES = { 1: tr('Automatycznie'), 2: tr('Chłodzi'), 3: tr('Osusza'), 4: tr('Grzeje'), 5: tr('Wentyluje'), 6: tr('Osusza') }, MODE_IDS = { auto: 1, cool: 2, dry: 3, heat: 4, fan: 5 };
 const FANS = [102, 20, 40, 60, 80, 100];
 const saved = store.get('devices') || {}; // id → {token, key, name, v, ip, port, cloud}
-const devs = {};                          // id → {link, st, seen, busy, bad, why}
+const devs = {};                          // id → {link, st, seen, busy, bad, why, caps, more, props, quiet, next}
 const manual = String(settings.ip || '').split(/[,\s]+/).filter(Boolean);
 let sock, seq = 0;
 
@@ -43,7 +43,7 @@ async function connect(id, s) {
   const c = await net.tcp({ host: s.ip, port: s.port, timeout: 4000 });
   let buf = new Uint8Array(0), secret = null, count = 0, hear = null;
   const it = { dead: false, since: Date.now(), close: () => { it.dead = true; c.close(); } };
-  const wait = ms => new Promise((ok, no) => { const t = setTimeout(() => { hear = null; no(new Error(tr('Klimatyzator nie odpowiada'))); }, ms); hear = (e, v) => { hear = null; clearTimeout(t); e ? no(e) : ok(v); }; });
+  const wait = (ms, want) => new Promise((ok, no) => { const t = setTimeout(() => { hear = null; no(new Error(tr('Klimatyzator nie odpowiada'))); }, ms); hear = (e, v) => { hear = null; clearTimeout(t); e ? no(e) : ok(v); }; hear.want = want; });
   const wrap = (type, d) => {
     const pad = type === 6 ? -(d.length + 2) & 15 : 0, n = d.length + pad + (type === 6 ? 32 : 0);
     const head = [0x83, 0x70, n >> 8, n & 255, 0x20, pad << 4 | type], body = bytes.concat([count >> 8, count & 255], d, crypto.random(pad));
@@ -52,7 +52,7 @@ async function connect(id, s) {
   };
   const got = p => { // pakiet 5A5A
     const f = unpack(p);
-    if (f && f[0] === 0xAA && f[2] === 0xAC && f[10] === 0xC0 && f.length > 28 && hear) hear(null, f.slice(10, -2));
+    if (f && f[0] === 0xAA && f[2] === 0xAC && f.length > 14 && hear && hear.want && hear.want(f.slice(10, -2))) hear(null, f.slice(10, -2));
   };
   c.onClose = () => { it.dead = true; if (hear) hear(new Error(tr('Klimatyzator zerwał połączenie'))); };
   c.onData = d => {
@@ -88,19 +88,22 @@ async function connect(id, s) {
   it.tell = f => c.write(s.v === 3 ? wrap(6, packet(id, f)) : packet(id, f));
   it.ask = async f => {
     for (let n = 0; ; n++) {
-      const answer = wait(2500);
+      const answer = wait(2500, STATE);
       it.tell(f);
       try { return await answer; } catch (e) { if (n || it.dead) { it.close(); throw e; } }
     }
   };
+  // O dodatki pytamy raz. Brak odpowiedzi znaczy, że ten model ich nie ma, więc połączenie zostaje.
+  it.peek = (f, want) => { const answer = wait(2500, want); it.tell(f); return answer.catch(e => { if (it.dead) throw e; return null; }); };
   return it;
 }
 
+const STATE = b => b[0] === 0xC0 && b.length > 16;
 function read(b) {
   const temp = (x, tenth) => { if (x === 255) return null; const t = (x - 50) / 2; return tenth ? Math.trunc(t) + (t < 0 ? -tenth : tenth) / 10 : t; };
   const alt = b[13] & 31, dec = b[10] & 4 ? 0 : b[15];
   return { on: !!(b[1] & 1), set: (alt ? alt + 12 : (b[2] & 15) + 16) + (b[2] & 16 ? .5 : 0), mode: b[2] >> 5, fan: b[3] & 127, swing: b[7] & 15,
-    turbo: !!(b[8] & 32 || b[10] & 2), follow: b[8] & 128, auxOnly: b[8] & 64, eco: !!(b[9] & 16), clean: b[9] & 32, aux: b[9] & 8, sleep: !!(b[10] & 1), fahr: b[10] & 4,
+    turbo: !!(b[8] & 32 || b[10] & 2), follow: b[8] & 128, auxOnly: b[8] & 64, eco: !!(b[9] & 16), clean: b[9] & 32, aux: b[9] & 8, filter: !!(b[13] & 32), sleep: !!(b[10] & 1), fahr: b[10] & 4,
     room: temp(b[11], dec & 15), out: temp(b[12], dec >> 4), display: b[14] !== 0x70, error: b[16], hum: b.length > 19 ? b[19] & 127 : 40, frost: b.length > 21 ? b[21] & 128 : 0 };
 }
 const QUERY = [0x41, 0x81, 0, 0xFF, 3, 0xFF, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3];
@@ -110,6 +113,110 @@ function command(s) {
   const whole = Math.floor(s.set), near = whole >= 17 && whole <= 30;
   return [0x40, 0x42 | (s.on ? 1 : 0), (near ? whole - 16 : 0) | (s.set % 1 ? 16 : 0) | s.mode << 5, s.fan, 0x7F, 0x7F, 0, 0x30 | s.swing, s.follow | (s.turbo ? 32 : 0),
     (s.eco ? 128 : 0) | s.clean | s.aux, (s.sleep ? 1 : 0) | (s.turbo ? 2 : 0) | s.fahr, 0, 0, 0, 0, 0, 0, 0, near ? 0 : whole - 12 & 31, s.hum, 0, s.frost, s.auxOnly ? 8 : 0, 0];
+}
+
+// ---- dodatki: zużycie prądu, wilgotność i funkcje, które ma tylko część modeli ----
+// Numery funkcji i postać odpowiedzi według biblioteki msmart-ng (licencja MIT).
+const le = b => b.reduceRight((n, x) => n * 256 + x, 0);
+const CAPS = b => b[0] === 0xB5, PROPS = b => b[0] === 0xB1 || b[0] === 0xB0;
+// Lista „numer funkcji, długość, wartość”; w odpowiedzi o ustawieniach przed długością stoi jeszcze wynik.
+function pairs(b, gap) {
+  const o = {};
+  let i = 2;
+  for (let n = b[1]; n > 0 && i + 3 + gap <= b.length; n--) {
+    const size = b[i + 2 + gap];
+    if (size && !(gap && b[i + 2] & 16)) o[b[i] | b[i + 1] << 8] = Array.from(b.slice(i + 3 + gap, i + 3 + gap + size));
+    i += 3 + gap + size;
+  }
+  return { o, more: !gap && b.length - i > 1 && !!b[b.length - 2] };
+}
+const ANGLE = [[0, tr('Ruchome')], [1, tr('Położenie 1')], [25, tr('Położenie 2')], [50, tr('Położenie 3')], [75, tr('Położenie 4')], [100, tr('Położenie 5')]];
+const LIMIT = l => [[100, tr('Bez ograniczenia')]].concat(l.map(x => [x, x + '%']));
+// Ustawienia, o które pyta się osobno: [numer, nazwa, ikona, kiedy model je ma, odczyt, zapis, wartości do wyboru].
+const EXTRA = [
+  [0x09, tr('Żaluzje w pionie'), 'fan', v => v[0] === 1, v => v[0], v => [v], () => ANGLE],
+  [0x0A, tr('Żaluzje w poziomie'), 'fan', v => v[0] === 1, v => v[0], v => [v], () => ANGLE],
+  [0x43, tr('Łagodny nawiew'), 'fan', v => v[0] === 1, v => v[0], v => [v], () => [[1, tr('Wyłączony')], [2, tr('Omija ludzi')], [3, tr('Łagodny')], [4, tr('Bez podmuchu')]]],
+  [0x42, tr('Nawiew omija ludzi'), 'fan', v => v[0] === 1, v => v[0] === 2, v => [v ? 2 : 1]],
+  [0x18, tr('Bez podmuchu'), 'fan', v => v[0] === 1, v => !!v[0], v => [v ? 1 : 0]],
+  [0x59, tr('Nawiew dookoła'), 'fan', v => v[0] === 1, v => v[0] ? v[1] : 0, v => [v ? 1 : 0, v], () => [[0, tr('Wyłączony')], [1, tr('Do góry')], [2, tr('W dół')]]],
+  [0x48, tr('Ograniczenie mocy'), 'bolt', v => v[0] >= 1 && v[0] <= 3, v => v[0], v => [v], v => LIMIT(v[0] === 1 ? [75, 50] : [80, 60, 40, 20, 1])],
+  [0x67, tr('Szybkie chłodzenie'), 'ac', v => v[0] >= 1 && v[0] <= 4, v => !!v[0], v => [v ? 1 : 0]],
+  [0xE3, 'iECO', 'leaf', v => v[0] > 0, v => !!v[1], v => [0, 1, v ? 1 : 0].concat(Array(10).fill(0))],
+  [0xCD, tr('Cicha praca na zewnątrz'), 'mute', v => v[0] === 1 || v[0] === 3, v => v[0] === 3, v => [v ? 3 : 0]],
+  [0x39, tr('Samoczyszczenie'), 'drop', v => v[0] === 1, v => !!v[0], v => [v ? 1 : 0]],
+  [0x4B, tr('Świeże powietrze'), 'wind', v => v[0] === 1, v => v[0] ? v[1] : 0, v => [v ? 1 : 0, v, 255]],
+  [0x22C, tr('Dźwięki'), 'volume', v => v[0] === 1, v => !!v[0], v => [v ? 1 : 0]]
+];
+// Te ustawienia niesie zwykłe polecenie ze stanem.
+const PLAIN = {
+  ion: [tr('Jonizator'), 'wind', c => (c[0x21E] || [])[0] === 1, 'clean', 32],
+  frost: [tr('Ochrona przed zamarzaniem'), 'snow', c => (c[0x213] || [])[0] === 1, 'frost', 128],
+  aux: [tr('Dogrzewanie elektryczne'), 'heater', c => (c[0x219] || [])[0] === 1, 'aux', 8]
+};
+const owned = d => EXTRA.filter(x => d.caps && d.caps[x[0]] && x[3](d.caps[x[0]]));
+const side = c => { const v = (c && c[0x215] || [])[0]; return v === 1 || v === 3; };
+// Polecenie nie pomieści mniej niż 13 stopni.
+const range = d => { const t = d.caps && d.caps[0x225]; return t && t.length >= 6 && Math.min(t[0], t[2], t[4]) >= 20 ? [Math.max(13, Math.min(t[0], t[2], t[4]) / 2), Math.max(t[1], t[3], t[5]) / 2] : [16, 30]; };
+
+// Liczniki prądu są zapisane dziesiętnie (po dwie cyfry w bajcie) albo dwójkowo, zależnie od modelu.
+const bcd = b => b.every(x => x >> 4 < 10 && (x & 15) < 10) ? b.reduce((n, x) => n * 100 + (x >> 4) * 10 + (x & 15), 0) : null;
+function energy(d, s, b) {
+  const kind = (d.caps && d.caps[0x216] || [])[0], total = b.slice(4, 8), now = b.slice(12, 16), watts = b.slice(16, 19);
+  const sure = kind === 2 || kind === 3; // model sam mówi, że liczy dziesiętnie
+  if (!sure && (bcd(total) === null || bcd(now) === null)) s.bin = true;
+  const plain = !sure && (kind === 4 || kind === 5 || s.bin), be = x => x.reduce((n, y) => n * 256 + y, 0);
+  const kwh = x => plain || bcd(x) === null ? be(x) / 10 : bcd(x) / 100, w = plain || bcd(watts) === null ? be(watts) / 10 : bcd(watts) / 10;
+  return total.concat(now, watts).some(x => x) ? { total: kwh(total), run: kwh(now), watts: w < 15000 ? w : null } : {};
+}
+const GROUPS = {
+  4: (b, d, s) => energy(d, s, Array.from(b)),
+  5: b => ({ hum: b[4] > 0 && b[4] <= 100 ? b[4] : null, defrost: !!b[10] }),
+  7: b => ({ outer: le(b.slice(10, 12)) }),
+  1: b => ({ hz: b[4] })
+};
+// Dzienne zużycie liczy się od ostatniego wskazania z poprzedniego dnia.
+function daily(s, total) {
+  const t = time.parts(Date.now()), day = `${t.year}-${t.month}-${t.day}`, was = s.meter || {};
+  if (was.day !== day || total < was.base) s.meter = { day, base: was.last !== undefined && was.last <= total && Date.now() - (was.at || 0) < 86400000 ? was.last : total };
+  s.meter.last = total; s.meter.at = Date.now();
+  if (s.meter.day !== was.day || !(Date.now() - s.meter.kept < 1800000)) { s.meter.kept = Date.now(); store.set('devices', saved); } // częsty zapis zużywa kartę
+  return Math.round((total - s.meter.base) * 100) / 100;
+}
+async function learn(id, l, d, s) {
+  const caps = {};
+  for (let n = 0; n < 2; n++) {
+    const b = await l.peek(frame(3, n ? [0xB5, 1, 1, 1] : [0xB5, 1, 0]), CAPS);
+    if (!b) { if (!n) return; break; } // starsze modele nie znają tego pytania
+    const r = pairs(b, 0);
+    Object.assign(caps, r.o);
+    if (!r.more) break;
+  }
+  d.caps = s.caps = caps; store.set('devices', saved);
+}
+async function ask1(l, d) {
+  const list = owned(d).map(x => x[0]);
+  if (!list.length) return;
+  const b = await l.peek(frame(3, [0xB1, list.length].concat(...list.map(x => [x & 255, x >> 8]))), PROPS);
+  if (b) d.props = Object.assign(d.props || {}, pairs(b, 1).o);
+}
+// Każde pytanie to osobne zadanie w kolejce, żeby naciśnięcie klawisza nie czekało na wszystkie.
+async function deepen(id) {
+  const d = devs[id], s = saved[id], step = work => run(id, async l => { await work(l); });
+  d.next = time.mono() + (s.cloud ? 300000 : 60000);
+  if (!(time.mono() < d.again)) { d.again = time.mono() + 21600000; d.quiet = {}; d.asked = false; } // brak odpowiedzi mógł być przypadkiem
+  if (!d.caps && !d.asked) { await step(l => learn(id, l, d, s)); d.asked = true; }
+  d.quiet = d.quiet || {}; d.more = d.more || {};
+  for (const g of [4, 5, 7, 1]) {
+    if ((d.quiet[g] || 0) > 1) continue;
+    await step(async l => {
+      const b = await l.peek(frame(3, [0x41, 0x21, 1, 0x40 | g].concat(Array(16).fill(0))), x => x[0] === 0xC1 && (x[3] & 15) === g && x.length > 14);
+      if (!b) { d.quiet[g] = (d.quiet[g] || 0) + 1; return; }
+      d.quiet[g] = 0; Object.assign(d.more, GROUPS[g](b, d, s));
+      if (g === 4 && d.more.total) d.more.day = daily(s, d.more.total);
+    });
+  }
+  await step(l => ask1(l, d));
 }
 
 // Polecenia do jednego urządzenia idą po kolei, przez jedno połączenie.
@@ -130,7 +237,7 @@ function run(id, work) {
   d.busy = next;
   return next;
 }
-const ask = id => { const d = devs[id]; return run(id, l => l.ask(frame(3, QUERY))).catch(() => { d.miss = (d.miss || 0) + 1; publish(); }); };
+const ask = id => { const d = devs[id]; return run(id, l => l.ask(frame(3, QUERY))).then(() => { if (!(time.mono() < d.next)) return deepen(id); }).catch(() => { d.miss = (d.miss || 0) + 1; publish(); }); };
 const send = (id, o) => run(id, async (l, d) => {
   if (!d.st || Date.now() - d.seen > 45000) d.st = read(await l.ask(frame(3, QUERY)));
   return l.ask(frame(2, command(Object.assign({}, d.st, typeof o === 'function' ? o(d.st) : o))));
@@ -153,7 +260,8 @@ function onPacket(b, ip) {
 }
 const scan = () => { for (const ip of ['255.255.255.255'].concat(manual)) for (const port of [6445, 20086]) sock.send(HELLO, ip, port); };
 
-const online = d => !!d.st && (d.miss || 0) < 3, setTemp = t => ({ set: Math.min(Math.max(Math.round(t * 2) / 2, 16), 30), fahr: 0 });
+const online = d => !!d.st && (d.miss || 0) < 3, setTemp = (id, t) => { const [min, max] = range(devs[id] || {}); return { set: Math.min(Math.max(Math.round(t * 2) / 2, min), max), fahr: 0 }; };
+const soft = s => /^.[a-ząćęłńóśźż]/.test(s) ? s[0].toLowerCase() + s.slice(1) : s;
 const deg = t => num(t).replace('-', '−') + '°';
 const born = time.mono(), early = () => time.mono() - born < 12000; // tuż po starcie urządzenia dopiero się zgłaszają
 function publish() {
@@ -166,11 +274,34 @@ function publish() {
       status: needs ? tr('Czeka na logowanie') : !up ? tr('Brak odpowiedzi') : [st.on ? (MODES[st.mode] || tr('Włączony')) + (heat ? tr(' do ') + deg(st.set) : '') : tr('Wyłączony'), st.room !== null ? tr('w pokoju ') + deg(st.room) : '', st.error ? tr('błąd ') + st.error : ''].filter(Boolean).join(', '),
       actions: [{ id: 'toggle', label: tr('Przełącz') }, { id: 'on', label: tr('Włącz') }, { id: 'off', label: tr('Wyłącz') }, { id: 'warmer', label: tr('Cieplej o 1°') }, { id: 'cooler', label: tr('Chłodniej o 1°') },
         { id: 'mode:cool', label: tr('Chłodzenie') }, { id: 'mode:heat', label: tr('Grzanie') }, { id: 'mode:dry', label: tr('Osuszanie') }, { id: 'mode:fan', label: tr('Tylko nawiew') }, { id: 'mode:auto', label: tr('Tryb automatyczny') }, { id: 'mode:next', label: tr('Następny tryb') },
-        { id: 'fan:next', label: tr('Siła nawiewu: następna') }, { id: 'fan:auto', label: tr('Nawiew automatyczny') }, { id: 'quiet', label: tr('Tryb cichy'), on: st.fan === 20 }, { id: 'turbo', label: tr('Turbo'), on: st.turbo }, { id: 'eco', label: tr('Tryb Eco'), on: st.eco }, { id: 'swing', label: tr('Ruch żaluzji'), on: !!st.swing }, { id: 'sleep', label: tr('Tryb nocny'), on: st.sleep }, { id: 'light', label: tr('Wyświetlacz') }].map(a => a.id.startsWith('mode:') && MODE_IDS[a.id.slice(5)] === st.mode ? Object.assign(a, { on: true }) : a),
-      levels: [{ id: 'temp', label: tr('Temperatura'), value: st.set || 22, min: 16, max: 30, unit: '°' }, { id: 'fan', label: tr('Nawiew'), value: st.fan > 100 ? 0 : st.fan || 0 }]
+        { id: 'fan:next', label: tr('Siła nawiewu: następna') }, { id: 'fan:auto', label: tr('Nawiew automatyczny') }, { id: 'quiet', label: tr('Tryb cichy'), on: st.fan === 20 }, { id: 'turbo', label: tr('Turbo'), on: st.turbo }, { id: 'eco', label: tr('Tryb Eco'), on: st.eco }, { id: 'swing', label: tr('Ruch żaluzji'), on: !!(st.swing & 12) }].concat(side(d.caps) ? [{ id: 'side', label: tr('Ruch żaluzji na boki'), on: !!(st.swing & 3) }] : [], [ { id: 'sleep', label: tr('Tryb nocny'), on: st.sleep }, { id: 'light', label: tr('Wyświetlacz') }]).map(a => a.id.startsWith('mode:') && MODE_IDS[a.id.slice(5)] === st.mode ? Object.assign(a, { on: true }) : a),
+      levels: [{ id: 'temp', label: tr('Temperatura'), value: st.set || 22, min: range(d)[0], max: range(d)[1], unit: '°' }, { id: 'fan', label: tr('Nawiew'), value: st.fan > 100 ? 0 : st.fan || 0 }]
     });
-    for (const [k, label, t] of [['room', tr('temperatura'), st.room], ['out', tr('na zewnątrz'), st.out]])
-      if (t !== null && t !== undefined) out.push({ id: id + '.' + k, name: name + ': ' + label, kind: 'value', icon: 'thermometer', state: up ? 'info' : 'offline', big: deg(t), label: k === 'out' ? tr('Na dworze') : name, status: deg(t), detail: tr('odczyt') });
+    const m = d.more || {}, c = d.caps || {}, p = d.props || {}, number = n => num(Math.round(n * 10) / 10);
+    const piece = (k, part, icon, o) => out.push(Object.assign({ id: id + '.' + k, of: id, part, name: name + ': ' + soft(part), kind: 'value', icon, state: up ? 'info' : 'offline', label: part, detail: tr('odczyt') }, typeof o === 'string' ? { big: o, status: o } : o));
+    for (const [k, part, t, label] of [['room', tr('Temperatura'), st.room, name], ['out', tr('Na zewnątrz'), st.out, tr('Na dworze')]])
+      if (t !== null && t !== undefined) piece(k, part, 'thermometer', { big: deg(t), label, status: deg(t) });
+    if (!d.st) continue;
+    if (m.hum) piece('hum', tr('Wilgotność'), 'drop', m.hum + '%');
+    const watts = m.watts || m.outer;
+    if (m.watts || m.total || m.outer) piece('watts', m.watts || !m.outer ? tr('Pobór mocy') : tr('Pobór mocy jednostki zewnętrznej'), 'bolt', number(watts || 0) + ' W');
+    if (m.total) for (const [k, part, n] of [['day', tr('Energia dziś'), m.day], ['total', tr('Energia łącznie'), m.total]]) piece(k, part, 'bolt', num(Math.round(n * 100) / 100) + ' kWh');
+    if (m.hz !== undefined) piece('hz', tr('Sprężarka'), 'ac', m.hz ? m.hz + ' Hz' : { label: tr('Nie pracuje'), status: tr('Nie pracuje') });
+    if (m.defrost !== undefined) piece('defrost', tr('Odszranianie'), 'snow', { label: m.defrost ? tr('Trwa odszranianie') : tr('Nie'), status: m.defrost ? tr('Trwa odszranianie') : tr('Nie') });
+    if (c[0x217] && c[0x217][0] || st.filter) piece('filter', tr('Filtr'), 'wind', { label: st.filter ? tr('Filtr do czyszczenia') : tr('Filtr czysty'), status: st.filter ? tr('Do czyszczenia') : tr('Czysty'), color: st.filter ? '#A3211B' : undefined });
+    piece('error', tr('Błąd'), 'alert', st.error ? { big: 'E' + st.error, status: tr('Kod ') + st.error, color: '#A3211B' } : { label: tr('Brak błędów'), status: tr('Brak') });
+    const flip = (k, part, icon, on) => piece(k, part, icon, { kind: 'switch', state: !up ? 'offline' : on ? 'on' : 'off', detail: '', status: on ? tr('Włączone') : tr('Wyłączone'), actions: [{ id: 'toggle', label: tr('Przełącz') }, { id: 'on', label: tr('Włącz') }, { id: 'off', label: tr('Wyłącz') }] });
+    const dial = (k, part, icon, v, min, max, step) => piece(k, part, icon, { kind: 'number', detail: '', big: v + '%', status: v + '%', levels: [{ id: 'set', label: part, value: v, min, max, unit: '%', step }] });
+    for (const k in PLAIN) { const [part, icon, has, field] = PLAIN[k]; if (has(c)) flip(k, part, icon, !!st[field]); }
+    if (c[0x21F] && (c[0x21F][0] === 2 || c[0x21F][0] === 3)) dial('dry', tr('Wilgotność docelowa'), 'drop', st.hum || 40, 35, 85, 5);
+    for (const [no, part, icon, , get, , list] of owned(d)) {
+      if (!p[no]) continue;
+      const k = 'p' + no, v = get(p[no]);
+      if (no === 0x4B) { dial(k, part, icon, v, 0, 100, 10); continue; }
+      if (!list) { flip(k, part, icon, v); continue; }
+      const all = list(c[no]), cur = all.find(x => x[0] === v), text = cur ? cur[1] : String(v);
+      piece(k, part, icon, { kind: 'choice', detail: '', [text.length < 6 ? 'big' : 'label']: text, status: text, actions: [{ id: 'next', label: tr('Następny') }].concat(all.map(x => ({ id: '=' + x[0], label: x[1], on: x[0] === v }))) });
+    }
   }
   entities.set(out);
   const ok = ids.filter(id => online(devs[id])).length, needs = ids.some(id => locked(saved[id], devs[id])), lost = ids.find(id => saved[id].cloud && devs[id].why && !online(devs[id]));
@@ -226,7 +357,7 @@ const number = id => String(Array.from(bytes.fromHex(id)).reduceRight((n, x) => 
 const identify = n => bytes.hex(Array.from({ length: 6 }, () => { const x = n % 256; n = Math.floor(n / 256); return x; }));
 const HEAD = bytes.fromHex('5a5a01005900200001000000272411090d0a1214da49000000100000000000000000000000000000');
 // Chmura chce pakietu bez szyfrowania, zapisanego jako liczby ze znakiem po przecinku, a dopiero ten tekst jest zaszyfrowany.
-async function relayed(id, f) {
+async function relayed(id, f, want) {
   const p = bytes.concat(HEAD, f, ZERO); p[4] = p.length;
   const order = Array.from(p, x => x > 127 ? x - 256 : x).join(',');
   for (let n = 0; ; n++) {
@@ -234,7 +365,8 @@ async function relayed(id, f) {
     try {
       const { reply } = await NETHOME.call('/v1/appliance/transparent/send', s.id, { order: bytes.hex(crypto.ecbEncrypt(s.key, order)), funId: '0000', applianceId: number(id) });
       const a = reply ? bytes.text(crypto.ecbDecrypt(s.key, bytes.fromHex(reply))).split(',').slice(40).map(x => x & 255) : [];
-      return a[0] === 0xAA && a[2] === 0xAC && a[10] === 0xC0 && a[1] > 27 && a.length > a[1] ? a.slice(10, a[1] - 1) : null;
+      const b = a[0] === 0xAA && a[2] === 0xAC && a[1] > 12 && a.length > a[1] ? a.slice(10, a[1] - 1) : [];
+      return want(b) ? b : null;
     } catch (e) {
       if (!EXPIRED.includes(e.code)) throw e;
       session = null;
@@ -242,11 +374,12 @@ async function relayed(id, f) {
     }
   }
 }
-const through = (id, f) => { const next = line.then(() => relayed(id, f)); line = next.catch(() => 0); return next; };
+const through = (id, f, want = STATE) => { const next = line.then(() => relayed(id, f, want)); line = next.catch(() => 0); return next; };
 // Ta sama postać co połączenie z connect(), tylko przez internet.
 const relay = id => ({
   dead: false, since: Date.now(), close() { this.dead = true; },
-  tell: f => through(id, f).catch(e => { if (!SILENT.includes(e.code)) throw e; return null; }), // polecenie mogło dojść, zabrakło potwierdzenia
+  tell: (f, want) => through(id, f, want).catch(e => { if (!SILENT.includes(e.code)) throw e; return null; }), // polecenie mogło dojść, zabrakło potwierdzenia
+  peek(f, want) { return this.tell(f, want); },
   async ask(f) {
     let a = await this.tell(f);
     if (!a) { await pause(1500); a = await through(id, frame(3, QUERY)); }
@@ -353,10 +486,33 @@ function leave() {
   return { message: tr('Wylogowano. Dane konta zostały usunięte z panelu.') };
 }
 
+// Zmiana jednego z dodatkowych ustawień: what to polecenie z klawisza albo liczba z pokrętła.
+function adjust(id, k, what) {
+  const d = devs[id];
+  if (!d || !d.st) return Promise.reject(new Error(tr('Klimatyzator jest niedostępny')));
+  const bool = on => what === 'toggle' ? !on : what === 'on' ? true : what === 'off' ? false : null, bad = () => Promise.reject(new Error(tr('Nieznane polecenie ') + what));
+  if (k === 'dry') return typeof what === 'number' ? send(id, { hum: Math.min(Math.max(Math.round(what), 35), 85) }) : bad();
+  if (PLAIN[k]) { const [, , , field, bit] = PLAIN[k]; return bool(true) === null ? bad() : send(id, st => ({ [field]: bool(!!st[field]) ? bit : 0 })); }
+  const x = owned(d).find(x => 'p' + x[0] === k);
+  if (!x) return Promise.reject(new Error(tr('To tylko odczyt')));
+  const [no, , , , get, put, list] = x, was = d.props && d.props[no] ? get(d.props[no]) : 0;
+  let v;
+  if (no === 0x4B) v = typeof what === 'number' ? Math.min(Math.max(Math.round(what), 0), 100) : null;
+  else if (!list) v = bool(was);
+  else { const all = list(d.caps[no]).map(x => x[0]); v = what === 'next' ? all[(all.indexOf(was) + 1) % all.length] : all.find(x => '=' + x === what); }
+  if (v === null || v === undefined) return bad();
+  const raw = put(v);
+  return run(id, async l => {
+    const b = await l.peek(frame(2, [0xB0, 1, no & 255, no >> 8, raw.length].concat(raw)), PROPS), r = b && pairs(b, 1).o[no];
+    if (b && !r) throw new Error(tr('Klimatyzator nie przyjął tego ustawienia'));
+    d.props = Object.assign(d.props || {}, { [no]: r || (no === 0xE3 ? raw.slice(1, 3) : raw) });
+  });
+}
+
 module.exports = {
   start() {
     sock = net.udp(0, onPacket);
-    for (const id in saved) if (saved[id].ip || saved[id].cloud) { devs[id] = {}; ask(id); }
+    for (const id in saved) if (saved[id].ip || saved[id].cloud) { devs[id] = { caps: saved[id].caps }; ask(id); }
     publish(); scan(); setTimeout(scan, 2000); setTimeout(publish, 12500);
     let n = 0;
     setInterval(() => {
@@ -369,18 +525,20 @@ module.exports = {
   },
   setup(step, v) { return step === 'logout' ? leave() : pair(String(v.email || '').trim(), String(v.password || '')); },
   action(id, what) {
-    const [a, v] = what.split(':');
+    const [a, v] = what.split(':'), [dev, k] = id.split('.');
+    if (k) return adjust(dev, k, what);
     if (a === 'toggle') return send(id, st => ({ on: !st.on }));
     if (a === 'on' || a === 'off') return send(id, { on: a === 'on' });
-    if (a === 'warmer' || a === 'cooler') return send(id, st => setTemp(st.set + (a === 'warmer' ? 1 : -1)));
+    if (a === 'warmer' || a === 'cooler') return send(id, st => setTemp(id, st.set + (a === 'warmer' ? 1 : -1)));
     if (a === 'mode' && v === 'next') return send(id, st => ({ on: true, mode: st.mode % 5 + 1 }));
     if (a === 'mode' && MODE_IDS[v]) return send(id, { on: true, mode: MODE_IDS[v] });
     if (a === 'fan') return send(id, st => ({ fan: v === 'auto' ? 102 : FANS[(FANS.findIndex(x => x >= st.fan && x <= 100) + 1 || 1) % 6], turbo: false }));
     if (a === 'quiet') return send(id, st => ({ fan: st.fan === 20 ? 102 : 20, turbo: false }));
     if (a === 'turbo' || a === 'eco' || a === 'sleep') return send(id, st => ({ [a]: !st[a] }));
-    if (a === 'swing') return send(id, st => ({ swing: st.swing ? 0 : 12 }));
+    if (a === 'swing') return send(id, st => ({ swing: st.swing & 12 ? st.swing & 3 : st.swing | 12 }));
+    if (a === 'side') return send(id, st => ({ swing: st.swing & 3 ? st.swing & 12 : st.swing | 3 }));
     if (a === 'light') return run(id, async l => { await l.tell(frame(3, LIGHT)); return l.ask(frame(3, QUERY)); }); // przełącza, więc bez powtórki
     throw new Error(tr('Nieznane polecenie ') + what);
   },
-  level(id, l, v) { return send(id, l === 'temp' ? setTemp(v) : { fan: Math.min(Math.max(Math.round(v), 1), 100), turbo: false }); }
+  level(id, l, v) { const [dev, k] = id.split('.'); return k ? adjust(dev, k, v) : send(id, l === 'temp' ? setTemp(id, v) : { fan: Math.min(Math.max(Math.round(v), 1), 100), turbo: false }); }
 };

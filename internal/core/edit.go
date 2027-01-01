@@ -46,7 +46,8 @@ const (
 	viewRemove
 	viewGroups
 	viewDevices
-	viewPage // dodawanie i usuwanie stron
+	viewParts // urządzenie i jego odczyty
+	viewPage  // dodawanie i usuwanie stron
 	viewPageRemove
 )
 
@@ -57,6 +58,7 @@ type editor struct {
 	key   int       // ustawiany klawisz
 	page  int       // strona kafelków
 	group string    // wybrany moduł
+	of    string    // urządzenie, którego odczyty widać
 	from  string    // strona, z której klawisz się przenosi
 	bad   bool      // zapis się nie udał
 	menu  bool      // ekran ma same klawisze, więc po każdej zmianie wraca plansza z nazwą strony
@@ -186,6 +188,8 @@ func (e *Engine) editBack() {
 		}
 	case viewDevices:
 		ed.show(viewGroups)
+	case viewParts:
+		ed.show(viewDevices)
 	case viewPress, viewHold:
 		ed.show(viewDoing)
 	case viewColor, viewIcon:
@@ -436,7 +440,7 @@ func (e *Engine) editTiles() []tile {
 	if ed.view == viewGroups {
 		return e.editGroups()
 	}
-	if ed.view == viewDevices {
+	if ed.view == viewDevices || ed.view == viewParts {
 		return e.editDevices()
 	}
 	if ed.view == viewPage || ed.view == viewPageRemove {
@@ -598,15 +602,42 @@ func (e *Engine) sorted() []Entity {
 
 func (e *Engine) editDevices() []tile {
 	var out []tile
-	k := e.editKey()
-	for _, x := range e.sorted() {
-		if e.groupOf(&x) != e.edit.group {
+	k, all, parts := e.editKey(), e.sorted(), map[string]bool{}
+	of := func(x *Entity) string { // puste, gdy urządzenia, do którego należy, już nie ma
+		if _, ok := e.entities[x.Of]; ok {
+			return x.Of
+		}
+		return ""
+	}
+	now := ""
+	if k != nil {
+		x := e.entities[k.Entity]
+		now = of(&x)
+	}
+	for _, x := range all {
+		parts[of(&x)] = true
+	}
+	inside := e.edit.view == viewParts
+	for _, x := range all {
+		if e.groupOf(&x) != e.edit.group || inside && x.ID != e.edit.of && of(&x) != e.edit.of || !inside && of(&x) != "" {
 			continue
 		}
-		l := named(x.Icon, x.Name)
+		name := x.Name
+		if inside && x.ID != e.edit.of {
+			name = cmp.Or(x.Part, x.Name)
+		}
+		more := !inside && parts[x.ID]
+		if more {
+			name += " ›"
+		}
+		l := named(x.Icon, name)
 		same := k != nil && k.Entity == x.ID
-		l.Frame = same
-		out = append(out, tile{look: l, do: func() {
+		l.Frame = same || !inside && now == x.ID
+		if more { // najpierw pokazuje, co to urządzenie podaje
+			out = append(out, tile{look: l, do: func() { e.edit.of = x.ID; e.edit.show(viewParts) }})
+			continue
+		}
+		t := tile{look: l, do: func() {
 			if same {
 				e.edit.show(viewKey)
 				return
@@ -621,7 +652,12 @@ func (e *Engine) editDevices() []tile {
 			} else {
 				e.edit.show(viewKey)
 			}
-		}})
+		}}
+		if inside && x.ID == e.edit.of { // całe urządzenie jest pierwsze
+			out = append([]tile{t}, out...)
+		} else {
+			out = append(out, t)
+		}
 	}
 	return out
 }

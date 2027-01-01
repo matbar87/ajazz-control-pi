@@ -146,7 +146,7 @@ Panel o nazwie „Kuchnia” otwiera się pod `http://klikaros-kuchnia.local`, a
 
 | Moduł | Co obsługuje | Czego wymaga |
 |---|---|---|
-| Tuya | gniazdka, listwy, lampy przez Wi-Fi | zeskanowania raz kodu QR w aplikacji Smart Life |
+| Tuya | gniazdka, listwy, lampy, rolety, ogrzewanie, czujniki; pobór mocy i ustawienia, jakie ma dane urządzenie | zeskanowania raz kodu QR w aplikacji Smart Life |
 | Sonoff | gniazdka i przekaźniki w sieci domowej | trybu DIY albo jednorazowego logowania do eWeLink z kluczem z dev.ewelink.cc |
 | Sonos | Sonos i IKEA Symfonisk | niczego |
 | Chromecast | telewizory i ekrany Google Cast | niczego |
@@ -155,9 +155,9 @@ Panel o nazwie „Kuchnia” otwiera się pod `http://klikaros-kuchnia.local`, a
 | Czas i minutniki | stoper, minutniki, data, zegary świata | niczego |
 | Kalendarz | Google i Outlook przez adres iCal | adresu iCal |
 | Klimatyzacja Sinclair | klimatyzatory z aplikacji Gree+ i EWPE Smart | klimatyzatora w domowym Wi-Fi |
-| Klimatyzacja NetHome Plus | Sinclair, Midea i inne z aplikacji NetHome Plus | konta NetHome Plus (e-mail i hasło) |
-| Pralka hON | stan i czas do końca prania w urządzeniach Haier, Candy i Hoover | konta hON (e-mail i hasło) |
-| Xiaomi | odkurzacz, kamera (usypianie, monitoring), czujniki temperatury, gniazdka | konta Xiaomi |
+| Klimatyzacja NetHome Plus | Sinclair, Midea i inne z aplikacji NetHome Plus; pobór prądu, wilgotność i dodatkowe funkcje, jeśli ma je model | konta NetHome Plus (e-mail i hasło) |
+| Pralka hOn | stan, czas do końca, zużycie prądu i wody oraz uruchamianie programu w urządzeniach Haier, Candy i Hoover | konta hOn (e-mail i hasło) |
+| Xiaomi | odkurzacz, kamera (usypianie, monitoring, ustawienia), czujniki, gniazdka, lampy, sceny z Xiaomi Home | konta Xiaomi |
 
 Ze sklepu:
 
@@ -180,11 +180,12 @@ Ze sklepu:
 ### Czego nie potrafi
 
 - Google nie udostępnia listy urządzeń z Google Home, dlatego panel łączy się z urządzeniami bezpośrednio.
-- Urządzenia Tuya, których panel nie widzi w sieci domowej, oraz gniazdka i lampy za bramką Zigbee lub Bluetooth działają przez internet, przez konto Smart Life. Czujników za bramką moduł nie pokazuje.
+- Urządzenia Tuya, których panel nie widzi w sieci domowej, oraz te za bramką Zigbee lub Bluetooth działają przez internet, przez konto Smart Life.
 - Moduł Sonoff steruje tylko w sieci domowej, więc urządzenie musi mieć w eWeLink włączone sterowanie LAN.
 - Moduł hON korzysta z nieoficjalnego połączenia z serwerem Haier, więc może przestać działać po zmianie po ich stronie.
 - Albumy Sonos to albumy z ulubionych w aplikacji Sonos, a albumy Spotify to zapisane w bibliotece.
-- Moduł Xiaomi nie pokazuje obrazu z kamery i nie wysyła odkurzacza do wybranych pokoi.
+- Moduł Xiaomi nie pokazuje obrazu z kamery. Aby z klawisza sprzątać wybrany pokój, utwórz w aplikacji Xiaomi Home scenę.
+- Energię zużytą dziś liczy panel, więc obejmuje ona tylko czas, gdy był włączony.
 - Starsza rewizja panelu (USB `0300:1001`–`1003`) nie zgłasza puszczenia klawisza, więc nie ma w niej akcji „po przytrzymaniu”.
 
 ## Aktualizacje

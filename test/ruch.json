@@ -1,0 +1,80 @@
+{
+ "type": "urn:miot-spec-v2:device:motion-sensor:0000A014:lumi-v9:1",
+ "description": "Motion",
+ "services": [
+  {
+   "iid": 2,
+   "type": "urn:miot-spec-v2:service:motion-sensor:00007806:viomi-v19:1",
+   "description": "Motion Sensor",
+   "properties": [
+    {
+     "iid": 2,
+     "type": "urn:miot-spec-v2:property:illumination:00000001:viomi-v19:1",
+     "description": "illumination",
+     "format": "float",
+     "access": [
+      "read",
+      "notify"
+     ],
+     "unit": "lux",
+     "value-range": [
+      0,
+      1000,
+      1
+     ]
+    },
+    {
+     "iid": 3,
+     "type": "urn:miot-spec-v2:property:motion-state:00000001:viomi-v19:1",
+     "description": "motion-state",
+     "format": "bool",
+     "access": [
+      "read",
+      "notify"
+     ]
+    },
+    {
+     "iid": 5,
+     "type": "urn:miot-spec-v2:property:no-one-duration:00000001:viomi-v19:1",
+     "description": "no-one-duration",
+     "format": "uint32",
+     "access": [
+      "read",
+      "notify"
+     ],
+     "unit": "seconds",
+     "value-range": [
+      0,
+      600,
+      1
+     ]
+    }
+   ],
+   "actions": []
+  },
+  {
+   "iid": 3,
+   "type": "urn:miot-spec-v2:service:battery:00007805:viomi-v19:1",
+   "description": "Battery",
+   "properties": [
+    {
+     "iid": 1,
+     "type": "urn:miot-spec-v2:property:battery-level:00000014:viomi-v19:1",
+     "description": "battery-level",
+     "format": "uint8",
+     "access": [
+      "read",
+      "notify"
+     ],
+     "unit": "percentage",
+     "value-range": [
+      0,
+      100,
+      1
+     ]
+    }
+   ],
+   "actions": []
+  }
+ ]
+}

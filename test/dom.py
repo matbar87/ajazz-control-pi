@@ -234,9 +234,22 @@ def tuya_qr():
         assert u.path.endswith("/tokens/tok-1")
         if not q["scanned"]: return h.reply({"success": False, "code": "E0020003", "msg": "token not scanned"})
         h.reply({"success": True, "t": int(time.time() * 1000), "result": {"access_token": "AT", "refresh_token": "RT", "uid": "u", "expire_time": q["life"], "terminal_id": "term", "endpoint": "https://apigw.tuyaeu.com", "username": "x"}})
-    far = STATE["tuyafar"] = {"bfchmura66ffffff": {"switch_1": False, "cur_power": 123, "countdown_1": 0}, "bfzarowkaggggggg": {"switch_led": True, "work_mode": "white", "bright_value": 140}, "sub2": {"switch_1": True}, "sub1": {"battery": 80}}
+    far = STATE["tuyafar"] = {"bfchmura66ffffff": {"switch_1": False, "cur_power": 123, "countdown_1": 0}, "bfzarowkaggggggg": {"switch_led": True, "work_mode": "white", "bright_value": 140}, "sub2": {"switch_1": True}, "sub1": {"doorcontact_state": True, "battery_percentage": 80, "temper_alarm": False, "presence_state": "peaceful"},
+           "sub3": {"va_temperature": 215, "va_humidity": 48, "battery_state": "low"}, "bfroletahhhhhhhh": {"control": "stop", "percent_control": 30, "percent_state": 30, "control_back_mode": "forward"},
+           "bftermostatiiiii": {"switch": True, "temp_set": 210, "temp_current": 195, "mode": "auto", "child_lock": False, "fault": 2, "window_check": True},
+           "bflicznikjjjjjjj": {"switch": True, "phase_a": "CSkAAfQAAHM=", "forward_energy_total": 123456, "leakage_current": 3, "alarm_set_1": "AAA=", "cycle_length": 7, "add_ele": 5}}
+    I = lambda u, lo, hi, s=0, d=1: ("Integer", json.dumps({"unit": u, "min": lo, "max": hi, "scale": s, "step": d})); E = lambda *r: ("Enum", json.dumps({"range": r})); B = ("Boolean", "{}")
+    spec = { # kod: (typ, zakres, numer punktu danych, czy da się zmieniać)
+        "bfgniazdko33aaaa": {"switch_1": (B, 1, 1), "countdown_1": (I("s", 0, 86400), 9, 1), "add_ele": (I("kW·h", 0, 50000, 3, 100), 17, 0), "cur_current": (I("mA", 0, 30000), 18, 0), "cur_power": (I("W", 0, 50000, 1), 19, 0), "cur_voltage": (I("V", 0, 5000, 1), 20, 0),
+                             "relay_status": (E("power_off", "power_on", "last"), 38, 1), "child_lock": (B, 41, 1), "light_mode": (E("relay", "pos", "none"), 0, 1), "fault": (("Bitmap", json.dumps({"label": ["ov_cr", "ov_vol"]})), 26, 0), "cycle_time": (("String", "{}"), 42, 1)},
+        "sub1": {"doorcontact_state": (B, 1, 0), "battery_percentage": (I("%", 0, 100), 2, 0), "temper_alarm": (B, 4, 0), "presence_state": (E("none", "presence", "peaceful", "small_move"), 5, 0)}, "sub3": {"va_temperature": (I("℃", -200, 600, 1), 1, 0), "va_humidity": (I("%", 0, 100), 2, 0), "battery_state": (E("low", "middle", "high"), 3, 0)},
+        "bfroletahhhhhhhh": {"control": (E("open", "stop", "close", "continue"), 1, 1), "percent_control": (I("%", 0, 100), 2, 1), "percent_state": (I("%", 0, 100), 3, 0), "control_back_mode": (E("forward", "back"), 5, 1)},
+        "bftermostatiiiii": {"switch": (B, 1, 1), "temp_set": (I("℃", 50, 350, 1, 5), 16, 1), "temp_current": (I("℃", 0, 500, 1), 24, 0), "mode": (E("auto", "manual", "eco"), 2, 1), "child_lock": (B, 40, 1), "fault": (("Bitmap", json.dumps({"label": ["E1", "E2"]})), 45, 0), "window_check": (B, 8, 1)},
+        "bflicznikjjjjjjj": {"switch": (B, 16, 1), "phase_a": (("Raw", "{}"), 6, 0), "forward_energy_total": (I("kW·h", 0, 99999999, 2), 1, 0), "leakage_current": (I("mA", 0, 1000), 15, 0), "alarm_set_1": (("Raw", "{}"), 17, 1), "cycle_length": (I("", 0, 50), 101, 1), "add_ele": (I("kW·h", 0, 50000, 3, 100), 0, 0)},
+        "bflampa34bbbbbbb": {"switch_led": (B, 20, 1), "work_mode": (E("white", "colour"), 21, 1), "bright_value_v2": (I("", 10, 1000), 22, 1), "temp_value_v2": (I("", 0, 1000), 23, 1), "colour_data_v2": (("Json", "{}"), 24, 1)}}
+    far["bfgniazdko33aaaa"] = {"light_mode": "relay", "switch_1": False}
     names = {"bfgniazdko33aaaa": ("Lampka biurko", "cz"), "bflampa34bbbbbbb": ("Lampa salon", "dj"), "bflistwa35cccccc": ("Listwa TV", "pc"), "20031eccccdddddd": ("Stare gniazdko", "cz"), "bfsciemniaczeeee": ("Ściemniacz", "tgq"),
-             "bfchmura66ffffff": ("Choinka", "cz"), "bfzarowkaggggggg": ("Stara żarówka", "dj"), "sub1": ("Czujnik", "mcs"), "sub2": ("Gniazdko Zigbee", "cz")}
+             "bfchmura66ffffff": ("Choinka", "cz"), "bfzarowkaggggggg": ("Stara żarówka", "dj"), "sub1": ("Czujnik", "mcs"), "sub2": ("Gniazdko Zigbee", "cz"), "sub3": ("Termometr", "wsdcg"), "bfroletahhhhhhhh": ("Roleta", "cl"), "bftermostatiiiii": ("Termostat", "wk"), "bflicznikjjjjjjj": ("Licznik", "dlq")}
     def item(i):
         d = {"id": i, "name": names[i][0], "category": names[i][1], "local_key": fakes.TUYA[i].key.decode() if i in fakes.TUYA else "y" * 16, "sub": i.startswith("sub"), "online": i not in q.get("off", []), "status": [{"code": k, "value": v} for k, v in far.get(i, {}).items()]}
         return d
@@ -253,9 +266,21 @@ def tuya_qr():
             res = {"expireTime": 7200, "uid": "u", "accessToken": "AT2", "refreshToken": "RT2"}; out(res); q["rt"], q["at"] = "RT2", "AT2"; return
         if u.path == "/v1.0/m/life/ha/devices/detail" and not set(arg["devIds"].split(",")) <= set(names) - {q.get("deny")}: return h.reply({"success": False, "code": "1106", "msg": "permission deny"})
         if u.path == "/v1.0/m/life/ha/devices/detail": return out([item(i) for i in arg["devIds"].split(",")])
+        if "specifications" in u.path or u.path.endswith(("/status", "/dp-report-types")):
+            i = u.path.split("/")[-2]; s = spec.get(i, {})
+            if i == "sub2": return h.reply({"success": False, "code": "1106", "msg": "permission deny"})
+            if u.path == f"/v1.1/m/life/{i}/specifications":
+                f = lambda w: [{"code": k, "name": k, "desc": "", "type": x[0][0], "values": x[0][1]} for k, x in s.items() if x[2] or not w]
+                return out({"category": names[i][1], "functions": f(1), "status": f(0)})
+            if u.path == f"/v1.0/m/life/ha/{i}/dp-report-types": return out([{"dp_code": "add_ele", "report_type": "sum"}] if "add_ele" in s else [])
+            assert u.path == f"/v1.0/m/life/devices/{i}/status"
+            m = {"off": "power_off", "on": "power_on", "memory": "last"}
+            return out({"productKey": "p", "dpStatusRelationDTOS": [{"dpId": x[1], "statusCode": k, "supportLocal": True, "statusFormat": json.dumps({k: "$"}), "valueType": x[0][0], "valueDesc": x[0][1],
+                "valueConvert": "enum" if k == "relay_status" else "default", "enumMappingMap": {a: {"code": k, "value": b} for a, b in m.items()} if k == "relay_status" else {}} for k, x in s.items() if x[1]]})
         if u.path.startswith("/v1.1/m/thing/"):
             i = u.path.split("/")[4]
-            for c in arg["commands"]: assert c["code"] in far[i]; far[i][c["code"]] = c["value"]
+            for c in arg["commands"]: assert c["code"] in far[i] and spec.get(i, {c["code"]: (0, 0, 1)})[c["code"]][2], c; far[i][c["code"]] = c["value"]
+            if arg["commands"][0]["code"] == "percent_control": far[i]["percent_state"] = far[i]["percent_control"]
             return out(True)
         assert u.path == "/v1.0/m/life/ha/home/devices"
         out([] if arg["homeId"] == "12" else [item(i) for i in names])
@@ -296,7 +321,8 @@ def midea():
     class AC:
         def __init__(self, name, ip, ident, v, endian="little"):
             self.name, self.ip, self.id, self.v = name, ip, ident, v
-            self.s = STATE[name] = {"on": False, "set": 24.0, "mode": 2, "fan": 102, "swing": 0, "turbo": False, "eco": True, "sleep": False, "display": True, "hum": 55, "up": True, "drop": 0, "logins": 0}
+            self.s = STATE[name] = {"on": False, "set": 24.0, "mode": 2, "fan": 102, "swing": 0, "turbo": False, "eco": True, "sleep": False, "display": True, "hum": 55, "up": True, "drop": 0, "logins": 0, "filter": False, "error": 0, "clean": False, "frost": False, "aux": False, "old": v == 2, "room": 47, "kwh": 1234.56, "watts": 812.5, "defrost": False,
+                "props": {"9": [0], "10": [50], "67": [1], "227": [1, 0], "72": [100], "205": [0], "57": [0], "75": [0, 0, 24]}}
             self.token, self.key = sha(name.encode()) * 2, sha(b"k" + name.encode())
             KEYS[Security.udpid(ident.to_bytes(6, endian)).hex()] = (self.token.hex(), self.key.hex())
             KEYS[Security.udpid(ident.to_bytes(6, "big" if endian == "little" else "little")).hex()] = (("00" * 64), "11" * 32)
@@ -317,18 +343,46 @@ def midea():
             while True: c, _ = t.accept(); threading.Thread(target=self.client, args=(c,), daemon=True).start()
         def state(self, kind):
             s = self.s; w = int(s["set"]); near = 17 <= w <= 30
-            b = bytes([0xC0, s["on"], (w - 16 if near else 0) | (0x10 if s["set"] % 1 else 0) | s["mode"] << 5, s["fan"], 0x7F, 0x7F, 0, 0x30 | s["swing"], 0x20 * s["turbo"], 0x10 * s["eco"], s["sleep"] | 2 * s["turbo"], 50 + 43, 50 - 7, 0 if near else w - 12, 0 if s["display"] else 0x70, 0x53, 0, 0, 0, s["hum"], 0, 0, 7])
-            f = bytearray([0xAA, len(b) + 11, 0xAC, 0, 0, 0, 0, 0, 0, kind]) + b + bytes([crc8.calculate(b)]); f.append(Frame.checksum(f[1:]))
-            r = Response.construct(bytes(f)); assert (r.power_on, r.target_temperature, r.operational_mode, r.swing_mode) == (s["on"], s["set"], s["mode"], s["swing"]), vars(r)
+            b = bytes([0xC0, s["on"], (w - 16 if near else 0) | (0x10 if s["set"] % 1 else 0) | s["mode"] << 5, s["fan"], 0x7F, 0x7F, 0, 0x30 | s["swing"], 0x20 * s["turbo"], 0x10 * s["eco"] | 0x20 * s["clean"] | 8 * s["aux"], s["sleep"] | 2 * s["turbo"], 50 + 43, 50 - 7, (0 if near else w - 12) | 32 * s["filter"], 0 if s["display"] else 0x70, 0x53, s["error"], 0, 0, s["hum"], 0, 128 * s["frost"], 7])
+            f = self.wrap(kind, b); r = Response.construct(bytes(f)); assert (r.power_on, r.target_temperature, r.operational_mode, r.swing_mode) == (s["on"], s["set"], s["mode"], s["swing"]), vars(r)
+            return bytes(f)
+        def wrap(self, kind, b): f = bytearray([0xAA, len(b) + 11, 0xAC, 0, 0, 0, 0, 0, 0, kind]) + b + bytes([crc8.calculate(b)]); f.append(Frame.checksum(f[1:])); return f
+        def more(self, kind, b):
+            """Zdolności modelu, ustawienia dodatkowe i dane zbiorcze; każdą odpowiedź sprawdza czytnik z msmart."""
+            s = self.s; le = lambda n, k=2: n.to_bytes(k, "little"); seq = bytes([b[-3]])
+            if b[0] == 0xB5:
+                page = [{9: [1], 10: [1], 0x43: [1], 0x48: [2], 0x216: [2], 0x215: [1], 0x21F: [3], 0x225: [34, 60, 34, 60, 32, 60, 1]}, {0xE3: [1, 1], 0xCD: [1], 0x39: [1], 0x4B: [1], 0x217: [1], 0x21E: [1], 0x213: [1], 0x219: [1], 0x42: [0]}]
+                x = page[1 if b[2] else 0]; r = bytes([0xB5, len(x)]) + b"".join(le(k) + bytes([len(v)]) + bytes(v) for k, v in x.items()) + bytes([0 if b[2] else 1]) + seq
+            elif b[0] in (0xB1, 0xB0):
+                n, i, out = b[1], 2, b""
+                for _ in range(n):
+                    k = str(b[i] | b[i + 1] << 8); i += 2
+                    if b[0] == 0xB0:
+                        v = list(b[i + 1:i + 1 + b[i]]); i += 1 + b[i]; note("midea ustawienie", self.id, k, v)
+                        s["props"][k] = v[1:3] if k == "227" else v
+                    v = s["props"][k]; out += le(int(k)) + bytes([0, len(v)]) + bytes(v)
+                r = bytes([b[0], n]) + out + seq
+            else:
+                assert b[1:3] == b"\x21\x01"; g = b[3] & 15; d = bytearray(21); d[:4] = bytes([0xC1, 0x21, 1, 0x40 | g]); dec = lambda v, n: bytes.fromhex(f"{round(v):0{2 * n}d}")
+                if g == 4: d[4:8] = dec(s["kwh"] * 100, 4); d[12:16] = dec(312, 4); d[16:19] = dec(s["watts"] * 10, 3)
+                elif g == 5: d[4] = s["room"]; d[10] = s["defrost"]
+                elif g == 1: d[4] = 45 if s["on"] else 0
+                else: return None
+                r = bytes(d)
+            f = self.wrap(kind, r); x = Response.construct(bytes(f))
+            if b[0] == 0xC1 and g == 4: assert (x.total_energy, x.real_time_power) == (s["kwh"], s["watts"])
             return bytes(f)
         def command(self, f):
             s = self.s; assert f[0] == 0xAA and f[1] == len(f) - 1 and f[2] == 0xAC and Frame.checksum(f[1:-1]) == f[-1] and crc8.calculate(f[10:-2]) == f[-2]; b = f[10:]
             if b[0] == 0x40:
                 assert f[9] == 2 and len(b) == 27
-                s.update(on=bool(b[1] & 1), set=((b[2] & 15) + 16 if not b[18] else b[18] + 12) + (.5 if b[2] & 16 else 0), mode=b[2] >> 5, fan=b[3], swing=b[7] & 15, turbo=bool(b[8] & 32), eco=bool(b[9] & 128), sleep=bool(b[10] & 1), hum=b[19])
+                s.update(on=bool(b[1] & 1), set=((b[2] & 15) + 16 if not b[18] else b[18] + 12) + (.5 if b[2] & 16 else 0), mode=b[2] >> 5, fan=b[3], swing=b[7] & 15, turbo=bool(b[8] & 32), eco=bool(b[9] & 128), sleep=bool(b[10] & 1), hum=b[19], clean=bool(b[9] & 32), aux=bool(b[9] & 8), frost=bool(b[21] & 128))
                 note("midea", self.id, json.dumps({k: s[k] for k in ("on", "set", "mode", "fan", "swing", "turbo", "eco", "sleep", "hum")}))
+            elif b[0] != 0x41 or b[1] == 0x21:
+                if s["old"] or len(b) < 6: return None
+                return self.more(f[9], b)
             else:
-                assert f[9] == 3 and b[0] == 0x41
+                assert f[9] == 3
                 if b[4] == 2: s["display"] = not s["display"]; note("midea wyświetlacz", self.id)
             return self.state(f[9])
         def client(self, c):
@@ -349,7 +403,9 @@ def midea():
                         assert kind == 6 and local; d = Security.decrypt_aes_cbc(local, b[:-32]); assert sha(h + d) == b[-32:]; p = d[2:len(d) - (h[5] >> 4)]
                     assert int.from_bytes(p[20:28], "little") == self.id
                     if self.s["drop"]: self.s["drop"] -= 1; continue
-                    a = _Packet.encode(self.id, self.command(_Packet.decode(p))); tx(3, a) if self.v == 3 else c.sendall(a)
+                    x = self.command(_Packet.decode(p))
+                    if x is None: continue
+                    a = _Packet.encode(self.id, x); tx(3, a) if self.v == 3 else c.sendall(a)
             except Exception as e: note("midea błąd", repr(e))
             finally: c.close()
     IDS = {str(0x9A3F2A11C0B7)}
@@ -375,6 +431,7 @@ def midea():
             assert p[:2] == b"ZZ" and p[4] == len(p) and p[-16:] == bytes(16)
             if not a.s["up"]: return bad(3176, "The asyn reply does not exist")
             x = a.command(f)
+            if x is None: return bad(3176, "The asyn reply does not exist")
             if ctl["silent"]: ctl["silent"] -= 1; return bad(3176, "The asyn reply does not exist")
             return h.reply({"errorCode": "0", "result": {"reply": relay.aes_encrypt_string(_encode_as_csv(p[:40] + x + bytes(16)))}})
         if not ctl["nethome"]: return bad(9999, "system error")

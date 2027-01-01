@@ -1,11 +1,11 @@
 {
   "id": "midea",
   "name": "Klimatyzacja NetHome Plus",
-  "version": "1.3.0",
-  "api": 9,
+  "version": "1.4.0",
+  "api": 10,
   "icon": "ac",
   "description": "Sinclair, Midea i inne z aplikacji NetHome Plus.",
-  "about": "Włączanie, tryb, temperatura i nawiew klimatyzatora. Jeśli klimatyzator pozwala sterować sobą w sieci domowej, panel łączy się z nim bezpośrednio. Nowsze modele wymagają do tego klucza, którego producent już nie wydaje, dlatego panel steruje nimi przez internet, tak jak aplikacja NetHome Plus. Zmianę zrobioną pilotem widać wtedy na klawiszu w ciągu pół minuty.",
+  "about": "Włączanie, tryb, temperatura i nawiew klimatyzatora, a do tego pobór prądu, wilgotność, błędy, stan filtra, ustawienie żaluzji i inne funkcje, jeśli ma je dany model. Jeśli klimatyzator pozwala sterować sobą w sieci domowej, panel łączy się z nim bezpośrednio. Nowsze modele wymagają do tego klucza, którego producent już nie wydaje, dlatego panel steruje nimi przez internet, tak jak aplikacja NetHome Plus. Zmianę zrobioną pilotem widać wtedy na klawiszu w ciągu pół minuty.",
   "needs": "Klimatyzatora dodanego w aplikacji NetHome Plus oraz e-maila i hasła do tej aplikacji.",
   "permissions": { "lan": true, "http": ["mapp.appsmb.com", "mp-prod.appsmb.com"] },
   "settings": [

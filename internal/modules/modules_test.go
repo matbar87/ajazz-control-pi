@@ -580,6 +580,66 @@ func TestSpotify(t *testing.T) {
 	}
 }
 
+// Liczniki, czyszczenie i zdalny start programu.
+func TestHonMore(t *testing.T) {
+	r := newRig(t)
+	const id = "hon:aabbcc001122"
+	fake(t, obj{"hon": obj{"conn": "CONNECTED", "par": obj{"machMode": 1, "remainingTimeMM": 0, "onOffStatus": 1, "remoteCtrValid": 0, "doorStatus": 1, "doorLockStatus": 0, "errors": "00", "totalWashCycle": 215, "totalElectricityUsed": 131.4, "totalWaterUsed": 9120, "currentElectricityUsed": 0.42, "currentWaterUsed": 0, "spinSpeed": 1000, "temp": 60}}})
+	if err := r.m.Configure("hon", obj{"email": "ja@dom.pl", "password": "ha&s=ło"}); err != nil {
+		t.Fatal(err)
+	}
+	r.until("pralka", func() bool { return r.ent(id+".start").ID != "" && r.ent(id+".filter").ID != "" })
+	check := func(want map[string]string) {
+		t.Helper()
+		for k, w := range want {
+			if x := r.ent(id + "." + k); x.Kind+" "+x.Part+": "+x.Status != w || x.Of != id {
+				t.Errorf("%s: %q zamiast %q", k, x.Kind+" "+x.Part+": "+x.Status, w)
+			}
+		}
+	}
+	check(map[string]string{
+		"end": "value Koniec: Nie pracuje", "left": "value Pozostały czas: Nie pracuje", "program": "choice Program: Bawełna (cottons)", "temp": "choice Temperatura prania: 40°", "spin": "choice Wirowanie: 800 obr./min",
+		"start": "button Uruchom program: Włącz zdalne sterowanie na urządzeniu", "door": "value Drzwi: Otwarte", "lock": "value Blokada drzwi: Odblokowane", "error": "value Błąd: Brak", "cycles": "value Liczba prań: 214",
+		"kwh": "value Prąd w tym programie: 0,42 kWh", "water": "value Woda w tym programie: 0 l", "kwh-all": "value Prąd łącznie: 131,4 kWh", "water-all": "value Woda łącznie: 9120 l", "filter": "value Czyszczenie filtra: Zostało prań: 56", "drum": "value Czyszczenie bębna: Czas wyczyścić",
+	})
+	r.fails(id+".start", "run", "Włącz zdalne sterowanie")
+	r.fails(id+".stop", "run", "Nie pracuje")
+	r.fails(id+".cycles", "toggle", "To tylko odczyt")
+	fake(t, obj{"hon": obj{"par": obj{"machMode": 1, "remoteCtrValid": 1, "onOffStatus": 1}}})
+	r.do(id, "refresh", "")
+	r.do(id+".temp", "=60", "")
+	check(map[string]string{"program": "choice Program: Bawełna (cottons)", "temp": "choice Temperatura prania: 60°"})
+	r.do(id+".program", "=hqd_quick_15", "")
+	check(map[string]string{"program": "choice Program: Szybkie", "temp": "choice Temperatura prania: 30°"})
+	r.do(id+".temp", "next", "")
+	r.do(id+".spin", "=1200", "")
+	r.do(id+".start", "run", "")
+	if !called(t, `hon send startProgram PROGRAMS.WM_WD.HQD_QUICK_15 {'temp': 20, 'spinSpeed': '1200', 'prCode': '61', 'onOffStatus': '1', 'program': 'hqd_quick_15'} {'remoteActionable': '1', 'programFamily': '[dashboard]'}`) {
+		t.Errorf("start: %v", fake(t, nil)[""]["calls"])
+	}
+	r.do(id, "refresh", "")
+	r.fails(id+".program", "next", "Zmienisz to, gdy skończy")
+	r.do(id+".pause", "run", "")
+	r.do(id, "refresh", "")
+	if x := r.ent(id); x.Label != "Pauza" || r.ent(id+".resume").State != "on" {
+		t.Errorf("pauza: %+v", x)
+	}
+	r.do(id+".stop", "run", "")
+	r.do(id, "refresh", "")
+	check(map[string]string{"left": "value Pozostały czas: Nie pracuje", "start": "button Uruchom program: Szybkie"})
+	r.m.restart("hon") // wybrany program i opis modelu są zapisane
+	r.until("po restarcie", func() bool { return r.ent(id+".spin").Status == "1200 obr./min" })
+	n := 0
+	for _, c := range fake(t, nil)[""]["calls"].([]any) {
+		if c == "hon retrieve" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("opis modelu pobrany %d razy", n)
+	}
+}
+
 func TestHon(t *testing.T) {
 	r := newRig(t)
 	const id = "hon:aabbcc001122"
@@ -806,6 +866,60 @@ func TestCalendar(t *testing.T) {
 	}
 }
 
+// Reszta odczytów i ustawień wynika z opisu modelu, a sceny z konta.
+func TestXiaomiMore(t *testing.T) {
+	r := newRig(t)
+	const vac, cam, move = "xiaomi:111", "xiaomi:222", "xiaomi:lumi.158d01"
+	fake(t, obj{"mi": obj{"scanned": true, "session": true, "local": true}})
+	fake(t, obj{"mi": obj{"v": obj{"111": obj{"2.1": 4, "2.19": 1, "3.1": 88}, "222": obj{"2.1": true, "5.1": false}}}})
+	fake(t, obj{"mi": obj{"twin": []obj{{"did": "lumi.158d01", "name": "Ruch korytarz", "model": "lumi.motion.v9", "mac": "", "isOnline": true, "v": obj{"2.2": 12.5, "2.3": true, "2.5": 120, "3.1": 77}}}}})
+	defer fake(t, obj{"mi": obj{"twin": []obj{}}})
+	if _, err := r.m.Setup("xiaomi", "login", nil); err != nil {
+		t.Fatal(err)
+	}
+	r.until("odczyty", func() bool {
+		return r.ent(vac+".x5_1").ID != "" && r.ent(cam+".x2_3").ID != "" && r.ent(move+".x2_2").ID != "" && r.ent(cam+".m").ID != ""
+	})
+	for id, want := range map[string]string{
+		vac + ".b": "value Bateria: Bateria 88%", vac + ".x5_1": "value Filtr: 64%", vac + ".x6_1": "value Szczotka wystarczy na: 210 h", vac + ".x6_2": "value Szczotka: 58%", vac + ".x7_2": "value Szczotka boczna: 31%",
+		vac + ".x9_1": "number Głośność: 50%", vac + ".x2_4": "choice Rodzaj sprzątania: Odkurzanie", vac + ".x2_8": "choice Poziom wody: Średni", vac + ".x2_9": "value Sprzątnięta powierzchnia: 27 m²", vac + ".x2_19": "choice Tryb: Zwykły",
+		cam + ".m": "camera Monitoring: Monitoring wyłączony", cam + ".x2_3": "choice Widzenie w nocy: Automatycznie", cam + ".x2_7": "choice Tryb nagrywania: Gdy coś się dzieje", cam + ".x3_1": "switch Kontrolka: Włączone", cam + ".x5_3": "choice Czułość na ruch: Średni", cam + ".x5_2": "number Przerwa między powiadomieniami: 3 min",
+		move: "value : Ruch", move + ".x2_2": "value Oświetlenie: 12,5 lx", move + ".x2_5": "value Czas bez ruchu: 120 s",
+	} {
+		if x := r.ent(id); x.Kind+" "+x.Part+": "+x.Status != want || strings.Contains(id[7:], ".x") && (x.Of == "" || !strings.HasPrefix(id, x.Of)) {
+			t.Errorf("%s: %q zamiast %q (%s)", id, x.Kind+" "+x.Part+": "+x.Status, want, x.Of)
+		}
+	}
+	if x := r.ent(vac + ".x3_1"); x.ID != "" || r.ent(move+".x3_1").ID != "" || r.ent(move+".b").Big != "77%" {
+		t.Errorf("bateria dwa razy: %+v %+v", x, r.ent(move+".b"))
+	}
+	if x := r.ent(vac + ".x2_11"); x.ID != "" {
+		t.Errorf("właściwość techniczna: %+v", x)
+	}
+	r.do(vac+".x2_8", "=2", "")
+	r.do(vac+".x9_1", "level:set", "73")
+	if !called(t, `miio set_properties [{"did": "111", "siid": 2, "piid": 8, "value": 2}]`) || !called(t, `miio set_properties [{"did": "111", "siid": 9, "piid": 1, "value": 70}]`) {
+		t.Error("ustawienia odkurzacza nie doszły")
+	}
+	r.do(cam+".x2_3", "next", "")
+	r.do(cam+".x3_1", "off", "")
+	if x := r.ent(cam + ".x2_3"); x.Status != "Wyłączone" || r.ent(cam+".x3_1").State != "off" {
+		t.Errorf("kamera: %+v", x)
+	}
+	r.fails(move, "toggle", "tylko podaje odczyt")
+	if x := r.ent("xiaomi:scene.9001"); x.Name != "Odkurz kuchnię" {
+		t.Errorf("scena: %+v", x)
+	}
+	r.do("xiaomi:scene.9001", "run", "")
+	if !called(t, `xiaomi scena {"scene_id": "9001", "scene_type": 2, "phone_id": "null", "home_id": "55", "owner_uid": 777}`) {
+		t.Error("scena nie ruszyła")
+	}
+	// Główny odczyt czujnika z baterią odświeża się tak samo często jak bateria.
+	fake(t, obj{"mi": obj{"twin": []obj{{"did": "lumi.158d01", "name": "Ruch korytarz", "model": "lumi.motion.v9", "mac": "", "isOnline": true, "v": obj{"2.2": 12.5, "2.3": false, "2.5": 300, "3.1": 76}}}}})
+	time.Sleep(8 * time.Second) // panel pyta co pół minuty
+	r.until("koniec ruchu", func() bool { return r.ent(move).State == "off" && r.ent(move+".b").Big == "76%" })
+}
+
 func TestXiaomi(t *testing.T) {
 	r := newRig(t)
 	const vac, cam, temp, hum = "xiaomi:111", "xiaomi:222", "xiaomi:blt.3.1abc.t", "xiaomi:blt.3.1abc.h"
@@ -1009,10 +1123,62 @@ func TestXiaomi(t *testing.T) {
 	fake(t, obj{"mi": obj{"local": true}})
 }
 
+// Zużycie prądu, wilgotność i funkcje, które zgłasza sam klimatyzator, także przez internet.
+func TestMideaMore(t *testing.T) {
+	r := newRig(t)
+	const a, b, far = "midea:b7c0112a3f9a", "midea:554433221100", "midea:f7ea0c00008c"
+	idle := obj{"on": false, "set": 24, "mode": 2, "fan": 102, "turbo": false, "eco": true, "up": true, "drop": 0, "display": true, "swing": 0, "filter": false, "error": 0, "clean": false}
+	fake(t, obj{"midea3": idle, "midea2": idle, "midea4": idle, "mideacloud": obj{"nethome": true, "owner": true, "acs": true, "silent": 0, "pass": "Haslo&1="}})
+	if err := r.m.Configure("midea", obj{"ip": "127.0.0.53, 127.0.0.54"}); err != nil {
+		t.Fatal(err)
+	}
+	r.until("wykrycie", func() bool { return r.ent(a).ID != "" && r.ent(b).State == "off" })
+	r.setup("midea", "pair", obj{"email": "jan+dom@example.com", "password": "Haslo&1="}, "Połączono w sieci domowej: Klimatyzator C0B7. Połączono przez internet: Korytarz")
+	for _, id := range []string{a, far} {
+		r.until("dodatki "+id, func() bool { return r.ent(id+".p9").ID != "" && r.ent(id+".hz").ID != "" })
+		for k, want := range map[string]string{
+			"room": "value Temperatura: 21,3°", "hum": "value Wilgotność: 47%", "watts": "value Pobór mocy: 812,5 W", "total": "value Energia łącznie: 1234,56 kWh", "day": "value Energia dziś: 0 kWh",
+			"filter": "value Filtr: Czysty", "error": "value Błąd: Brak", "defrost": "value Odszranianie: Nie", "hz": "value Sprężarka: Nie pracuje", "dry": "number Wilgotność docelowa: 55%",
+			"p9": "choice Żaluzje w pionie: Ruchome", "p10": "choice Żaluzje w poziomie: Położenie 3", "p67": "choice Łagodny nawiew: Wyłączony", "p72": "choice Ograniczenie mocy: Bez ograniczenia", "p75": "number Świeże powietrze: 0%",
+			"p227": "switch iECO: Wyłączone", "p57": "switch Samoczyszczenie: Wyłączone", "ion": "switch Jonizator: Wyłączone", "frost": "switch Ochrona przed zamarzaniem: Wyłączone",
+		} {
+			if x := r.ent(id + "." + k); x.Kind+" "+x.Part+": "+x.Status != want || x.Of != id {
+				t.Errorf("%s.%s: %q zamiast %q", id, k, x.Kind+" "+x.Part+": "+x.Status, want)
+			}
+		}
+		if x := r.ent(id + ".p66"); x.ID != "" {
+			t.Errorf("funkcja, której model nie ma: %+v", x)
+		}
+		r.do(id+".p227", "toggle", "")
+		r.do(id+".p72", "=40", "")
+		r.do(id+".p9", "next", "")
+		r.do(id+".p75", "level:set", "60")
+		r.do(id+".dry", "level:set", "50")
+		r.do(id+".ion", "on", "")
+		r.do(id, "side", "")
+		r.do(id, "swing", "")
+		r.do(id, "level:temp", "99")
+		if x, y, z := r.ent(id+".p227"), r.ent(id+".p72"), r.ent(id+".p9"); x.State != "on" || y.Status != "40%" || z.Status != "Położenie 1" || r.ent(id+".p75").Status != "60%" {
+			t.Errorf("po zmianach: %+v %+v %+v", x, y, z)
+		}
+		g := fake(t, nil)[map[string]string{a: "midea3", far: "midea4"}[id]]
+		p := g["props"].(map[string]any)
+		if got, _ := json.Marshal([]any{p["227"], p["72"], p["9"], p["75"], g["hum"], g["clean"], g["swing"], g["set"]}); string(got) != `[[1,1],[40],[1],[1,60,255],50,true,15,30]` {
+			t.Errorf("urządzenie: %s", got)
+		}
+		r.fails(id+".hum", "toggle", "To tylko odczyt")
+	}
+	if x := r.ent(b + ".error"); x.Status != "Brak" || r.ent(b+".hum").ID != "" || r.ent(b+".p9").ID != "" {
+		t.Errorf("starszy model: %+v", x)
+	}
+	fake(t, obj{"midea3": obj{"filter": true, "error": 12}})
+	r.until("filtr i błąd", func() bool { return r.ent(a+".filter").Status == "Do czyszczenia" && r.ent(a+".error").Big == "E12" })
+}
+
 func TestMidea(t *testing.T) {
 	r := newRig(t)
 	const a, b = "midea:b7c0112a3f9a", "midea:554433221100"
-	idle := obj{"on": false, "set": 24, "mode": 2, "fan": 102, "turbo": false, "eco": true, "up": true, "drop": 0}
+	idle := obj{"on": false, "set": 24, "mode": 2, "fan": 102, "turbo": false, "eco": true, "up": true, "drop": 0, "error": 0, "filter": false, "clean": false, "hum": 55, "swing": 0}
 	fake(t, obj{"midea3": idle, "midea2": idle})
 	if err := r.m.Configure("midea", obj{"ip": "127.0.0.53, 127.0.0.54"}); err != nil {
 		t.Fatal(err)
@@ -1073,7 +1239,7 @@ func TestMidea(t *testing.T) {
 func TestMideaCloud(t *testing.T) {
 	r := newRig(t)
 	const a, b, far = "midea:b7c0112a3f9a", "midea:554433221100", "midea:f7ea0c00008c"
-	idle := obj{"on": false, "set": 24, "mode": 2, "fan": 102, "turbo": false, "eco": true, "up": true, "drop": 0, "display": true}
+	idle := obj{"on": false, "set": 24, "mode": 2, "fan": 102, "turbo": false, "eco": true, "up": true, "drop": 0, "display": true, "error": 0, "filter": false, "clean": false, "hum": 55, "swing": 0}
 	fake(t, obj{"midea3": idle, "midea2": idle, "midea4": idle, "mideacloud": obj{"nethome": false, "owner": false, "acs": true, "silent": 0, "pass": "Haslo&1="}})
 	plus := obj{"email": "jan+dom@example.com", "password": "Haslo&1="}
 	r.setup("midea", "pair", plus, "Połączono przez internet: Salon, Stary, Korytarz") // panel nie widzi w sieci żadnego
@@ -1164,17 +1330,15 @@ func TestTuyaAccount(t *testing.T) {
 	}
 	fake(t, obj{"tuyaqr": obj{"scanned": true, "life": 30}}) // dostęp zaraz wygaśnie, więc panel musi go odnowić
 	// Telefon zamknął stronę, gdy na wierzchu była Smart Life, więc nikt nie pyta o wynik.
-	r.until("połączenie bez udziału strony", func() bool { return r.status("tuya") == "Połączone urządzenia: 8 z 8" })
-	r.setup("tuya", "scan", nil, "Znalezione urządzenia: 8. Łączę się z nimi. Pominięto czujniki i inne urządzenia za bramką: 1.")
-	r.setup("tuya", "scan", nil, "Znalezione urządzenia: 8") // telefon nie odebrał odpowiedzi i pyta jeszcze raz
+	r.until("połączenie bez udziału strony", func() bool { return r.status("tuya") == "Połączone urządzenia: 13 z 13" })
+	r.setup("tuya", "scan", nil, "Znalezione urządzenia: 13. Łączę się z nimi i sprawdzam, co potrafią.")
+	r.setup("tuya", "scan", nil, "Znalezione urządzenia: 13") // telefon nie odebrał odpowiedzi i pyta jeszcze raz
 	for id, link := range map[string]string{"bfgniazdko33aaaa": "Lokalnie", "bflistwa35cccccc": "Lokalnie", "bfchmura66ffffff": "Przez internet", "bfzarowkaggggggg": "Przez internet", "sub2": "Przez internet"} {
 		if x := r.ent("tuya:" + id); x.Link != link || x.State != "on" && x.State != "off" {
 			t.Errorf("%s: %s %s, oczekiwano %s", id, x.State, x.Link, link)
 		}
 	}
-	if x := r.ent("tuya:sub1"); x.ID != "" {
-		t.Errorf("czujnik bez włącznika: %+v", x)
-	}
+	tuyaReadings(t, r)
 	// Czego nie ma w sieci domowej, tym panel steruje przez konto.
 	far := func(id string) map[string]any { return fake(t, nil)["tuyafar"][id].(map[string]any) }
 	r.do("tuya:bfchmura66ffffff", "toggle", "")
@@ -1207,7 +1371,7 @@ func TestTuyaAccount(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.until("po restarcie", func() bool {
-		return strings.HasSuffix(r.status("tuya"), ": 7 z 9") || strings.HasSuffix(r.status("tuya"), ": 7 z 8")
+		return strings.HasSuffix(r.status("tuya"), ": 12 z 14") || strings.HasSuffix(r.status("tuya"), ": 12 z 13")
 	})
 	r.setup("tuya", "logout", nil, "Odłączono konto")
 	if fake(t, nil)["tuyaqr"]["expired"] != true {
@@ -1217,6 +1381,76 @@ func TestTuyaAccount(t *testing.T) {
 		x := r.ent("tuya:bfchmura66ffffff")
 		return x.State == "offline" && r.ent("tuya:sub2").ID == ""
 	})
+}
+
+// tuyaReadings sprawdza odczyty i ustawienia ze spisu, który zna konto.
+func tuyaReadings(t *testing.T, r *rig) {
+	far := func(id string) map[string]any { return fake(t, nil)["tuyafar"][id].(map[string]any) }
+	plug, door, room, blind, heat, meter := "tuya:bfgniazdko33aaaa", "tuya:sub1", "tuya:sub3", "tuya:bfroletahhhhhhhh", "tuya:bftermostatiiiii", "tuya:bflicznikjjjjjjj"
+	r.until("spis odczytów", func() bool {
+		return r.ent(meter+".phase_a-w").ID != "" && r.ent(plug+".relay_status").ID != "" && r.ent(plug+".light_mode").ID != ""
+	})
+	for id, want := range map[string]string{
+		plug + ".cur_power": "value 123 W", plug + ".cur_voltage": "value 230 V", plug + ".cur_current": "value 0,51 A", plug + ".countdown_1": "number Nieustawiony", plug + ".relay_status": "choice Jak przedtem",
+		plug + ".light_mode": "choice Świeci, gdy włączone", plug + ".child_lock": "switch Wyłączone", plug + ".add_ele": "value 0 kWh",
+		door: "value Otwarte", door + ".battery_percentage": "value 80%", door + ".temper_alarm": "value Na miejscu", door + ".presence_state": "value Ktoś jest", "tuya:bflampa34bbbbbbb.colour_data_v2": "number 180°", room: "value 21,5°", room + ".va_humidity": "value 48%", room + ".battery_state": "value Słaba",
+		blind: "switch Otwarte w 70%", heat: "climate Włączone do 21°, w pokoju 19,5°", heat + ".mode": "choice Automatycznie", heat + ".fault": "value E2", heat + ".window_check": "switch Włączone",
+		meter: "switch Włączone", meter + ".phase_a-v": "value 235 V", meter + ".phase_a-a": "value 0,5 A", meter + ".phase_a-w": "value 115 W", meter + ".forward_energy_total": "value 1235 kWh", meter + ".cycle_length": "number 7",
+	} {
+		if x := r.ent(id); x.Kind+" "+x.Status != want {
+			t.Errorf("%s: %q zamiast %q", id, x.Kind+" "+x.Status, want)
+		}
+	}
+	for _, id := range []string{plug + ".switch_1", plug + ".cycle_time", plug + ".fault", meter + ".alarm_set_1", meter + ".add_ele", blind + ".control", blind + ".percent_state"} {
+		if x := r.ent(id); x.ID != "" {
+			t.Errorf("zbędny odczyt: %+v", x)
+		}
+	}
+	if x := r.ent(plug + ".cur_voltage"); x.Of != plug || x.Part != "Napięcie" || x.Name != "Lampka biurko: napięcie" || x.State != "info" {
+		t.Errorf("napięcie: %+v", x)
+	}
+	if a, b := r.ent(room), r.ent(room+".va_humidity"); a.Swap != b.ID || b.Swap != a.ID || a.State != "info" {
+		t.Errorf("temperatura i wilgotność na zmianę: %+v %+v", a, b)
+	}
+	if x := r.ent(meter + ".cycle_length"); x.Part != "Cycle length" || len(x.Levels) != 1 || x.Levels[0].Max != 50 {
+		t.Errorf("nieznane ustawienie: %+v", x)
+	}
+	// Co jest w sieci domowej, zmienia się tam, a reszta przez konto.
+	local := func() map[string]any { return fake(t, nil)["bfgniazdko33aaaa"] }
+	r.do(plug+".relay_status", "=power_on", "")
+	if r.until("stan po zaniku prądu", func() bool { return r.ent(plug+".relay_status").Status == "Włączone" }); local()["38"] != "on" {
+		t.Errorf("stan po zaniku prądu: %v", local())
+	}
+	r.do(plug+".relay_status", "next", "")
+	r.until("następna wartość", func() bool { return local()["38"] == "memory" })
+	r.do(plug+".countdown_1", "level:set", "15")
+	if r.until("wyłącznik czasowy", func() bool { return r.ent(plug+".countdown_1").Big == "15 min" }); local()["9"] != 900.0 {
+		t.Errorf("wyłącznik czasowy: %v", local())
+	}
+	r.do(plug+".child_lock", "toggle", "")
+	r.until("blokada", func() bool { return local()["41"] == true && r.ent(plug+".child_lock").State == "on" })
+	r.do(plug+".light_mode", "=none", "")
+	r.until("kontrolka przez konto", func() bool {
+		return far("bfgniazdko33aaaa")["light_mode"] == "none" && r.ent(plug+".light_mode").Status == "Zawsze zgaszona"
+	})
+	fake(t, obj{"bfgniazdko33aaaa": obj{"17": 50}})
+	fake(t, obj{"bfgniazdko33aaaa": obj{"17": 75}})
+	r.until("suma energii", func() bool {
+		return r.ent(plug+".add_ele").Status == "0,13 kWh" && r.ent(plug+".add_ele-all").Name == "Lampka biurko: energia łącznie"
+	})
+	r.do(blind, "level:position", "100")
+	r.until("roleta otwarta", func() bool {
+		return far("bfroletahhhhhhhh")["percent_control"] == 0.0 && r.ent(blind).Status == "Otwarte"
+	})
+	r.do(blind, "toggle", "")
+	r.until("roleta w dół", func() bool { return far("bfroletahhhhhhhh")["control"] == "close" })
+	r.do(heat, "level:temp", "22.5")
+	r.until("temperatura", func() bool { return far("bftermostatiiiii")["temp_set"] == 225.0 && r.ent(heat).Big == "22,5°" })
+	r.do(heat, "off", "")
+	r.until("termostat wyłączony", func() bool { return far("bftermostatiiiii")["switch"] == false && r.ent(heat).State == "off" })
+	r.do(heat+".mode", "next", "")
+	r.until("tryb", func() bool { return r.ent(heat+".mode").Status == "Ręcznie" })
+	r.fails(door, "toggle", "")
 }
 
 // homeNet udaje, że atrapy są w sieci domowej.

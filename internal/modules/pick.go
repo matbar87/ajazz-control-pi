@@ -1,6 +1,7 @@
 package modules
 
 // pick zostawia z odpowiedzi JSON tylko pola wymienione w drzewie, np. {items: {name: 1}}; listy przegląda po kolei.
+// Gwiazdka zastępuje każdą nazwę, której nie ma w drzewie.
 // Serwisy przysyłają setki kilobajtów, z których moduł używa kilku napisów, a czytanie całości w JavaScripcie trwa na
 // Raspberry Pi Zero wiele sekund. Uszkodzona treść wraca bez zmian, więc błąd zgłosi dopiero JSON.parse w module.
 func pick(b []byte, only map[string]any) []byte {
@@ -119,7 +120,9 @@ func (p *picker) value(only map[string]any, depth int) bool {
 			}
 			p.i++
 			var x any
-			x, keep = only[string(key[1:len(key)-1])]
+			if x, keep = only[string(key[1:len(key)-1])]; !keep {
+				x, keep = only["*"]
+			}
 			want, _ = x.(map[string]any)
 		}
 		if !keep {

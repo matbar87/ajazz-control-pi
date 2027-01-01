@@ -26,4 +26,4 @@ i `os/deps.sh`. Teksty licencji oprogramowania układów są też na karcie SD, 
 
 Sposób porozumiewania się z urządzeniami sprawdzałem w projektach: opendeck-akp03, opendeck-akp153, mirajazz i ajazz-akp03e (panele), w sterowniku fbtft z Linuksa i nakładkach device tree Waveshare (ekrany GPIO), tinytuya i tuya-device-sharing-sdk (Tuya),
 SonoffLAN (Sonoff), SoCo (Sonos), pychromecast (Chromecast), greeclimate (Sinclair), msmart-ng, midea-beautiful-air i midea-cloud-control (Midea), python-miio, hass-xiaomi-miot
-i Xiaomi-cloud-tokens-extractor (Xiaomi). Kod w tym repozytorium jest napisany od nowa.
+i Xiaomi-cloud-tokens-extractor (Xiaomi), gvigroux/hon, vjt/peppina i pyhOn (hOn). Kod w tym repozytorium jest napisany od nowa.
