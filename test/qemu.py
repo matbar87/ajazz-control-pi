@@ -202,10 +202,11 @@ def release(version, change=None, base="1.0.1"):
             if m.name == "version.txt": b = version.encode() + b"\n"
             if change: b = change(m.name, b)
             m.size = len(b); dst.addfile(m, io.BytesIO(b))
-    subprocess.run(["go", "run", "./cmd/wydanie", "system", version, out, d], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
+    with open(f"{d}/WERSJA", "w") as f: f.write(f"{version}\n- Nowość\n\n1.0.0\n- Dawne\n")
+    subprocess.run(["go", "run", "./cmd/wydanie", "system", f"{d}/WERSJA", out, d], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
     p = f"/{REPO}/releases/download/v{version}/"
     for f in os.listdir(d): Hub.files[p + f] = open(f"{d}/{f}", "rb").read()
-    Hub.files[f"/repos/{REPO}/releases/latest"] = json.dumps({"tag_name": "v" + version, "body": "- Nowość"}).encode()
+    Hub.files[f"/repos/{REPO}/releases/latest"] = json.dumps({"tag_name": "v" + version, "body": "- Opis z GitHuba"}).encode()
 
 
 # ---- scenariusze ----
@@ -256,6 +257,7 @@ def page(p): return p.api("GET", "/api/config")["layout"]["pages"][0]["name"]
 def aktualizacja():
     """Aktualizacja z GitHuba, zatwierdzenie po sprawdzeniu, powrót do poprzedniej wersji na życzenie."""
     release("1.0.1"); p = Pi("aktualizacja"); p.boot(); p.up(); p.login(); rename(p, "Salon")
+    assert p.api("POST", "/api/update/check")["notes"] == "- Nowość"
     install(p, "1.0.1"); p.reboot(5); assert p.slot == "b/"
     p.wait("wersja zatwierdzona", lambda: "wersja 1.0.1 zatwierdzona" in p.log, 90)
     u = state(p); say(u); assert (u["running"], u["previous"], u["trial"]) == ("1.0.1", "1.0.0", False) and page(p) == "Salon"
