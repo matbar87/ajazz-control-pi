@@ -154,7 +154,7 @@ function loginGate() {
 const TABS = [['uklad', 'Układ'], ['urzadzenia', 'Urządzenia'], ['sklep', 'Sklep'], ['system', 'System']];
 // Na telefonie i tablecie ustawienia otwierają się jako arkusz nad stroną; przycisk Wstecz go zamyka.
 const small = matchMedia('(max-width:1180px)'), touchy = matchMedia('(pointer:coarse)');
-let sheet = false, wantSheet = false;
+let sheet = false, wantSheet = location.hash === '#sklep' && !!sessionStorage.getItem('modul'); // telefon mógł wyładować stronę w tle
 function setSheet(on) { sheet = on; document.body.classList.toggle('sheet', on); }
 function openSheet(root) {
   if (!small.matches) return;
@@ -162,7 +162,7 @@ function openSheet(root) {
   const el = (root || document).querySelector('.pane'); if (el) el.scrollTop = 0;
 }
 const sheetBar = text => h('div.bar', null, h('button.btn.small', { type: 'button', onclick: () => sheet && history.back() }, text));
-window.addEventListener('popstate', () => { if (sheet) { setSheet(false); if (tab === 'uklad') soft(); } });
+window.addEventListener('popstate', () => { if (sheet) { setSheet(false); sessionStorage.removeItem('modul'); if (tab === 'uklad') soft(); } });
 
 function route() {
   tab = TABS.some(t => t[0] === location.hash.slice(1)) ? location.hash.slice(1) : 'uklad';
@@ -693,7 +693,7 @@ function place(e) {
 }
 
 // ---- sklep ----
-let shopSel = '', store = null, storeErr = '';
+let shopSel = sessionStorage.getItem('modul') || '', store = null, storeErr = '';
 const HTTP = p => ((p || {}).http || []);
 function drawShop() {
   const grid = h('div.mods'), body = h('div.col'), aside = h('aside.card.pane', null, sheetBar('Wróć do listy'), body), note = h('p.dim');
@@ -701,17 +701,26 @@ function drawShop() {
   const list = () => mods.concat((store || []).filter(s => !mods.some(m => m.id === s.id)).map(s => ({ ...s, away: true })));
   const fill = () => {
     note.textContent = store ? 'Moduły pochodzą z publicznego repozytorium na GitHubie.' : storeErr ? 'Sklep jest niedostępny: ' + storeErr + '. Moduły dostarczone z systemem działają normalnie.' : 'Sprawdzam sklep…';
-    put(grid, ...list().map(m => h('button.mod', { type: 'button', class: m.away || !m.enabled ? 'away' : '', 'aria-pressed': String(m.id === shopSel), onclick: () => { shopSel = m.id; fill(); detail(); aside.scrollTop = 0; openSheet(); } },
+    put(grid, ...list().map(m => h('button.mod', { type: 'button', class: m.away || !m.enabled ? 'away' : '', 'aria-pressed': String(m.id === shopSel), onclick: () => { shopSel = m.id; sessionStorage.setItem('modul', m.id); fill(); detail(); aside.scrollTop = 0; openSheet(); } },
       h('div.row', null, h('img', { alt: '', width: 40, height: 40, style: 'border-radius:7px', src: '/api/key.png?' + new URLSearchParams({ look: JSON.stringify({ icon: m.icon || 'puzzle', state: m.away || !m.enabled ? 'off' : 'on' }), size: 80 }) }), h('h3', null, m.name)),
       h('span', null, m.description), h('span.stt', null, m.away ? 'Do pobrania' : !m.enabled ? 'Wyłączony' : m.status || 'Działa'))));
   };
+  // Stan modułu zmienia się też bez udziału tej strony, na przykład po zgodzie w aplikacji na telefonie.
+  let status = () => {};
+  const tick = setInterval(async () => {
+    if (!aside.isConnected) return clearInterval(tick);
+    if (document.hidden) return;
+    const was = JSON.stringify(mods);
+    try { mods = await api('GET', 'modules'); } catch (e) { return; }
+    if (JSON.stringify(mods) !== was) { status(); fill(); }
+  }, 4000);
   const detail = () => {
     const m = list().find(x => x.id === shopSel) || list()[0];
     if (!m) return;
     shopSel = m.id;
     const up = store && store.find(s => s.id === m.id && !m.away && newer(s.version, m.version));
     const state = h('p');
-    const status = () => { const x = mods.find(y => y.id === m.id); state.textContent = x && x.enabled ? x.status : ''; state.className = x && x.enabled && !x.ok ? 'err' : 'dim'; };
+    status = () => { const x = mods.find(y => y.id === m.id); state.textContent = x && x.enabled ? x.status : ''; state.className = x && x.enabled && !x.ok ? 'err' : 'dim'; };
     status();
     const ready = !m.away && m.enabled, rights = h('ul', { style: 'margin:6px 0 0;padding-left:20px' }, m.permissions.lan && h('li', null, 'łączyć się z urządzeniami w sieci domowej'), m.permissions.ble && h('li', null, 'odbierać dane czujników Bluetooth'), m.permissions.own && h('li', null, 'łączyć się z adresami, które wpiszesz w jego ustawieniach'), m.permissions.players && h('li', null, 'odtwarzać na głośnikach i ekranach z innych modułów'), HTTP(m.permissions).map(x => h('li', null, x.startsWith('*.') ? 'łączyć się z serwerami ' + x.slice(2) : 'łączyć się z ' + x)), !m.permissions.lan && !m.permissions.own && !HTTP(m.permissions).length && h('li', null, 'działać bez dostępu do sieci'));
     const fields = m.settings || [], main = fields.some(f => !f.more);
@@ -828,7 +837,7 @@ function kept(id, s) {
 // Pokazuje kod QR i pyta moduł, czy został już zeskanowany.
 function scan(id, r) {
   return new Promise((ok, no) => {
-    const end = Date.now() + 180000, src = '/api/qr.png?' + new URLSearchParams({ text: r.qr }); let lost = 0;
+    const end = Date.now() + 310000, src = '/api/qr.png?' + new URLSearchParams({ text: r.qr }); let lost = 0;
     const code = h('input', { type: 'text', readonly: true, value: r.qr, onfocus: () => code.select() });
     const box = h('dialog.qr', { onclose: () => { box.remove(); ok(null); } }, h('h2', null, r.message), h('img', { alt: 'Kod QR', src }), r.help && h('p.hint', null, r.help),
       h('h3', null, 'Masz tylko ten telefon?'), h('ol.hint', null, h('li', null, 'Zapisz kod jako obraz albo zrób zrzut ekranu.'), h('li', null, 'W skanerze aplikacji dotknij ikony galerii i wybierz ten obraz.'), h('li', null, 'Potwierdź i wróć tutaj. Kod jest ważny około 3 minut.')),

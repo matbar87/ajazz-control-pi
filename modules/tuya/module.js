@@ -281,6 +281,8 @@ function publishNow() {
   for (const id in seen) if (!known[id]) out.push({ id, name: 'Tuya ' + id.slice(-5), kind: 'switch', detail: id, icon: 'key', state: 'offline', link: seen[id].ip, status: 'Czeka na klucz', label: 'Brak klucza' });
   entities.set(out);
   const n = Object.keys(known).filter(id => !known[id].sub).length, k = Object.keys(seen).filter(x => !known[x]).length;
+  if (login) return status('Czekam na potwierdzenie w aplikacji Smart Life', true);
+  if (failed && (!n || k)) return status(failed, false);
   status(n ? `Połączone urządzenia: ${on} z ${n}` + (k ? `, bez klucza: ${k}` : '') : k ? `Znalezione urządzenia bez klucza: ${k}` : 'Połącz konto Smart Life', n > 0 && on === n);
 }
 
@@ -338,7 +340,7 @@ function take(list) {
 // Logowanie kodem QR w aplikacji Smart Life albo Tuya Smart. Tą drogą łączy się z Tuya Home Assistant,
 // a jego identyfikator jest jawny. Zgodę daje użytkownik w aplikacji, hasła panel nie widzi.
 const QR = 'https://apigw.iotbing.com/v1.0/m/life/home-assistant/qrcode/tokens', CLIENT = 'HA_3y9q4ak7g4ephrvke';
-let login = null; // { code, token }
+let login = null, done = null, failed = ''; // login: { code, token, until }
 async function askQR(url, method) {
   const r = await http({ method, url, timeout: 15000 });
   try { return JSON.parse(r.body); } catch (e) { throw new Error('Tuya odpowiedziała błędem ' + r.status); }
@@ -347,18 +349,26 @@ async function startLogin(code) {
   if (!/^\w{3,40}$/.test(code)) throw new Error('Wpisz kod użytkownika z aplikacji Smart Life');
   const j = await askQR(`${QR}?clientid=${CLIENT}&usercode=${code}&schema=haauthorize`, 'POST');
   if (!j.success || !j.result || !j.result.qrcode) throw new Error('Tuya nie przyjęła kodu użytkownika: ' + (j.msg || j.code));
-  login = { code, token: j.result.qrcode }; done = null;
+  login = { code, token: j.result.qrcode, until: Date.now() + 300000 }; done = null; failed = '';
+  watch(login); publish();
   return { qr: 'tuyaSmart--qrLogin?token=' + login.token, then: 'scan', message: 'Zeskanuj ten kod w aplikacji Smart Life i potwierdź', help: 'Skaner jest w samej aplikacji Smart Life: na ekranie głównym dotknij plusa w rogu, a potem ikony skanowania. Osobna aplikacja do kodów nie jest potrzebna.' };
 }
-let done = null; // wynik zostaje, bo telefon mógł nie odebrać odpowiedzi
-async function finishLogin() {
+// Na zgodę czeka sam panel, a nie strona: telefon zamyka ją w tle, gdy użytkownik przechodzi do Smart Life.
+async function watch(me) {
+  while (login === me) {
+    await new Promise(ok => setTimeout(ok, 2500));
+    if (login !== me) return;
+    let j; try { j = await askQR(`${QR}/${encodeURIComponent(me.token)}?clientid=${CLIENT}&usercode=${me.code}`, 'GET'); } catch (e) { j = {}; }
+    if (login !== me) return;
+    if (j.success && j.result && j.result.access_token) { login = null; done = collect(j.result); await done.catch(e => { failed = e.message; }); }
+    else if (Date.now() > me.until) { login = null; failed = 'Kod QR stracił ważność. Pokaż nowy'; }
+  }
+  publish();
+}
+function finishLogin() { // wynik zostaje, bo telefon mógł nie odebrać odpowiedzi
   if (done) return done;
-  if (!login) throw new Error('Zacznij łączenie od nowa');
-  const j = await askQR(`${QR}/${encodeURIComponent(login.token)}?clientid=${CLIENT}&usercode=${login.code}`, 'GET');
-  if (done) return done;
-  if (!j.success || !j.result || !j.result.access_token) return { wait: true };
-  login = null;
-  return done = collect(j.result);
+  if (login) return { wait: true };
+  throw new Error(failed || 'Zacznij łączenie od nowa');
 }
 async function collect(a) {
   const list = [];

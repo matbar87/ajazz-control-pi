@@ -1,4 +1,5 @@
 1.4.9
+- Tuya: po zgodzie w aplikacji Smart Life panel łączy się sam, także wtedy, gdy telefon zamknie w tym czasie jego stronę.
 - Tuya: pod kodem QR jest instrukcja, jak wczytać go na tym samym telefonie, oraz treść kodu do skopiowania.
 - Kalendarz rozpoznaje link do udostępniania z Google i mówi, skąd skopiować właściwy adres. Link do kalendarza publicznego działa od razu.
 

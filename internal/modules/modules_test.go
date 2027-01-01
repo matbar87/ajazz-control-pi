@@ -997,7 +997,10 @@ func TestTuyaAccount(t *testing.T) {
 	if res, err = r.m.Setup("tuya", "scan", nil); err != nil || res.(map[string]any)["wait"] != true {
 		t.Fatal(res, err)
 	}
+	r.until("stan w trakcie", func() bool { return r.status("tuya") == "Czekam na potwierdzenie w aplikacji Smart Life" })
 	fake(t, obj{"tuyaqr": obj{"scanned": true}})
+	// Telefon zamknął stronę, gdy na wierzchu była Smart Life, więc nikt nie pyta o wynik.
+	r.until("połączenie bez udziału strony", func() bool { return strings.HasPrefix(r.status("tuya"), "Połączone urządzenia:") })
 	r.setup("tuya", "scan", nil, "Połączone urządzenia: 5. Pominięto urządzenia za bramką (Zigbee, Bluetooth): 1.")
 	r.setup("tuya", "scan", nil, "Połączone urządzenia: 5") // telefon nie odebrał odpowiedzi i pyta jeszcze raz
 	if fake(t, nil)["tuyaqr"]["expired"] != true {
