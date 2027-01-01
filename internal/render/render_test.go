@@ -7,6 +7,7 @@ import (
 	"image/draw"
 	"image/png"
 	"os"
+	"regexp"
 	"sort"
 	"testing"
 )
@@ -166,6 +167,33 @@ func TestTint(t *testing.T) {
 		l.State, l.Label, l.Tint, l.Fg = "off", "Nazwa", "#FF5FB0", "#FFFFFF"
 		if !has(l, pink, 0, 80) || has(l, white, 0, 80) || !has(l, white, 95, 128) || has(l, pink, 95, 128) {
 			t.Errorf("kolory: %+v", l)
+		}
+	}
+}
+
+// Każda ikona, której używa moduł pogody, istnieje i różni się od pozostałych.
+func TestWeatherIcons(t *testing.T) {
+	b, err := os.ReadFile("../../modules/weather/module.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`\[\d+, '([a-z-]+)', '[^']+'(?:, '([a-z-]+)')?\]`).FindAllStringSubmatch(string(b), -1)
+	if len(m) != 15 {
+		t.Fatalf("ikon nieba: %d", len(m))
+	}
+	seen := map[string]string{}
+	for _, x := range m {
+		for _, n := range x[1:] {
+			if n == "" {
+				continue
+			}
+			if Icons[n] == "" {
+				t.Errorf("nie ma ikony %s", n)
+			}
+			if o := seen[Icons[n]]; o != "" && o != n {
+				t.Errorf("%s i %s wyglądają tak samo", n, o)
+			}
+			seen[Icons[n]] = n
 		}
 	}
 }

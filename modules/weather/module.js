@@ -1,6 +1,9 @@
 const DAYS = ['niedziela', 'poniedziałek', 'wtorek', 'środa', 'czwartek', 'piątek', 'sobota'];
-const SKY = [[0, 'sun', 'Bezchmurnie'], [2, 'cloud', 'Częściowe zachmurzenie'], [3, 'cloud', 'Pochmurno'], [48, 'fog', 'Mgła'], [57, 'drop', 'Mżawka'], [67, 'rain', 'Deszcz'], [77, 'snow', 'Śnieg'], [82, 'rain', 'Przelotny deszcz'], [86, 'snow', 'Przelotny śnieg'], [99, 'storm', 'Burza']];
-const sky = c => SKY.find(s => c <= s[0]) || SKY[2];
+// Kody pogody WMO: najwyższy kod, ikona w dzień, opis, ikona w nocy.
+const SKY = [[0, 'sun', 'Bezchmurnie', 'moon'], [1, 'sun-cloud', 'Prawie bezchmurnie', 'moon-cloud'], [2, 'sun-cloud', 'Częściowe zachmurzenie', 'moon-cloud'], [3, 'clouds', 'Pochmurno'],
+  [48, 'fog', 'Mgła'], [55, 'drizzle', 'Mżawka'], [57, 'sleet', 'Marznąca mżawka'], [63, 'rain', 'Deszcz'], [65, 'downpour', 'Ulewa'], [67, 'sleet', 'Marznący deszcz'], [77, 'snowfall', 'Śnieg'],
+  [81, 'showers', 'Przelotny deszcz', 'rain'], [82, 'downpour', 'Gwałtowna ulewa'], [86, 'snowfall', 'Przelotny śnieg'], [99, 'storm', 'Burza']];
+const sky = (c, night) => { const s = SKY.find(s => c <= s[0]) || SKY[3]; return [s[0], night && s[3] || s[1], s[2]]; };
 const deg = n => { const r = Math.round(n); return (r < 0 ? '−' + -r : r) + '°'; };
 let place = store.get('place'), data = null, at = 0;
 
@@ -31,7 +34,7 @@ async function refresh() {
       store.set('place', place);
     }
     data = await get(`https://api.open-meteo.com/v1/forecast?latitude=${place.lat}&longitude=${place.lon}&timezone=auto&forecast_days=6` +
-      '&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m' +
+      '&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,is_day' +
       '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max');
     at = Date.now();
     publish();
@@ -45,11 +48,11 @@ async function refresh() {
 
 function publish(old) {
   if (!data) return entities.set([]);
-  const c = data.current, d = data.daily, now = sky(c.weather_code), out = [];
+  const c = data.current, d = data.daily, now = sky(c.weather_code, c.is_day === 0), out = [];
   const add = (id, name, label, icon, big, status) => out.push({ id, name, label, icon, big, status, kind: 'value', detail: place.name, link: 'Przez internet', state: old ? 'offline' : 'info', actions: [{ id: 'refresh', label: 'Odśwież' }] });
   add('now', 'Temperatura teraz', 'Teraz', now[1], deg(c.temperature_2m), `${deg(c.temperature_2m)}, ${now[2].toLowerCase()}`);
   add('sky', 'Niebo teraz', deg(c.temperature_2m), now[1], '', now[2]);
-  add('feels', 'Temperatura odczuwalna', 'Odczuwal.', 'sun', deg(c.apparent_temperature), deg(c.apparent_temperature));
+  add('feels', 'Temperatura odczuwalna', 'Odczuwal.', 'thermometer', deg(c.apparent_temperature), deg(c.apparent_temperature));
   add('wind', 'Wiatr', 'km/h', 'wind', String(Math.round(c.wind_speed_10m)), Math.round(c.wind_speed_10m) + ' km/h');
   add('humidity', 'Wilgotność', 'Wilgotność', 'drop', c.relative_humidity_2m + '%', c.relative_humidity_2m + '%');
   add('rain', 'Szansa deszczu dziś', 'Deszcz', 'rain', (d.precipitation_probability_max[0] || 0) + '%', (d.precipitation_probability_max[0] || 0) + '%');

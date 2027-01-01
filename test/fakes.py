@@ -309,7 +309,7 @@ class Internet(Web):
             return self.reply({"results": [{"id": 1, "name": q["name"], "latitude": 50.06, "longitude": 19.94, "country_code": "PL", "admin1": "Małopolskie"}]})
         if host == "api.open-meteo.com":
             n = 6
-            return self.reply({"timezone": "Europe/Warsaw", "current": {"time": "2026-12-31T13:00", "temperature_2m": -4.4, "apparent_temperature": -9.6, "relative_humidity_2m": 81, "weather_code": 71, "wind_speed_10m": 17.8},
+            return self.reply({"timezone": "Europe/Warsaw", "current": {"time": "2026-12-31T13:00", "temperature_2m": -4.4, "apparent_temperature": -9.6, "relative_humidity_2m": 81, "weather_code": 2, "is_day": 0, "wind_speed_10m": 17.8},
                 "daily": {"time": [f"2026-12-31"] + [f"2027-01-0{i}" for i in range(1, n)], "weather_code": [71, 3, 0, 61, 95, 45], "temperature_2m_max": [-1.2, 0.3, 2, 5.5, 6, 1], "temperature_2m_min": [-8, -6, -3, 0, 1, -1], "precipitation_probability_max": [70, 10, 0, 90, 60, 20]}})
         if host == "api.spotify.com": return self.spotify("GET", u, q)
         if host == "api-iot.he.services": return self.hon("GET", u, q)

@@ -468,6 +468,9 @@ func TestCastAndWeather(t *testing.T) {
 	if x := r.ent("weather:day2"); x.Label != "Sobota" || x.Icon != "sun" || x.Big != "2°" {
 		t.Errorf("prognoza: %+v", x)
 	}
+	if a, b := r.ent("weather:sky"), r.ent("weather:sky1"); a.Icon != "moon-cloud" || b.Icon != "clouds" {
+		t.Errorf("niebo w nocy i jutro: %+v, %+v", a, b)
+	}
 	if err := r.m.Configure("cast", obj{"links": "Film | http://127.0.0.1:9900/a.mp4\nzły wiersz"}); err != nil {
 		t.Fatal(err)
 	}
