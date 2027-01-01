@@ -133,19 +133,24 @@ async function loadDevices() {
   for (const d of devices) if (silent[d.region] && !found[d.did]) found[d.did] = d;
   const out = Object.values(found);
   nomap = false;
+  const taken = {}; // różne czujniki miewają na koncie ten sam adres, więc adres nie mówi, że to ten sam czujnik
   for (const d of out) {
     const old = devices.find(x => x.did === d.did) || {};
-    const was = old.did ? eid(old) : d.mac && !found[ids[d.mac]] && ids[d.mac] || d.did;
+    const only = d.mac && out.filter(x => x.mac === d.mac).length === 1;
+    let was = old.did ? eid(old) : only && !found[ids[d.mac]] && ids[d.mac] || d.did;
+    if (taken[was] || was !== d.did && found[was]) was = d.did;
+    taken[was] = true;
     d.id = was === d.did ? undefined : was;
-    if (d.mac) ids[d.mac] = was;
+    if (only) ids[d.mac] = was; else if (d.mac) delete ids[d.mac];
     if (d.id && !old.did) log(d.name + ': ' + tr('dodane w aplikacji od nowa'));
-    d.key = old.key; d.map = await mapFor(d);
+    d.key = old.key; d.air = old.air; d.map = await mapFor(d);
     if (isBlt(d) && (!d.key || !since(st(eid(d)).ble, 3600000))) try { d.key = (await cloud(d.region, 'v2/device/blt_get_beaconkey', { did: d.did, pdid: 1 })).beaconkey || d.key; } catch (e) { log(tr('klucz czujnika:'), e.message); }
   }
   if (!auth || mine && mine.userId !== auth.userId) return;
   const fresh = out.some(d => isBlt(d) && !devices.some(x => x.did === d.did));
   devices = out.filter(d => d.map && Object.keys(d.map.prop).length);
   store.set('devices', devices); store.set('ids', ids);
+  for (const k in tried) delete tried[k];
   listen(); if (fresh) eager(20);
 }
 
@@ -227,7 +232,7 @@ async function poll(which) {
     } catch (e) { failed = String(e.message || e); }
   }
   publish();
-  const mute = () => rest.filter(d => isBlt(d) && sensor(d) && shared(d) === st(eid(d)) && !since(st(eid(d)).at.temperature || 0, 600000)); // część czujników za bramką na zwykłe pytanie nie odpowiada
+  const mute = () => rest.filter(d => isBlt(d) && sensor(d) && !since(st(eid(d)).at.temperature || 0, 600000)); // część czujników za bramką na zwykłe pytanie nie odpowiada
   if (!auth || !mute().length) return;
   await insist(mute());
   await Promise.all(mute().map(async d => { if (await gateway(d)) st(eid(d)).told = true; }));
@@ -351,28 +356,43 @@ function newKey(d) { // czujnik słychać, ale klucz nie pasuje, bo dodano go w 
   }).catch(e => { log(tr('klucz czujnika:'), e.message); if (d.key) refresh(); });
 }
 const near = {}; // mac → kiedy słychać go było przez Bluetooth; mówi, czy odbiornik w ogóle działa
+// Adres z konta bywa nieprawdziwy, ale odczyt zaszyfrowany kluczem czujnika może pochodzić tylko od niego.
+const open1 = (d, mac, b, i) => { const n = b.length; return crypto.ccmDecrypt(bytes.fromHex(d.key), bytes.concat(bytes.fromHex(mac).reverse(), b.slice(2, 5), b.slice(n - 7, n - 4)), bytes.concat(b.slice(i, n - 7), b.slice(n - 4)), bytes.from([0x11]), 4); };
+const start = b => 5 + (b[0] & 0x10 ? 6 : 0) + (b[0] & 0x20 ? b[5 + (b[0] & 0x10 ? 6 : 0)] & 0x20 ? 3 : 1 : 0);
+const tried = {}; // mac → kiedy znów warto sprawdzić, czyj to czujnik
+function stranger(mac, b, ds) {
+  const t = time.mono(), i = start(b);
+  if (!(b[0] & 0x40) || !(b[0] & 8) || b.length < i + 8 || tried[mac] > t || ds.some(d => alive(d, st(eid(d))))) return null;
+  const d = devices.find(x => isBlt(x) && x.key && sensor(x) && !ds.includes(x) && !alive(x, st(eid(x))) && (() => { try { open1(x, mac, b, i); return true; } catch (e) { return false; } })());
+  if (!d) { if (Object.keys(tried).length > 200) for (const k in tried) delete tried[k]; tried[mac] = t + 20000; return null; }
+  d.air = mac; store.set('devices', devices); log(d.name + ': ' + tr('czujnik nadaje z innego adresu, niż podaje konto'));
+  return d;
+}
 function onBeacon(mac, b, rssi) {
   if (b.length < 5) return;
   if (!near[mac] && Object.keys(near).length >= 200) for (const k in near) if (near[k] < time.mono() - 900000) delete near[k];
   if (near[mac] || Object.keys(near).length < 200) near[mac] = time.mono();
-  const ds = devices.filter(x => x.mac === mac && isBlt(x));
+  let ds = devices.filter(x => (x.air || x.mac) === mac && isBlt(x));
+  const owner = stranger(mac, b, ds);
+  if (owner) ds = [owner];
   if (!ds.length) return;
-  for (const d of ds) { const s = st(eid(d)); s.rssi = rssi; if (!(s.heard > time.mono() - 30000)) { s.heard = time.mono(); if (!alive(d, s)) publish(); } }
+  const hear = d => { const s = st(eid(d)); s.rssi = rssi; if (!(s.heard > time.mono() - 30000)) { s.heard = time.mono(); if (!alive(d, s)) publish(); } };
+  if (ds.length === 1) hear(ds[0]); // przy wspólnym adresie dopiero klucz powie, który to
   const fc = b[0] | b[1] << 8, macIn = fc & 0x10;
   let i = 5 + (macIn ? 6 : 0);
   if (!(fc & 0x40)) return; // bez danych
+  if (!(fc & 8) && ds.length > 1) return; // nie wiadomo, którego z nich to odczyt
   if (fc & 0x20) i += b[i] & 0x20 ? 3 : 1;
   let d = ds[0], p = b.slice(i);
   if (fc & 8) {
     if (b.length < i + 8) return;
-    const n = b.length, addr = bytes.fromHex(mac).reverse();
-    d = ds.find(x => { // czujnik dodany od nowa bywa na koncie dwa razy, a pasuje tylko nowszy klucz
-      if (x.key) try { p = crypto.ccmDecrypt(bytes.fromHex(x.key), bytes.concat(addr, b.slice(2, 5), b.slice(n - 7, n - 4)), bytes.concat(b.slice(i, n - 7), b.slice(n - 4)), bytes.from([0x11]), 4); return true; } catch (e) { /* nie ten */ }
+    d = ds.find(x => {
+      if (x.key) try { p = open1(x, mac, b, i); return true; } catch (e) { /* nie ten */ }
     });
-    if (!d) { for (const x of ds) { st(eid(x)).locked = true; newKey(x); } return; }
+    if (!d) { for (const x of ds) { if (ds.length === 1) st(eid(x)).locked = true; newKey(x); } return; }
   }
   const s = st(eid(d));
-  for (const x of ds) st(eid(x)).locked = false;
+  hear(d); s.locked = false;
   for (let k = 0; k + 3 <= p.length; k += 3 + p[k + 2]) {
     const id = p[k] | p[k + 1] << 8, x = p.slice(k + 3, k + 3 + p[k + 2]);
     if (x.length < (SIZES[id] || p[k + 2])) break;
@@ -384,7 +404,7 @@ function onBeacon(mac, b, rssi) {
 
 // Bluetooth włącza się dopiero, gdy na koncie jest czujnik.
 let ears = null;
-const quiet = () => devices.some(d => sensor(d) && !alive(d, shared(d)));
+const quiet = () => devices.some(d => sensor(d) && !alive(d, st(eid(d))));
 const eager = min => { if (ears && ble.eager) ble.eager(min); }; // starszy system tego nie umie
 function listen() {
   if (ears || settings.ble === false || !devices.some(d => isBlt(d))) return;
@@ -397,7 +417,7 @@ function silence(d, s) { // dlaczego nie ma odczytu
   if (isBlt(d) && s.hub) return tr`Chmura Xiaomi nie podaje odczytów czujnika: ${s.hub}`;
   if (isBlt(d) && s.told) { // szczegóły w nawiasie są po to, żeby ze zrzutu ekranu było wiadomo, co się dzieje
     const n = Object.values(near).filter(t => t > time.mono() - 900000).length;
-    return tr`Konto Xiaomi nie ma odczytu tego czujnika (kod ${s.code || 0}, ${d.online ? 'online' : 'offline'}, region ${d.region}). Czujniki Xiaomi w zasięgu Bluetooth: ${ears ? n : 0}` + (ears && s.born > time.mono() - 1800000 ? tr('. Nasłuchuję dalej') : '');
+    return tr`Konto Xiaomi nie ma odczytu tego czujnika (kod ${s.code || 0}, ${d.online ? 'online' : 'offline'}, region ${d.region}). Czujniki Xiaomi w zasięgu Bluetooth: ${ears ? n : 0}` + ((twin => twin ? tr`. Konto podaje dla niego ten sam adres co dla: ${twin.name}` : '')(d.mac && devices.find(x => x !== d && x.mac === d.mac))) + (ears && s.born > time.mono() - 1800000 ? tr('. Nasłuchuję dalej') : '');
   }
   if (!isBlt(d) || !ears) return tr('Nie słychać czujnika ani przez Bluetooth, ani przez bramkę Xiaomi');
   return s.born > time.mono() - 1800000 ? tr('Nasłuchuję czujnika. Pierwszy odczyt może przyjść po kilkunastu minutach') : tr('Nie słychać czujnika ani przez Bluetooth, ani przez bramkę Xiaomi');
@@ -418,25 +438,12 @@ const shown = v => num(Math.round(v * 10) / 10).replace('-', '−');
 const sensor = d => !!d.map.prop.temperature && !d.map.prop.on && !isVac(d); // rzadko się odzywa, bo oszczędza baterię
 const alive = (d, s) => since(s.seen, sensor(d) ? s.via === 'hub' ? QUIET : 5400000 : 300000);
 
-// Ten sam czujnik bywa na koncie dwa razy, np. po dodaniu od nowa. Stary wpis nie ma już odczytów, ale może być na klawiszu,
-// więc pokazuje to, co podaje bieżący. Zapas 10 minut chroni przed przeskakiwaniem między nimi.
-function shared(d) {
-  const own = st(eid(d));
-  if (!d.mac || !sensor(d)) return own;
-  let best = own, at = (own.at.temperature || 0) + 600000;
-  for (const x of devices) {
-    const s = st(eid(x));
-    if (x !== d && x.mac === d.mac && sensor(x) && alive(x, s) && s.at.temperature > at) { best = s; at = s.at.temperature; }
-  }
-  return best;
-}
-
 const pct = (m, v) => { const [lo, hi] = m.list.brightnessRange || [1, 100]; return Math.round(Math.max(0, (v || 0) - lo) * 100 / (hi - lo)); };
 function publish() {
   const out = [], TG = [{ id: 'toggle', label: tr('Przełącz') }, { id: 'on', label: tr('Włącz') }, { id: 'off', label: tr('Wyłącz') }];
   let ok = 0;
   for (const d of devices) {
-    const s = shared(d), v = s.v, up = alive(d, s), m = d.map;
+    const s = st(eid(d)), v = s.v, up = alive(d, s), m = d.map;
     if (up) ok++;
     const id = eid(d), base = { name: d.name, link: up ? { lan: tr('Lokalnie'), ble: 'Bluetooth', hub: tr('Przez bramkę Xiaomi'), cloud: tr('Przez internet') }[s.via] : tr('Brak połączenia') }, off = { state: 'offline', status: sensor(d) ? silence(d, s) : tr('Brak odpowiedzi'), big: '' };
     const add = (id, x) => out.push(Object.assign({ id }, base, x, up ? {} : off));

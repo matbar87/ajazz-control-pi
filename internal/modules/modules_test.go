@@ -953,7 +953,7 @@ func TestXiaomi(t *testing.T) {
 		x := r.ent(far + ".t")
 		return x.Big == "−5,1°" && strings.HasSuffix(x.Status, "bateria 91%") && r.ent(far+".h").Big == "47%"
 	})
-	// Stary wpis tego samego czujnika pokazuje odczyt bieżącego, a obcy milczący czujnik mówi, co odpowiada konto.
+	// Dwa różne czujniki miewają na koncie ten sam adres. Milczący mówi, co odpowiada konto, i nigdy nie pokazuje odczytu sąsiada.
 	old := func(did, mac string) obj {
 		return obj{"did": did, "name": "Stary", "model": "miaomiaoce.sensor_ht.t2", "mac": mac, "isOnline": false, "v": obj{}}
 	}
@@ -963,21 +963,34 @@ func TestXiaomi(t *testing.T) {
 	if _, err := r.m.Setup("xiaomi", "refresh", nil); err != nil {
 		t.Error(err)
 	}
-	r.until("dwa wpisy jednego czujnika", func() bool {
+	r.until("dwa czujniki z tym samym adresem", func() bool {
 		x := r.ent("xiaomi:blt.1.old.t")
-		return x.Name == "Stary: temperatura" && x.Big == "−5,1°" && x.State == "info" && r.ent(far+".t").Big == "−5,1°" &&
+		return x.Name == "Stary: temperatura" && x.Big == "" && x.State == "offline" && strings.Contains(x.Status, "ten sam adres co dla: Czujnik") && r.ent(far+".t").Big == "−5,1°" &&
 			strings.HasPrefix(r.ent("xiaomi:blt.1.lost.t").Status, "Konto Xiaomi nie ma odczytu tego czujnika (kod -704040003, offline, region de)")
 	})
 	r.until("czujnik pytany przez bramkę", func() bool {
 		x := r.ent("xiaomi:blt.1.rpc.t")
 		return x.Big == "18,5°" && x.Link == "Przez bramkę Xiaomi" && r.ent("xiaomi:blt.1.rpc.h").Big == "44%"
 	})
-	if called(t, `xiaomi historia blt.1.old`) || called(t, `xiaomi historia blt.1.rpc`) {
+	if called(t, `xiaomi historia blt.1.rpc`) {
 		t.Error("historia czytana niepotrzebnie")
 	}
 	fake(t, obj{"mi": obj{"twin": []obj{}}})
 	fake(t, obj{"mi": obj{"bkey": "", "sensor": obj{"did": "blt.3.1abc", "mac": "A4:C1:38:02:83:F4"}}})
 	fake(t, obj{"mi": obj{"bkey": ""}})
+	// Konto podaje zły adres, ale klucz pasuje, więc odczyt z Bluetooth trafia do właściwego czujnika.
+	fake(t, obj{"mi": obj{"bkey": "00112233445566778899aabbccddeeff"}})
+	fake(t, obj{"mi": obj{"sensor": obj{"did": "blt.3.air", "mac": "A4:C1:38:55:55:55", "v": obj{}}}})
+	if _, err := r.m.Setup("xiaomi", "refresh", nil); err != nil {
+		t.Error(err)
+	}
+	r.until("zły adres na koncie", func() bool {
+		r.m.Host.BLE.Packet(b)
+		x := r.ent("xiaomi:blt.3.air.t")
+		return x.Big == "21,5°" && x.Link == "Bluetooth"
+	})
+	fake(t, obj{"mi": obj{"bkey": ""}})
+	fake(t, obj{"mi": obj{"sensor": obj{"did": "blt.3.1abc", "mac": "A4:C1:38:02:83:F4"}}})
 	// Klucz dostępu wygasa, a sieć domowa milknie: moduł odnawia klucz i przechodzi na chmurę.
 	fake(t, obj{"mi": obj{"token": "stary", "local": false}})
 	r.do(vac, "dock", "")

@@ -60,6 +60,8 @@
  "Chmura Xiaomi nie podaje odczytów czujnika: {1}": "The Xiaomi cloud does not give the sensor's readings: {1}",
  "Konto Xiaomi nie ma odczytu tego czujnika (kod {1}, {2}, region {3}). Czujniki Xiaomi w zasięgu Bluetooth: {4}": "The Xiaomi account has no reading from this sensor (code {1}, {2}, region {3}). Xiaomi sensors within Bluetooth range: {4}",
  ". Nasłuchuję dalej": ". Still listening",
+ ". Konto podaje dla niego ten sam adres co dla: {1}": ". The account gives it the same address as: {1}",
+ "czujnik nadaje z innego adresu, niż podaje konto": "the sensor broadcasts from a different address than the account gives",
  "{1} min temu": "{1} min ago",
  "{1} godz. temu": "{1} h ago",
  "{1} dni temu": "{1} days ago",
