@@ -1,15 +1,15 @@
 {
   "id": "calendar",
   "name": "Kalendarz",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "api": 1,
   "icon": "calendar",
   "description": "Najbliższe wydarzenia i przypomnienia.",
   "about": "Czyta kalendarz Google lub Outlook z jego prywatnego adresu iCal. Niczego w kalendarzu nie zmienia. Listę wydarzeń można wyświetlić na telewizorze modułem Chromecast.",
-  "needs": "Adresu iCal. W Kalendarzu Google w przeglądarce otwórz ustawienia kalendarza i skopiuj „Tajny adres w formacie iCal”.",
+  "needs": "Tajnego adresu iCal. W Kalendarzu Google najłatwiej skopiować go na komputerze, bo aplikacja w telefonie go nie pokazuje: wejdź na calendar.google.com, po lewej przy nazwie swojego kalendarza naciśnij trzy kropki, wybierz „Ustawienia i udostępnianie”, przewiń na sam dół do „Integracja kalendarza” i skopiuj „Tajny adres w formacie iCal”. Link do udostępniania zadziała tylko przy kalendarzu publicznym.",
   "permissions": { "http": ["calendar.google.com", "outlook.office365.com", "outlook.live.com"] },
   "settings": [
-    { "id": "url1", "type": "password", "label": "Adres iCal kalendarza" },
+    { "id": "url1", "type": "password", "label": "Adres iCal kalendarza", "help": "Tajny adres z Google kończy się na „basic.ics”. Daje wgląd w kalendarz, więc nikomu go nie wysyłaj." },
     { "id": "url2", "type": "password", "label": "Drugi kalendarz", "more": true },
     { "id": "url3", "type": "password", "label": "Trzeci kalendarz", "more": true },
     { "id": "remind", "type": "select", "label": "Przypomnienie na całym panelu", "default": "10", "options": [

@@ -751,13 +751,28 @@ func TestCalendar(t *testing.T) {
 	if !r.alerted("Dentysta") {
 		t.Error("brak przypomnienia")
 	}
-	fake(t, obj{"ics": obj{"body": ""}})
-	if err := r.m.Configure("calendar", obj{"url1": "https://calendar.google.com/zly"}); err != nil {
-		t.Fatal(err)
+	// Zamiast tajnego adresu łatwo skopiować link do udostępniania.
+	const share = "https://calendar.google.com/calendar/u/0?cid=amFuLmtvd2Fsc2tpQGdtYWlsLmNvbQ"
+	for _, c := range [][3]string{
+		{share, "", "a ten kalendarz jest prywatny. Skopiuj „Tajny adres w formacie iCal”"},
+		{share, "publiczny", "Wydarzenia na 60 dni: 1"},
+		{"https://calendar.google.com/calendar/embed?src=jan.kowalski%40gmail.com&ctz=Europe%2FWarsaw", "publiczny", "Wydarzenia na 60 dni: 1"},
+		{"https://calendar.app.google/AbCdEf", "", "To nie jest adres iCal. Skopiuj"},
+		{"https://calendar.google.com/calendar/ical/x/basic.ics", "strona", "nie ma kalendarza iCal"},
+		{"https://calendar.google.com/calendar/ical/zly/basic.ics", "pusto", "nieprawidłowy"},
+	} {
+		set := obj{"public": c[1] == "publiczny"}
+		if c[1] == "strona" {
+			set["body"] = "<html>"
+		} else if c[1] == "pusto" {
+			set["body"] = ""
+		}
+		fake(t, obj{"ics": set})
+		if err := r.m.Configure("calendar", obj{"url1": c[0]}); err != nil {
+			t.Fatal(err)
+		}
+		r.until(c[2], func() bool { return strings.Contains(r.status("calendar"), c[2]) })
 	}
-	r.until("zły adres", func() bool {
-		return slices.ContainsFunc(r.m.List(), func(i Info) bool { return i.ID == "calendar" && strings.Contains(i.Status, "nieprawidłowy") })
-	})
 }
 
 func TestXiaomi(t *testing.T) {

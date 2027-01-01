@@ -319,7 +319,7 @@ class Internet(Web):
             if u.path.endswith("/instances"): return self.reply('{"instances":[{"status":"released","model":"inny.model.x","version":1,"type":"urn:x","ts":1},{"status":"released","model":"isa.camera.hlc7","version":1,"type":"urn:miot-spec-v2:device:camera:0000A01C:isa-hlc7:1","ts":1580719442}]}')
             if q.get("type") == "urn:miot-spec-v2:device:camera:0000A01C:isa-hlc7:1": return self.reply(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "kamera.json"), "rb").read())
         if host == "i.scdn.co": note("okladka", self.path); return self.reply(cover((30, 90, 200)), ctype="image/jpeg")
-        if host == "calendar.google.com" and STATE["ics"]["body"]: return self.reply(STATE["ics"]["body"], ctype="text/calendar")
+        if host == "calendar.google.com" and STATE["ics"]["body"] and (STATE["ics"]["public"] or u.path != "/calendar/ical/jan.kowalski%40gmail.com/public/basic.ics"): return self.reply(STATE["ics"]["body"], ctype="text/calendar")
         self.reply({"error": "?"}, 404)
     def do_POST(self):
         host, u = self.headers["Host"], urllib.parse.urlparse(self.path); q = dict(urllib.parse.parse_qsl(u.query)); b = self.body().decode()
@@ -430,7 +430,7 @@ class Internet(Web):
 
 
 # ---- Klimatyzator Sinclair (Gree) ----
-STATE["ics"] = {"body": ""}
+STATE["ics"] = {"body": "", "public": False}
 
 
 class Gree:

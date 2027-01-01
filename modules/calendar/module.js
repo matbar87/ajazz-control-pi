@@ -5,6 +5,16 @@ const SHORT = ['nd.', 'pn.', 'wt.', 'śr.', 'czw.', 'pt.', 'sob.'], two = n => S
 const WINDOWS = { 'Central European Standard Time': 'Europe/Warsaw', 'W. Europe Standard Time': 'Europe/Berlin', 'Romance Standard Time': 'Europe/Paris', 'Central Europe Standard Time': 'Europe/Budapest', 'GMT Standard Time': 'Europe/London', 'FLE Standard Time': 'Europe/Kiev', 'Eastern Standard Time': 'America/New_York', 'Pacific Standard Time': 'America/Los_Angeles', UTC: 'UTC' };
 const cals = ['url1', 'url2', 'url3'].map(k => ({ url: String(settings[k] || '').trim().replace(/^webcals?:/, 'https:'), events: [], error: '' })).filter(c => c.url);
 const reminded = {};
+// Link do udostępniania z Google prowadzi na stronę logowania. Zawiera jednak numer kalendarza, a kalendarz publiczny ma stały adres iCal.
+const GOOGLE = /^https?:\/\/(www\.google\.com\/calendar|calendar\.google\.com|calendar\.app\.google|accounts\.google\.com)/i;
+const SECRET = 'Skopiuj „Tajny adres w formacie iCal” z ustawień kalendarza na komputerze';
+function address(url) {
+  if (!GOOGLE.test(url) || /\/ical\//.test(url)) return { url };
+  const m = /[?&](?:cid|src)=([^&#]+)/.exec(url);
+  let id = '';
+  try { id = decodeURIComponent(m[1]); if (!id.includes('@')) { id = id.replace(/=+$/, '').replace(/-/g, '+').replace(/_/g, '/'); id = bytes.text(bytes.fromB64(id.padEnd(Math.ceil(id.length / 4) * 4, '='))); } } catch (e) { id = ''; }
+  return { url: /^[^@\s\/]+@[\w.-]+$/.test(id) ? `https://calendar.google.com/calendar/ical/${encodeURIComponent(id)}/public/basic.ics` : '', shared: true };
+}
 let list = [];
 
 const zoneOf = z => { z = (z || '').replace(/^"|"$/g, ''); z = WINDOWS[z] || z; try { time.parts(0, z); return z; } catch (e) { return ''; } };
@@ -144,8 +154,12 @@ async function fetchAll(failed) {
   const now = Date.now();
   await Promise.all(cals.filter(c => !failed || c.error).map(async c => {
     try {
-      const r = await http({ url: c.url, timeout: 40000 });
+      const a = address(c.url);
+      if (!a.url) throw new Error('To nie jest adres iCal. ' + SECRET);
+      const r = await http({ url: a.url, timeout: 40000 });
+      if (a.shared && r.status !== 200) throw new Error('To link do udostępniania, a ten kalendarz jest prywatny. ' + SECRET);
       if (r.status !== 200) throw new Error(r.status === 404 ? 'Adres kalendarza jest nieprawidłowy' : 'Serwer kalendarza odpowiedział błędem ' + r.status);
+      if (!/BEGIN:VCALENDAR/i.test(r.body)) throw new Error('Pod tym adresem nie ma kalendarza iCal');
       c.events = parse(r.body, now - DAY, now + AHEAD); c.error = '';
     } catch (e) { c.error = String(e.message || e); }
   }));
