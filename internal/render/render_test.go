@@ -239,3 +239,26 @@ func TestStroke(t *testing.T) {
 		}
 	}
 }
+
+// Nazwa, która się nie mieści, dostaje drugi wiersz, a krótka zostaje w jednym, pod dużą ikoną.
+func TestLongLabel(t *testing.T) {
+	rows := func(l Look) (n int) { // wiersze pisma poniżej ikony: pasma, w których coś jest narysowane
+		im, was := Key(l, 76), false
+		for y := 42; y < 76; y++ {
+			ink := false
+			for x := range 76 {
+				r, _, _, _ := im.At(x, y).RGBA()
+				ink = ink || r > 0xA000
+			}
+			if ink && !was {
+				n++
+			}
+			was = ink
+		}
+		return
+	}
+	one, two := rows(Look{State: "info", Big: "21°", Label: "MMMM"}), rows(Look{State: "info", Big: "21°", Label: "MMMMMM MMMMMM"})
+	if one != 1 || two != 2 {
+		t.Errorf("wiersze: krótka nazwa %d, długa %d", one, two)
+	}
+}

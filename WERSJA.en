@@ -1,3 +1,8 @@
+2.3.1
+- A calendar key shows the whole name of the event in several lines, with the day and time below, for example "Thu 10:30".
+- Long names on every key take two lines instead of being cut off: devices, scenes, stops, readings. The icon is then slightly smaller, and keys with a short name stay as they were.
+- A waste collection key shows what to put out and when, for example "Paper, Glass" and "Tomorrow".
+
 2.3.0
 - The control screen now also shows the readings and settings of a device, and devices that had no such screen get one. Hold the key of a hOn washing machine to choose the programme, temperature and spin, start it and see the time left. Start works while remote control is on at the machine.
 - A Tuya plug shows power, energy and the countdown there, a Xiaomi vacuum its water level and brush wear, a camera its night vision and sensitivity, and an air conditioner from NetHome Plus its louvres, humidity, energy and errors.

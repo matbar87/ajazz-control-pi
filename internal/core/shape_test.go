@@ -269,6 +269,28 @@ func TestNumberWithoutKnobs(t *testing.T) {
 	expect(t, m, "g.za set=5")
 }
 
+// Klawisz wydarzenia pokazuje całą nazwę, a pod nią termin; własna nazwa, ikona i brak sieci działają jak zwykle.
+func TestWrap(t *testing.T) {
+	e, _, _ := setup(t, true)
+	name, x := "Lekarz", Entity{ID: "w", Name: "Wydarzenie", Kind: "value", State: "info", Icon: "calendar", Big: "czw. 10:30", Label: "Laryngolog Kostek", Wrap: true}
+	e.SetEntities("m", []Entity{x})
+	k := &config.Key{Entity: "m:w"}
+	if l := e.Resolve(k, ""); l.Text != x.Label || l.Label != x.Big || l.Big != "" {
+		t.Errorf("wydarzenie: %+v", l)
+	}
+	if l := e.Resolve(k, "offline"); l.Text != "" || l.Icon != "calendar" || l.Label != x.Label {
+		t.Errorf("bez sieci: %+v", l)
+	}
+	k.Label = &name
+	if l := e.Resolve(k, ""); l.Text != name || l.Label != x.Big {
+		t.Errorf("własna nazwa: %+v", l)
+	}
+	k.Looks = map[string]config.Override{"info": {Icon: "heart"}}
+	if l := e.Resolve(k, ""); l.Text != "" || l.Icon != "heart" || l.Label != name {
+		t.Errorf("własna ikona: %+v", l)
+	}
+}
+
 // Małe ekraniki AKP153E na każdej stronie pokazują to samo, dopóki strona nie ma własnych, i nie da się ich nacisnąć.
 func TestSideScreens(t *testing.T) {
 	e, _, _ := setup(t, true)

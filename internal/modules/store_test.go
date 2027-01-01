@@ -482,7 +482,7 @@ func TestWaste(t *testing.T) {
 	defer ics.Close()
 	r.install("waste", obj{"hour": "", "url": ics.URL + "/k.ics", "plan": "Papier | " + d(1, "2.01") + ", " + d(40, "2.01.2006") + "\nSzkło | co 14 dni od " + d(-11, "2.01.2006") + "\nBio | co tydzień od " + d(-2, "2006-01-02") + "\nStare | 1.01.2020\nZa rok | " + d(-100, "2.01") + "\nZłe | kiedyś\nBez roku | co 14 dni od 5.01"})
 	r.until("terminy", func() bool { return r.ent("waste:next").Status == "Jutro: Papier" })
-	if x := r.ent("waste:next"); x.Label != "Jutro" || x.Color != "#1565c0" || r.ent("waste:k.Szkło").Big != "3 dni" || r.ent("waste:k.Bio").Big != "5 dni" || r.ent("waste:k.Stare").ID != "" {
+	if x := r.ent("waste:next"); x.Label != "Papier" || x.Big != "Jutro" || x.Color != "#1565c0" || r.ent("waste:k.Szkło").Big != "3 dni" || r.ent("waste:k.Bio").Big != "5 dni" || r.ent("waste:k.Stare").ID != "" {
 		t.Errorf("%+v %+v", x, r.ent("waste:k.Szkło"))
 	}
 	if x := r.ent("waste:k.Za rok"); !strings.HasSuffix(x.Big, " dni") && x.Status == "" {

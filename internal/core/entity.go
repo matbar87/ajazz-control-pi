@@ -29,6 +29,7 @@ type Entity struct {
 	Of      string   `json:"of,omitempty"`    // urządzenie, do którego należy ten odczyt albo ustawienie; listy pokazują je razem
 	Part    string   `json:"part,omitempty"`  // krótka nazwa wewnątrz urządzenia, np. „Napięcie”
 	Skip    bool     `json:"skip,omitempty"`  // ekran sterowania urządzenia tego nie pokazuje, bo mówi to już inna pozycja
+	Wrap    bool     `json:"wrap,omitempty"`  // najważniejszy jest label, np. nazwa wydarzenia: stoi w kilku wierszach, a big pod nim
 	Cover   string   `json:"cover,omitempty"` // pobrana okładka, wpisuje ją silnik
 }
 

@@ -183,7 +183,7 @@ function show() {
   const now = Date.now(), next = list.filter(e => e.end > now || e.at > now), out = [], old = cals.every(c => c.error) && !list.length;
   const ent = (id, name, x) => out.push({ id, name, kind: 'value', icon: 'calendar', detail: tr('kalendarz'), link: tr('Przez internet'), state: old ? 'offline' : 'info', actions: [{ id: 'refresh', label: tr('Odśwież') }], ...x });
   const timed = next.filter(e => !e.day);
-  const one = (id, name, e, more) => { if (!e) return ent(id, name, { ...more, big: '–', label: tr('Nic'), status: tr('Brak wydarzeń') }); const l = label(e, now), live = e.at <= now && !e.day; ent(id, name, { ...more, big: live ? tr('teraz') : l.big, label: e.title, status: `${live ? tr('Teraz') : l.long}: ${e.title}`, state: old ? 'offline' : live ? 'on' : 'info' }); };
+  const one = (id, name, e, more) => { if (!e) return ent(id, name, { ...more, big: '–', label: tr('Nic'), status: tr('Brak wydarzeń') }); const l = label(e, now), live = e.at <= now && !e.day; ent(id, name, { ...more, wrap: true, big: live ? tr('teraz') : l.long, label: e.title, status: `${live ? tr('Teraz') : l.long}: ${e.title}`, state: old ? 'offline' : live ? 'on' : 'info' }); };
   const first = timed[0] || next[0];
   one('next', tr('Następne wydarzenie'), first, { skip: !first || next.indexOf(first) < 5 }); // ekran sterowania pokazuje je zwykle na liście
   const today = next.filter(e => label(e, now).away <= 0).length;

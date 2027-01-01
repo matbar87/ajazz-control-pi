@@ -1,3 +1,8 @@
+2.3.1
+- Klawisz kalendarza pokazuje całą nazwę wydarzenia w kilku wierszach, a pod nią dzień i godzinę, na przykład „czw. 10:30”.
+- Długie nazwy na wszystkich klawiszach mają dwa wiersze zamiast wielokropka: urządzenia, sceny, przystanki, odczyty. Ikona jest wtedy trochę mniejsza, a klawisze z krótką nazwą się nie zmieniają.
+- Klawisz wywozu śmieci pokazuje, co i kiedy wystawić, na przykład „Papier, Szkło” i „Jutro”.
+
 2.3.0
 - Ekran sterowania pokazuje też odczyty i ustawienia urządzenia, a mają go teraz także urządzenia, które wcześniej go nie miały. Przytrzymaj klawisz pralki hOn, a wybierzesz program, temperaturę i wirowanie, uruchomisz ją i zobaczysz, ile zostało. Start działa, gdy na pralce jest włączone zdalne sterowanie.
 - Gniazdko Tuya pokazuje na nim pobór mocy, energię i odliczanie, odkurzacz Xiaomi poziom wody i zużycie szczotek, kamera widzenie w nocy i czułość, a klimatyzator z NetHome Plus żaluzje, wilgotność, energię i błędy.

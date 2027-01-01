@@ -333,7 +333,7 @@ func (e *Engine) replace(module string, list []Entity) {
 // same pomija miejsce w utworze, które zmienia się cały czas i nie jest nigdzie pokazane.
 func same(a, b Entity) bool {
 	return a.ID == b.ID && a.Name == b.Name && a.Kind == b.Kind && a.Detail == b.Detail && a.Link == b.Link &&
-		a.State == b.State && a.Status == b.Status && a.Icon == b.Icon && a.Big == b.Big && a.Label == b.Label && a.Color == b.Color && a.Plays == b.Plays && a.Swap == b.Swap && a.Of == b.Of && a.Part == b.Part && a.Skip == b.Skip && a.Media == b.Media &&
+		a.State == b.State && a.Status == b.Status && a.Icon == b.Icon && a.Big == b.Big && a.Label == b.Label && a.Color == b.Color && a.Plays == b.Plays && a.Swap == b.Swap && a.Of == b.Of && a.Part == b.Part && a.Skip == b.Skip && a.Wrap == b.Wrap && a.Media == b.Media &&
 		(a.Card == b.Card || a.Card != nil && b.Card != nil && *a.Card == *b.Card) &&
 		slices.EqualFunc(a.Lists, b.Lists, func(x, y List) bool {
 			return x.ID == y.ID && x.Label == y.Label && x.At == y.At && slices.Equal(x.Items, y.Items)
@@ -462,6 +462,9 @@ func (e *Engine) resolve(k *config.Key, state string) render.Look {
 		if l.Fg == "" {
 			l.Fg = render.Ink(c)
 		}
+	}
+	if x.Wrap && !step && l.Label != "" && l.Big != "" && l.Big == x.Big {
+		l.Text, l.Label, l.Big = l.Label, l.Big, ""
 	}
 	l.Theme = e.pcfg.Theme
 	return l

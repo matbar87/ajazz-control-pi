@@ -112,6 +112,7 @@ i uruchomiony ponownie.
 | `dial` | *api 5*: ustawiony czas minutnika w sekundach. Polecenie `step` otwiera wtedy na panelu ustawianie minut i sekund pokrętłem, a wybrany czas przychodzi jako `action(id, 'start', '150')`. Gdy `state` to `on`, `step` trafia do modułu |
 | `of`, `part` | *api 10*: odczyt albo ustawienie innego urządzenia modułu: `of` to jego `id`, `part` to krótka nazwa, np. `Pobór mocy`. `name` podaj nadal w całości. Takie pozycje konfigurator zwija pod urządzeniem |
 | `skip` | *api 11*: `true`, gdy ekran sterowania ma tej pozycji nie pokazywać, bo to samo mówi już inna. Starsze systemy to pole pomijają |
+| `wrap` | *api 12*: `true`, gdy najważniejszy jest długi `label`, np. nazwa wydarzenia. Klawisz pokazuje go wtedy w kilku wierszach, a `big` małym napisem pod nim. Starsze systemy to pole pomijają |
 | `lists` | *api 4*: listy do przeglądania pokrętłem: `[{ id: 'albums', label: 'Wybór albumu', at: 3, items: [{ id, name, detail, art }] }]`. `at` to numer bieżącej pozycji (`-1`, gdy żadna), najwyżej 100 pozycji. Wybór wywołuje `action(id, 'pick:albums', <id pozycji>)`. *api 9*: `empty` to napis, gdy lista jest pusta |
 
 Pierwsze polecenie z `actions` trafia na klawisz jako domyślne. Co gra, niech ma polecenia `toggle`, `next`, `prev` i `mute` oraz poziomy `volume` i `position`. Z nich konfigurator układa gotowe zestawy dla pokręteł. *Api 4*: polecenie `@cover` pokazuje dużą okładkę z `card` i nie trafia do modułu.

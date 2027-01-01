@@ -887,7 +887,8 @@ func TestCalendar(t *testing.T) {
 		t.Error("brak przypomnienia")
 	}
 	r.until("lista wydarzeń", func() bool { // przypomnienie zasłania na chwilę ekran
-		return strings.Contains(r.screen("calendar:next"), at.In(r.e.Zone()).Format("15:04")+" [Dentysta]")
+		s := r.screen("calendar:next")
+		return strings.Contains(s, "Dentysta [dziś "+at.In(r.e.Zone()).Format("15:04")+"]") || strings.Contains(s, "Dentysta [jutro ")
 	})
 	// Zamiast tajnego adresu łatwo skopiować link do udostępniania.
 	const share = "https://calendar.google.com/calendar/u/0?cid=amFuLmtvd2Fsc2tpQGdtYWlsLmNvbQ"

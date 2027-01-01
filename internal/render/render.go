@@ -7,6 +7,7 @@ import (
 	"image/color"
 	"image/draw"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -149,7 +150,19 @@ func paragraph(dst *image.RGBA, s string, bold bool, size, minSize, cx, top, bot
 		tooWide := func(s string) bool { return font.MeasureString(f, s) > fixed.Int26_6(maxW*64) }
 		room, fits := max(int((bottom-top)/(size*1.12)), 1), true
 		lines = nil
-		for _, w := range strings.Fields(s) {
+		words := strings.Fields(s)
+		if size == minSize { // słowo szersze niż klawisz dzieli się na wiersze
+			for i := 0; i < len(words); i++ {
+				for r, n := []rune(words[i]), len([]rune(words[i]))-1; tooWide(words[i]) && n > 1; n-- {
+					if head := string(r[:n]) + "-"; !tooWide(head) {
+						words = slices.Insert(words, i+1, string(r[n:]))
+						words[i] = head
+						break
+					}
+				}
+			}
+		}
+		for _, w := range words {
 			last := len(lines) - 1
 			switch {
 			case last >= 0 && !tooWide(lines[last]+" "+w):
@@ -485,6 +498,17 @@ func drawKey(l Look, n int) *image.RGBA {
 		glyph(s*0.18, s*0.18, s*0.64, 1.9)
 	case l.Label == "":
 		middle(im, l.Big, s*0.62, s*0.24, s/2, s*0.5, s*wide, ink)
+	case font.MeasureString(face(false, s*0.19), l.Label) > fixed.Int26_6(s*wide*64): // długa nazwa dostaje drugi wiersz kosztem ikony
+		switch {
+		case l.Both && l.Icon != "" && l.Big != "":
+			glyph(s*0.08, s*0.05, s*0.37, 2)
+			middle(im, l.Big, s*0.32, s*0.18, s*0.72, s*0.24, s*0.48, ink)
+		case icon:
+			glyph(s*0.3, s*0.05, s*0.4, 2.2)
+		default:
+			middle(im, l.Big, s*0.38, s*0.22, s/2, s*0.25, s*wide, ink)
+		}
+		paragraph(im, l.Label, false, s*0.2, s*0.17, s/2, s*0.48, s*0.97, s*wide, fg)
 	default:
 		if l.Both && l.Icon != "" && l.Big != "" {
 			glyph(s*0.05, s*0.14, s*0.42, 2)

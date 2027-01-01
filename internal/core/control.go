@@ -477,7 +477,7 @@ func (e *Engine) readTile(x, of *Entity) tile {
 	switch {
 	case x.Big == "":
 		l.Text, l.Label = cmp.Or(x.Status, x.Label), cmp.Or(x.Part, x.Name)
-	case utf8.RuneCountInString(name) > 10 && strings.Contains(name, " "): // np. tytuł wydarzenia
+	case x.Wrap, utf8.RuneCountInString(name) > 10 && strings.Contains(name, " "): // np. tytuł wydarzenia
 		l.Big, l.Text, l.Label = "", name, x.Big
 	case utf8.RuneCountInString(x.Big) < 5 && x.Icon != "":
 		l.Icon, l.Both = x.Icon, true

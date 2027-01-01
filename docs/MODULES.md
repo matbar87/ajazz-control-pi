@@ -113,6 +113,7 @@ and started again.
 | `dial` | *api 5*: the set time of a timer in seconds. The `step` command then opens setting minutes and seconds with a knob on the panel, and the chosen time arrives as `action(id, 'start', '150')`. When `state` is `on`, `step` goes to the module |
 | `of`, `part` | *api 10*: a reading or a setting of another device of the module: `of` is that device's `id`, `part` is a short name, e.g. `Power use`. Still give the full `name`. The configurator folds such items under the device |
 | `skip` | *api 11*: `true` when the control screen should leave this item out, because another one already says the same. Older systems ignore this field |
+| `wrap` | *api 12*: `true` when a long `label` matters most, e.g. the name of an event. The key then shows it in several lines, with `big` in small text below. Older systems ignore this field |
 | `lists` | *api 4*: lists to browse with a knob: `[{ id: 'albums', label: 'Pick an album', at: 3, items: [{ id, name, detail, art }] }]`. `at` is the number of the current item (`-1` if none), at most 100 items. Choosing one calls `action(id, 'pick:albums', <item id>)`. *api 9*: `empty` is what to show when the list has no items |
 
 The first command in `actions` becomes the default one on a key. Anything that plays should have the commands `toggle`, `next`, `prev` and `mute` and the levels `volume` and `position`. The configurator builds ready-made knob sets from them. *Api 4*: the `@cover` command shows the large cover from `card` and does not reach the module.
