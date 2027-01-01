@@ -246,13 +246,16 @@ function keyURL(k, state, size) {
 }
 const SAVER = -1; // numer wygaszacza wśród stron
 const pageAt = i => i === SAVER ? layout.saver : layout.pages[i];
-function control(kind, i) { const list = layout[kind], own = pageAt(page)[kind][i]; return own || list[i]; }
+// Podstrony leżą w układzie zaraz za swoją stroną i przejmują jej przyciski i pokrętła.
+const parentOf = p => p.parent ? layout.pages.find(x => x.id === p.parent) : null, subsOf = p => layout.pages.filter(x => x.parent === p.id);
+const pageName = p => (parentOf(p) ? parentOf(p).name + ' › ' : '') + p.name;
+function control(kind, i) { const p = pageAt(page), up = parentOf(p); return p[kind][i] || up && up[kind][i] || layout[kind][i]; }
 // Własna nazwa przycisku albo to, co robi.
 const roundName = c => (c && c.name) || actionName(c && c.press) || tr('Wolny');
 function actionName(a) {
   if (!a) return '';
   const e = byId[a.entity];
-  if (a.entity === 'core:nav') return { next: tr('Następna'), prev: tr('Poprzednia'), home: layout.pages[0].name }[a.do] || '';
+  if (a.entity === 'core:nav') return { next: tr('Następna'), prev: tr('Poprzednia'), home: layout.pages[0].name, subnext: tr('Podstrona ›'), subprev: tr('‹ Podstrona'), up: tr('O poziom wyżej') }[a.do] || '';
   return e ? e.name : tr('Niedostępne');
 }
 // Dwa polecenia na obrót: w lewo i w prawo. track to najczęstszy przypadek, czyli zmiana utworu.
@@ -264,7 +267,7 @@ function knobName(c) {
   if (c.turn && c.turn.level === '@do') return track(c.turn) ? tr('Utwory: ') + actionName(c.turn.right) : actionLabel(c.turn.right || c.turn.left) || tr('Wolne');
   if (c.turn) {
     const { entity, level } = c.turn, e = byId[entity], l = e && ((e.levels || []).find(x => x.id === level) || (e.lists || []).find(x => 'list:' + x.id === level));
-    return level === '@page' ? tr('Strony') : entity === 'core:panel' ? tr('Jasność') : l ? `${l.label}: ${e.name}` : tr('Niedostępne');
+    return level === '@page' ? tr('Strony') : level === '@sub' ? tr('Podstrony') : entity === 'core:panel' ? tr('Jasność') : l ? `${l.label}: ${e.name}` : tr('Niedostępne');
   }
   return actionName(c.press) || tr('Wolne');
 }
@@ -342,7 +345,7 @@ function startDrag(e, from) {
   for (const [n, f] of on) window.addEventListener(n, f);
 }
 const keyName = k => k.label || (byId[k.entity] || k).name || tr('bez nazwy');
-const spots = f => layout.pages.map((p, n) => [p, n]).concat([[layout.saver, SAVER]]).flatMap(([p, n]) => p.keys.map((k, i) => f(k, n, i) ? [n + '.' + i, tr`${p.name}, klawisz ${i + 1}: ${k ? keyName(k) : tr('wolny')}`] : null)).filter(Boolean);
+const spots = f => layout.pages.map((p, n) => [p, n]).concat([[layout.saver, SAVER]]).flatMap(([p, n]) => p.keys.map((k, i) => f(k, n, i) ? [n + '.' + i, tr`${pageName(p)}, klawisz ${i + 1}: ${k ? keyName(k) : tr('wolny')}`] : null)).filter(Boolean);
 const spot = v => v.split('.').map(Number);
 // Wybór listą działa też na telefonie, gdzie nie da się przeciągać.
 function copyFrom() {
@@ -370,7 +373,7 @@ function drawPanel() {
   const knob = (i, big) => {
     const c = control('knobs', i), click = c && c.press && (c.turn || c.name) ? actionLabel(c.press) : '', name = knobName(c);
     return h('button.ctl', { type: 'button', class: big ? '' : 'wide', onclick: pick('n', i), title: tr`Obrót: ${name}${click ? tr('\nNaciśnięcie: ') + click : ''}`, 'aria-label': `${KNOBS[i]}: ${name}${click ? tr(', naciśnięcie: ') + click : ''}` },
-      h('span.knob', { class: (big ? 'big ' : '') + is('n', i) }), h('span', null, c && c.name ? name : name.split(': ')[0]), click && h('span.click', null, click.split(tr(' lub '))[0]));
+      h('span.knob', { class: (big ? 'big ' : '') + is('n', i) }), h('span', null, c && c.name ? name : name.split(': ')[0]), click && h('span.click', { 'data-k': tr('klik: ') }, click.split(tr(' lub '))[0]));
   };
   if (page === SAVER) return h('div.panel', null, h('div.lcd', null, h('div.keys', null, keys)));
   return h('div.panel', null,
@@ -386,9 +389,10 @@ function drawSide() {
   const open = s => { sel = s; draw(); openSheet(); };
   return h('section.side', { 'aria-label': tr('Strony i sceny') },
     h('div.pages', null, h('h2', null, tr('Strony')),
-      layout.pages.map((p, i) => h('button.item', { type: 'button', 'data-drop': 'p' + i, 'aria-pressed': String(i === page && !'st'.includes(sel.t)), onclick: () => { page = i; sel = { t: 'k', i: 0 }; look = null; draw(); } }, p.name)),
+      layout.pages.map((p, i) => h('button.item', { type: 'button', class: p.parent ? 'sub' : '', 'data-drop': 'p' + i, 'aria-pressed': String(i === page && !'st'.includes(sel.t)), onclick: () => { page = i; sel = { t: 'k', i: 0 }; look = null; draw(); } }, p.name)),
       h('button.item', { type: 'button', 'data-drop': 'p' + SAVER, 'aria-pressed': String(page === SAVER && !'st'.includes(sel.t)), onclick: () => { page = SAVER; sel = { t: 'k', i: 0 }; look = null; draw(); } }, tr('Wygaszacz')),
-      h('button.add', { type: 'button', onclick: () => { change(() => { layout.pages.push(blankPage()); page = layout.pages.length - 1; sel = { t: 'p' }; }); openSheet(); } }, tr('Dodaj stronę'))),
+      h('button.add', { type: 'button', onclick: () => { change(() => { layout.pages.push(blankPage()); page = layout.pages.length - 1; sel = { t: 'p' }; }); openSheet(); } }, tr('Dodaj stronę')),
+      page !== SAVER && h('button.add', { type: 'button', onclick: () => { addSub(); openSheet(); } }, tr('Dodaj podstronę'))),
     h('div.more', null, h('h2', null, tr('Sceny')),
       (layout.scenes || []).map((s, i) => h('button.item', { type: 'button', 'aria-pressed': String(sel.t === 's' && sel.i === i), onclick: () => open({ t: 's', i }) }, s.name)),
       h('button.add', { type: 'button', onclick: () => { change(() => { layout.scenes = layout.scenes || []; layout.scenes.push({ id: rid(), name: tr('Nowa scena'), steps: [] }); sel = { t: 's', i: layout.scenes.length - 1 }; }); openSheet(); } }, tr('Dodaj scenę')),
@@ -397,7 +401,7 @@ function drawSide() {
 function drawStage() {
   const pg = pageAt(page);
   return h('section.stage', { 'aria-label': tr('Podgląd panelu') },
-    h('div.row.between', null, h('h1', null, page === SAVER ? tr('Wygaszacz ekranu') : tr('Strona ') + pg.name), page === SAVER ? act(tr('Pokaż na panelu'), 'small', () => api('POST', 'do', { entity: 'core:panel', do: 'saver' }), { disabled: dirty, title: dirty ? tr('Najpierw zapisz zmiany') : undefined }) : h('div.row', null,
+    h('div.row.between', null, h('h1', null, page === SAVER ? tr('Wygaszacz ekranu') : tr('Strona ') + pageName(pg)), page === SAVER ? act(tr('Pokaż na panelu'), 'small', () => api('POST', 'do', { entity: 'core:panel', do: 'saver' }), { disabled: dirty, title: dirty ? tr('Najpierw zapisz zmiany') : undefined }) : h('div.row', null,
       h('button.btn.small', { type: 'button', onclick: () => { sel = { t: 'p' }; draw(); openSheet(); } }, tr('Nazwa i kolejność')),
       act(tr('Pokaż na panelu'), 'small', () => api('POST', 'do', { entity: 'core:page.' + pg.id, do: 'open' }), { disabled: dirty, title: dirty ? tr('Najpierw zapisz zmiany') : undefined }))),
     lockBand(), h('div.scroll', null, drawPanel()),
@@ -478,7 +482,7 @@ function entitySelect(value, onchange, filter, empty) {
     h('option', { value: '', selected: !value }, empty),
     !known && h('option', { value, selected: true }, (byId[value] || { name: tr('Niedostępne: ') + value }).name),
     Object.keys(groups).sort((a, b) => (a === 'Panel') - (b === 'Panel') || a.localeCompare(b, lang)).map(g => h('optgroup', { label: g }, groups[g].map(e =>
-      h('option', { value: e.id, selected: e.id === value }, e.kind === 'page' ? tr('Strona ') + e.name : e.name + (e.detail === tr('playlista') ? tr(' (playlista)') : ''))))));
+      h('option', { value: e.id, selected: e.id === value }, e.kind === 'page' ? tr('Strona ') + (e.detail || e.name) : e.name + (e.detail === tr('playlista') ? tr(' (playlista)') : ''))))));
 }
 // Zakres poziomu: zwykle 0–100%, a na przykład temperatura klimatyzatora 16–30°.
 function range(entity, id) {
@@ -486,7 +490,7 @@ function range(entity, id) {
   if (l.unit === 'time') return { min: 0, max: l.max || 0, unit: 's', mid: '0' };
   return l.max > (l.min || 0) ? { min: l.min || 0, max: l.max, unit: l.unit || '', mid: String(Math.round(((l.min || 0) + l.max) / 2)) } : { min: 0, max: 100, unit: '%', mid: '50' };
 }
-const fixed = l => l.id !== '@page' && l.unit !== 'time' && !l.step; // poziom, który ma sens ustawić jednym naciśnięciem
+const fixed = l => l.id[0] !== '@' && l.unit !== 'time' && !l.step; // poziom, który ma sens ustawić jednym naciśnięciem
 // Wybór polecenia: urządzenie, a potem co ma zrobić.
 // Przytrzymanie bez własnego polecenia otwiera ekran sterowania albo ustawianie minutnika.
 const heldName = o => { const e = byId[o.entity], can = id => ((e || {}).actions || []).some(a => a.id === id); return can('@panel') ? tr('Domyślnie: ekran sterowania') : e && e.dial && can('step') && (o.press || {}).do !== 'step' ? tr('Domyślnie: ustaw inny czas') : tr('Nic'); };
@@ -631,13 +635,13 @@ function themeForm() {
 
 // Przycisk lub pokrętło może działać wszędzie albo tylko na jednej stronie.
 function scoped(kind) {
-  const pg = pageAt(page), own = !!pg[kind][sel.i];
-  const c = pg[kind][sel.i] || layout[kind][sel.i] || {};
-  const put = () => { if (own) pg[kind][sel.i] = c; else layout[kind][sel.i] = c; };
-  const radio = (on, text, f) => h('label.check', null, h('input', { type: 'radio', name: 'zakres', checked: on, onchange: () => change(f) }), text);
+  const pg = pageAt(page), up = parentOf(pg), group = up || (subsOf(pg).length ? pg : null), at = pg[kind][sel.i] ? pg : up && up[kind][sel.i] ? up : layout;
+  const c = at[kind][sel.i] || {}, put = () => { at[kind][sel.i] = c; };
+  const radio = (to, text) => h('label.check', null, h('input', { type: 'radio', name: 'zakres', checked: at === to, onchange: () => change(() => { if (to !== pg) pg[kind][sel.i] = null; if (to === layout && up) up[kind][sel.i] = null; if (to !== layout) to[kind][sel.i] = clone(c); }) }), text);
   const scope = h('fieldset', { style: 'border:0;margin:0;padding:0' }, h('legend', { style: 'padding:0;font-weight:600;font-size:15px' }, tr('Gdzie działa')),
-    radio(!own, tr('Na wszystkich stronach'), () => { pg[kind][sel.i] = null; }),
-    radio(own, tr('Tylko na stronie ') + pg.name, () => { pg[kind][sel.i] = clone(c); }));
+    radio(layout, tr('Na wszystkich stronach')),
+    group && radio(group, tr`Na stronie ${group.name} i jej podstronach`),
+    group !== pg && radio(pg, tr('Tylko na stronie ') + pageName(pg)));
   return { c, put, scope };
 }
 const nameField = (c, put, auto) => field(tr('Nazwa'), h('input', { value: c.name || '', placeholder: auto || tr('Wolny'), maxlength: 24, onchange: e => typed(() => { c.name = e.target.value.trim() || undefined; put(); }) }), tr('Widać ją w konfiguratorze. Ten element nie ma ekranu.'));
@@ -666,7 +670,7 @@ function knobForm() {
   const { c, put, scope } = scoped('knobs'), t = c.turn, here = page + '/' + sel.i, simple = track(t) && ownTurn !== here;
   const set = v => change(() => { c.turn = v; put(); });
   const list = [['', tr('Nic')]].concat(
-    ents.flatMap(e => (e.levels || []).map(l => [e.id + '\n' + l.id, l.id === '@page' ? tr('Zmiana strony') : MODULE(e.id) === 'core' ? l.label : `${l.label}: ${e.name}`])),
+    ents.flatMap(e => (e.levels || []).map(l => [e.id + '\n' + l.id, l.id === '@page' ? tr('Zmiana strony') : l.id === '@sub' ? tr('Zmiana podstrony') : MODULE(e.id) === 'core' ? l.label : `${l.label}: ${e.name}`])),
     ents.flatMap(e => (e.lists || []).map(l => [e.id + '\nlist:' + l.id, tr`${l.label} z okładką: ${e.name}`])),
     ents.filter(e => ['next', 'prev'].every(d => (e.actions || []).some(a => a.id === d)) && MODULE(e.id) !== 'core' && e.kind !== 'cover').map(e => ['@track\n' + e.id, tr`Poprzedni i następny utwór: ${e.name}`]),
     [['@do\n', tr('Własne polecenia w lewo i w prawo')]]);
@@ -688,20 +692,48 @@ function knobForm() {
     nameField(c, put, knobName({ ...c, name: '' })),
     field(tr('Obrót'), select(list, cur, choose)),
     t && t.level === '@do' && !simple && [actionEditor(tr('Obrót w lewo'), t.left, v => set({ ...t, left: v })), actionEditor(tr('Obrót w prawo'), t.right, v => set({ ...t, right: v }))],
-    t && !lists && t.level !== '@page' && t.level !== '@do' && (time || range(t.entity, t.level).unit === '%') && h('label.f', null, out, h('input', { type: 'range', min: 1, max: time ? 60 : 10, value: step, oninput: e => { out.textContent = say(e.target.value); }, onchange: e => set({ ...t, step: +e.target.value }) })),
+    t && !lists && t.level[0] !== '@' && (time || range(t.entity, t.level).unit === '%') && h('label.f', null, out, h('input', { type: 'range', min: 1, max: time ? 60 : 10, value: step, oninput: e => { out.textContent = say(e.target.value); }, onchange: e => set({ ...t, step: +e.target.value }) })),
     lists && h('p.hint', null, tr('Kręcenie pokazuje okładki i nazwy na klawiszach. Wybrana pozycja włącza się po chwili bez ruchu albo od razu po naciśnięciu pokrętła.')),
-    t && !lists && t.level !== '@page' && h('label.check', null, h('input', { type: 'checkbox', checked: !t.quiet, onchange: e => set({ ...t, quiet: !e.target.checked }) }), t.level === '@do' ? tr('Pokaż zmianę na klawiszach') : tr('Pokaż poziom na klawiszach podczas kręcenia')),
+    t && !lists && !/^@(page|sub)$/.test(t.level) && h('label.check', null, h('input', { type: 'checkbox', checked: !t.quiet, onchange: e => set({ ...t, quiet: !e.target.checked }) }), t.level === '@do' ? tr('Pokaż zmianę na klawiszach') : tr('Pokaż poziom na klawiszach podczas kręcenia')),
     actionEditor(tr('Naciśnięcie'), c.press, v => change(() => { c.press = v; put(); }), near && byId[near] && (byId[near].actions || []).length ? near : null),
     view.panel && !view.hold ? null : actionEditor(tr('Po przytrzymaniu'), c.hold, v => change(() => { c.hold = v; put(); })),
     scope];
 }
+// Co robią przyciski pod klawiszami na stronie z podstronami: lewy i prawy, od razu na całej grupie.
+const turner = d => ({ press: { entity: 'core:nav', do: d } });
+function subRounds(p, on) { p.rounds[0] = on ? turner('subprev') : null; p.rounds[2] = on ? turner('subnext') : null; }
+function addSub() {
+  change(() => {
+    const top = parentOf(pageAt(page)) || pageAt(page), first = !subsOf(top).length;
+    layout.pages.splice(layout.pages.indexOf(top) + subsOf(top).length + 1, 0, { ...blankPage(), name: tr('Podstrona ') + (subsOf(top).length + 1), parent: top.id });
+    // Na pierwszej stronie przyciski zostają przy zmianie stron, bo inaczej nie byłoby z niej wyjścia.
+    if (first && top !== layout.pages[0] && !top.rounds[0] && !top.rounds[2]) subRounds(top, true);
+    page = layout.pages.indexOf(top) + subsOf(top).length; sel = { t: 'p' };
+  });
+}
 function pageForm() {
-  const pg = layout.pages[page];
-  const move = d => change(() => { layout.pages.splice(page, 1); page += d; layout.pages.splice(page, 0, pg); });
-  return [h('h2', null, tr('Strona')), field(tr('Nazwa'), h('input', { value: pg.name, maxlength: 20, onchange: e => typed(() => { pg.name = e.target.value.trim() || pg.name; }) })),
+  const pg = layout.pages[page], up = parentOf(pg), subs = subsOf(pg), tops = layout.pages.filter(p => !p.parent), peers = up ? subsOf(up) : tops, n = peers.indexOf(pg), top = up || pg;
+  // Strony układają się na nowo: każda z podstronami zaraz za nią.
+  const arrange = list => { const kids = p => layout.pages.filter(x => x.parent === p.id); layout.pages = list.flatMap(p => [p, ...kids(p)]); page = layout.pages.indexOf(pg); };
+  const move = d => change(() => {
+    const o = peers[n + d], a = layout.pages.indexOf(pg), b = layout.pages.indexOf(o);
+    [layout.pages[a], layout.pages[b]] = [o, pg];
+    arrange(layout.pages.filter(p => !p.parent));
+  });
+  const nest = id => change(() => { if (id) { pg.parent = id; layout.pages.splice(layout.pages.indexOf(pg), 1); layout.pages.push(pg); } else delete pg.parent; arrange(layout.pages.filter(p => !p.parent)); });
+  const remove = () => {
+    if (subs.length && !confirm(tr`Usunąć stronę ${pg.name} razem z jej podstronami?`)) return;
+    change(() => { layout.pages = layout.pages.filter(p => p !== pg && p.parent !== pg.id); page = up ? layout.pages.indexOf(up) : Math.max(0, Math.min(page, layout.pages.length) - 1); sel = { t: 'k', i: 0 }; });
+  };
+  const does = d => ((top.rounds[d] || {}).press || {}).do, mode = does(0) === 'subprev' && does(2) === 'subnext' ? 'sub' : !top.rounds[0] && !top.rounds[2] ? 'page' : 'own';
+  return [h('h2', null, up ? tr('Podstrona') : tr('Strona')), field(tr('Nazwa'), h('input', { value: pg.name, maxlength: 20, onchange: e => typed(() => { pg.name = e.target.value.trim() || pg.name; }) })),
     h('p.hint', null, tr('Pierwsza strona pokazuje się po włączeniu panelu.')),
-    h('div.row', null, h('button.btn.small', { type: 'button', disabled: page === 0, onclick: () => move(-1) }, tr('Wcześniej')), h('button.btn.small', { type: 'button', disabled: page === layout.pages.length - 1, onclick: () => move(1) }, tr('Później')),
-      h('button.btn.small.danger', { type: 'button', disabled: layout.pages.length === 1, onclick: () => change(() => { layout.pages.splice(page, 1); page = Math.max(0, page - 1); sel = { t: 'k', i: 0 }; }) }, tr('Usuń stronę')))];
+    !subs.length && (up || tops.length > 1) && field(tr('Miejsce'), select([['', tr('Osobna strona')]].concat(tops.filter(p => p !== pg).map(p => [p.id, tr('Podstrona strony ') + p.name])), pg.parent || '', nest)),
+    (up || subs.length > 0) && field(tr('Lewy i prawy przycisk pod klawiszami'), select([['sub', tr('Przełączają podstrony')], ['page', tr('Działają jak na innych stronach')]].concat(mode === 'own' ? [['own', tr('Własne ustawienie')]] : []), mode, v => v !== 'own' && change(() => subRounds(top, v === 'sub'))),
+      tr`Dotyczy strony ${top.name} i jej podstron. Podstrony przełączysz też klawiszem, pokrętłem albo innym przyciskiem: wybierz „Zmiana strony”.`),
+    h('div.row', null, h('button.btn.small', { type: 'button', disabled: n === 0, onclick: () => move(-1) }, tr('Wcześniej')), h('button.btn.small', { type: 'button', disabled: n === peers.length - 1, onclick: () => move(1) }, tr('Później')),
+      h('button.btn.small.danger', { type: 'button', disabled: !up && tops.length === 1, onclick: remove }, up ? tr('Usuń podstronę') : tr('Usuń stronę'))),
+    h('button.btn.small', { type: 'button', onclick: addSub }, tr('Dodaj podstronę'))];
 }
 function sceneForm() {
   const s = (layout.scenes || [])[sel.i];
@@ -745,7 +777,7 @@ function drawDevices() {
     last = key;
     empty.hidden = list.length > 0;
     put(body, ...list.map(e => {
-      const on = layout.pages.filter(p => p.keys.some(k => k && k.entity === e.id)).map(p => p.name).join(', ');
+      const on = layout.pages.filter(p => p.keys.some(k => k && k.entity === e.id)).map(pageName).join(', ');
       return h('tr', { class: on ? '' : 'loose' }, h('th', { scope: 'row' }, e.name, ' ', h('span.dim', { style: 'font-weight:500' }, e.orig || e.detail || '')), h('td', null, modName(e.id)), h('td', null, e.link || ''),
         h('td', null, h('span.tag', { class: e.state }, e.status || '')), h('td.on', null, on || h('button.btn.small', { type: 'button', onclick: () => place(e) }, tr('Dodaj do układu'))),
         h('td', null, h('div.row', { style: 'flex-wrap:nowrap' }, act(tr('Zmień nazwę'), 'small', () => rename(e)), toggler(e))));

@@ -535,7 +535,7 @@ func (e *Engine) editStates(k *config.Key) []string {
 // editTitle mówi, która to strona i co robią okrągłe przyciski, które są pod dolnymi klawiszami.
 func (e *Engine) editTitle() Looks {
 	n, at := len(e.layout.Pages)+1, e.page+1
-	name := e.layout.Pages[e.page].Name
+	name := e.pageName(e.page)
 	if e.edit.saver {
 		at, name = n, lang.T("Wygaszacz")
 	}

@@ -57,6 +57,7 @@ header .st{display:flex;align-items:center;gap:8px;font-size:14px;color:#C3CCD2}
 .edit{display:grid;grid-template-columns:220px minmax(0,1fr) 350px;min-height:calc(100vh - 62px)}
 .side{padding:22px 18px;display:flex;flex-direction:column;gap:22px}.pages,.more{display:flex;flex-direction:column;gap:8px}.more h2:not(:first-child){margin-top:14px}
 .item{min-height:46px;padding:0 14px;text-align:left;border:0;border-radius:6px;background:var(--card);font-weight:600;cursor:pointer;overflow-wrap:anywhere}
+.item.sub{margin-left:18px;min-height:40px;font-weight:500}.item.sub::before{content:'› ';opacity:.6}
 .item[aria-pressed=true]{background:var(--dark);color:#fff}
 .add{min-height:42px;border:1.5px dashed var(--line);border-radius:6px;background:transparent;font-weight:600;cursor:pointer}
 .stage{background:var(--mid);padding:22px 24px;display:flex;flex-direction:column;gap:26px;align-items:center;min-width:0}
@@ -76,7 +77,7 @@ header .st{display:flex;align-items:center;gap:8px;font-size:14px;color:#C3CCD2}
 .ctl{display:flex;flex-direction:column;align-items:center;gap:6px;min-width:0}
 .ctl span:not(.knob,.round){max-width:104px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ctl .click{font-size:12px;opacity:.7;margin-top:-4px}
-.ctl .click::before{content:'klik: '}
+.ctl .click::before{content:attr(data-k)}
 .round{width:32px;height:32px;border-radius:50%;background:#59646C;border:4px solid #343B41}
 .knobs{width:224px;display:flex;flex-direction:column;justify-content:space-between;align-items:center}
 .knobs>div{display:flex;justify-content:space-between;width:100%}
@@ -145,7 +146,7 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;max-heig
 header{padding:10px 12px;gap:4px 12px}header .st{margin-left:auto}header nav{flex:1 0 100%;order:1;flex-wrap:nowrap;justify-content:space-between;gap:2px}header nav a{padding:0 clamp(6px,2.6vw,14px)}
 .sheet{overflow:hidden}.sheet header,.sheet .side,.sheet .stage,.sheet .mods{visibility:hidden}
 /* najpierw strony i panel, a sceny i wygląd pod nim */
-.edit{align-content:start}.side{display:contents}.pages,.more{padding:12px 16px;flex-flow:row wrap;align-items:center}.more{order:2}.more h2{flex:1 0 100%}.pages h2{display:none}.item,.add{padding:0 14px}.stage{order:1}
+.edit{align-content:start}.side{display:contents}.pages,.more{padding:12px 16px;flex-flow:row wrap;align-items:center}.more{order:2}.more h2{flex:1 0 100%}.pages h2{display:none}.item.sub{margin-left:0;min-height:44px}.item,.add{padding:0 14px}.stage{order:1}
 .stage h1{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;white-space:nowrap}
 .mod{min-height:0;padding:14px 16px;gap:4px}.mod[aria-pressed=true]{box-shadow:none}.pane .bar{margin:0 -16px;padding:10px 16px}.insp.pane,.shop .pane.pane{padding:0 16px 96px}
 /* tabela urządzeń jako karty */

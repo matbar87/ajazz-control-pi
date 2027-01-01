@@ -693,6 +693,67 @@ func TestEditSurvivesChanges(t *testing.T) {
 	}
 }
 
+func TestSubpages(t *testing.T) {
+	e, _, _ := setup(t, true)
+	nav := func(do string) *config.Control {
+		return &config.Control{Press: &config.Action{Entity: "core:nav", Do: do}}
+	}
+	if err := e.Cfg.Update(func(c *config.Config) error {
+		c.Pages = []config.Page{{ID: "a", Name: "Dom"}, {ID: "m2", Name: "Radio", Parent: "m"}, {ID: "m", Name: "Muzyka"}, {ID: "z", Name: "Ogród"}, {ID: "m3", Name: "Filmy", Parent: "m"}, {ID: "x", Name: "Sierota", Parent: "brak"}, {ID: "y", Name: "Za głęboko", Parent: "m3"}}
+		c.Rounds = [config.Rounds]*config.Control{nav("prev"), nav("home"), nav("next")}
+		c.Pages[2].Rounds = [config.Rounds]*config.Control{nav("subprev"), nil, nav("subnext")}
+		c.Pages[4].Rounds[0] = nav("up")
+		c.Pages[2].Knobs[0] = &config.Control{Turn: &config.Turn{Entity: "core:nav", Level: "@sub"}}
+		c.Knobs[0] = &config.Control{Turn: &config.Turn{Entity: "core:nav", Level: "@page"}}
+		return c.Layout.Validate()
+	}); err != nil {
+		t.Fatal(err)
+	}
+	e.Reload()
+	var got []string
+	for _, p := range e.Cfg.Get().Pages {
+		got = append(got, p.ID+"/"+p.Parent)
+	}
+	if want := []string{"a/", "m/", "m2/m", "m3/m", "z/", "x/", "y/"}; !slices.Equal(got, want) {
+		t.Fatalf("kolejność stron: %q", got)
+	}
+	at := func(want string) {
+		t.Helper()
+		time.Sleep(20 * time.Millisecond)
+		if v := e.View().Page; v != want {
+			t.Errorf("strona %q zamiast %q", v, want)
+		}
+	}
+	e.Do(config.Action{Entity: "core:page.a", Do: "open"})
+	for _, step := range []struct {
+		round int
+		want  string
+	}{{2, "m"}, {2, "m2"}, {2, "m3"}, {2, "m"}, {0, "m3"}, {0, "m"}, {0, "m3"}, {1, "a"}, {0, "y"}, {2, "a"}, {2, "m"}, {2, "m2"}, {1, "a"}} {
+		e.press(panel.Round, step.round, 0)
+		at(step.want)
+	}
+	turn := func(d int) { e.Input(panel.Event{Kind: panel.Turn, Delta: d}) }
+	turn(1)
+	at("m")
+	turn(1)
+	at("m2") // tu pokrętło jest z ustawień strony Muzyka
+	turn(-2)
+	at("m3")
+	e.Do(config.Action{Entity: "core:nav", Do: "next"}) // z podstrony na stronę za całą grupą
+	at("z")
+	e.Do(config.Action{Entity: "core:nav", Do: "subnext"}) // bez podstron nic się nie dzieje
+	at("z")
+	e.Do(config.Action{Entity: "core:page.m2", Do: "open"})
+	at("m2")
+	if x, _ := e.entity("core:page.m2"); x.Name != "Radio" || x.Detail != "Muzyka › Radio" {
+		t.Errorf("podstrona na liście: %+v", x)
+	}
+	e.Do(config.Action{Entity: "core:nav", Do: "up"})
+	at("m")
+	e.Do(config.Action{Entity: "core:nav", Do: "up"})
+	at("a")
+}
+
 // Co robi obrót, może też robić klawisz.
 func TestTurnKeys(t *testing.T) {
 	e, m, _ := setup(t, true)

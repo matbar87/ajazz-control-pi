@@ -10,25 +10,39 @@ Oprogramowania samego panelu nie trzeba zmieniać.
 
 KlikarOS to niezależny projekt. Nie tworzy go ani nie wspiera firma Ajazz.
 
+**[⬇ Pobierz najnowsze wydanie](../../releases/latest)** · [Połączenie sprzętu](#połączenie-sprzętu) · [Instalacja](#instalacja) · [Co potrafi](#co-potrafi)
+
 ## Czego potrzebujesz
 
-- Raspberry Pi Zero W albo Zero 2 W i karty micro SD (co najmniej 1 GB).
-- Panelu Ajazz AKP03E.
-- Adaptera micro-USB OTG i zasilacza 5 V, najlepiej 2,5 A.
-- Sieci Wi-Fi 2,4 GHz. Zero W nie widzi sieci 5 GHz.
+| | |
+|---|---|
+| **Raspberry Pi Zero W** albo **Zero 2 W** | Mały komputer z Wi-Fi. KlikarOS powstał z myślą o wolniejszym Zero W, więc nowszy nie jest potrzebny. |
+| **Ajazz AKP03E** | Panel na USB: sześć klawiszy z ekranami, trzy okrągłe przyciski i trzy pokrętła, które też się naciska. Podobne panele, na przykład AKP03 bez „E” albo AKP153E, nie były sprawdzane. |
+| **Karta micro SD** | Co najmniej 1 GB. System zajmuje mało miejsca i zapisuje na karcie tylko zmiany ustawień. |
+| **Przejściówka OTG** | Z micro USB na zwykłe gniazdo USB-A. Do niej wchodzi kabel panelu. |
+| **Zasilacz 5 V** | Z wtyczką micro USB, najlepiej 2,5 A. Zasila też panel. |
+| **Wi-Fi 2,4 GHz** | Zero W nie widzi sieci 5 GHz. Zamiast Wi-Fi może być karta sieciowa USB. |
 
-```
-zasilacz 5 V ──► port PWR  [ Raspberry Pi ]  port USB ──► adapter OTG ──► Ajazz AKP03E
-```
+## Połączenie sprzętu
 
-Panel musi trafić do portu `USB`. Port `PWR` tylko zasila.
+![Zasilacz do gniazda PWR, panel przez przejściówkę OTG do gniazda USB](docs/pl/polaczenie.svg)
 
-## Pierwsze uruchomienie
+Trzymaj Raspberry Pi rzędem pinów do góry, a gniazdem karty w lewo. Z dwóch małych gniazd na dole po prawej:
 
-1. Pobierz `klikaros-….img.zip` z [najnowszego wydania](../../releases/latest)
-   i zapisz na karcie programem Raspberry Pi Imager (wybierz „Use custom”, dodatkowe ustawienia pomiń).
-2. Podaj Wi-Fi na jeden z dwóch sposobów:
-   - **telefonem:** włącz panel i połącz się z siecią `KlikarOS-Setup`. Hasło jest na klawiszach. Strona z wyborem sieci otworzy się
+1. **Środkowe, `USB`**, jest dla panelu: włóż przejściówkę OTG, a do niej kabel panelu.
+2. **Prawe, `PWR`**, jest dla zasilacza. Podłącz go na końcu, gdy karta jest już w środku.
+
+Gniazda wyglądają tak samo, ale dane idą tylko przez `USB`. W drugim panel zaświeci swoim logo i nic więcej się nie stanie.
+
+## Instalacja
+
+1. Pobierz `klikaros-….img.zip` z **[najnowszego wydania](../../releases/latest)**. Nie trzeba go rozpakowywać.
+2. Zainstaluj na komputerze [Raspberry Pi Imager](https://www.raspberrypi.com/software/) i włóż kartę do czytnika.
+   Wybierz swój model Raspberry Pi, potem „Use custom” na dole listy systemów i pobrany plik, a na końcu kartę.
+   Dodatkowe ustawienia pomiń, bo są dla innego systemu. Zapis usuwa wszystko, co było na karcie.
+3. Włóż kartę do Raspberry Pi i podłącz zasilanie. Gdy system się uruchomi, na klawiszach pojawią się pierwsze wskazówki.
+4. Podaj Wi-Fi na jeden z dwóch sposobów:
+   - **telefonem:** połącz się z siecią `KlikarOS-Setup`. Hasło jest na klawiszach. Strona z wyborem sieci otworzy się
      sama, a jeśli nie, wejdź na `http://192.168.4.1`.
    - **na komputerze:** zanim włożysz kartę do Raspberry Pi, utwórz na niej plik `wifi.txt`:
      ```
@@ -36,8 +50,12 @@ Panel musi trafić do portu `USB`. Port `PWR` tylko zasila.
      haslo=HasloDoWifi
      ```
      Po pierwszym starcie plik zniknie z karty.
-3. Otwórz `http://klikaros.local`. Jeśli adres nie działa, sprawdź adres IP urządzenia „klikaros” w routerze.
-4. Wybierz język, przepisz sześć cyfr z klawiszy i ustaw własne hasło.
+5. Otwórz `http://klikaros.local` na telefonie lub komputerze w tej samej sieci. Jeśli adres nie działa, sprawdź adres IP
+   urządzenia „klikaros” w routerze.
+6. Wybierz język, przepisz sześć cyfr z klawiszy i ustaw własne hasło.
+7. W zakładce *Sklep* włącz moduły do swoich urządzeń, a w *Układ* umieść je na klawiszach.
+
+Następne wersje zainstalujesz z zakładki *System*, bez wyjmowania karty.
 
 Zamiast Wi-Fi można podłączyć kartę sieciową USB. Język zmienisz też później, w zakładce *System*.
 Panele zaktualizowane ze starszej wersji zostają przy polskim, a adres `http://ajazz.local` nadal w nich działa.
@@ -53,6 +71,8 @@ hasło awaryjne jest w pliku `HASLO.txt` na karcie (po angielsku `PASSWORD.txt`)
   (PNG, JPG lub SVG) i wybrać jeden z motywów ikon.
 - **Okrągłe przyciski i pokrętła** domyślnie zmieniają strony i jasność. Każdemu możesz przypisać coś innego,
   dla jednej strony albo dla wszystkich.
+- **Podstrony:** strona może mieć własne podstrony. Lewy i prawy przycisk przełączają na niej podstrony, a środkowy wraca na pierwszą stronę.
+  Dla każdej strony możesz to zmienić albo przełączać podstrony klawiszem lub pokrętłem.
 - **Pokrętła** są też przyciskami. Obrót zmienia głośność, jasność albo temperaturę, przewija utwór albo wykonuje dwa polecenia:
   jedno w lewo, drugie w prawo, na przykład poprzedni i następny utwór. Naciśnięcie i przytrzymanie robią, co wybierzesz.
   W „Gotowych zestawach” ustawisz jednym ruchem na przykład głośność z wyciszaniem na naciśnięcie.

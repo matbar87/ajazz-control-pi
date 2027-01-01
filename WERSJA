@@ -4,6 +4,7 @@
 - Spotify: naprawiony błąd z wersji 1.5.1, przez który moduł z dużą biblioteką zawieszał się po starcie. Nie trzeba logować się ponownie.
 - Tuya: panel wyłącza oszczędzanie energii Wi-Fi, przez które mógł nie słyszeć urządzeń, a moduł mówi wprost, co zrobić, gdy czegoś nie znajdzie. Zaloguj się w nim raz aplikacją Smart Life: wtedy urządzenia nieosiągalne w sieci domowej działają przez konto.
 - Wszystko, co robi obrót pokrętła, można dać klawiszowi i przyciskowi: głośniej i ciszej, jaśniej i ciemniej, temperaturę, przewijanie oraz następny i poprzedni album, playlistę lub pozycję z ulubionych w Spotify i Sonos. Wybierasz to w „Po naciśnięciu”, a klawisz dostaje pasującą ikonę.
+- Podstrony: w zakładce Układ wybierz stronę i „Dodaj podstronę”. Lewy i prawy przycisk pod klawiszami przełączają wtedy podstrony, a środkowy wraca na pierwszą stronę. Możesz to zmienić dla każdej strony.
 - KlikarOS jest oprogramowaniem otwartym na licencji Apache 2.0. Autor i licencja są na dole zakładki System.
 
 1.5.1

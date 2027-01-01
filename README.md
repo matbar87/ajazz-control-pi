@@ -10,25 +10,39 @@ home network. The panel's own firmware does not need to be changed.
 
 KlikarOS is an independent project. It is not made or supported by Ajazz.
 
+**[⬇ Download the latest release](../../releases/latest)** · [Connect the hardware](#connect-the-hardware) · [Install](#install) · [What it can do](#what-it-can-do)
+
 ## What you need
 
-- A Raspberry Pi Zero W or Zero 2 W and a micro SD card (1 GB or more).
-- An Ajazz AKP03E panel.
-- A micro USB OTG adapter and a 5 V power supply, ideally 2.5 A.
-- A 2.4 GHz Wi-Fi network. The Zero W can't see 5 GHz networks.
+| | |
+|---|---|
+| **Raspberry Pi Zero W** or **Zero 2 W** | A small computer with Wi-Fi. KlikarOS is made for the slower Zero W, so the newer one is not needed. |
+| **Ajazz AKP03E** | A USB panel: six keys with screens, three round buttons and three knobs that can also be pressed. Similar panels, such as the AKP03 without "E" or the AKP153E, have not been tested. |
+| **micro SD card** | 1 GB or more. The system takes up little space and only writes to the card when you change something. |
+| **OTG adapter** | From micro USB to a regular USB-A socket. The panel's cable plugs into it. |
+| **5 V power supply** | With a micro USB plug, ideally 2.5 A. It powers the panel too. |
+| **2.4 GHz Wi-Fi** | The Zero W can't see 5 GHz networks. You can use a USB network adapter instead. |
 
-```
-5 V power supply ──► PWR port  [ Raspberry Pi ]  USB port ──► OTG adapter ──► Ajazz AKP03E
-```
+## Connect the hardware
 
-The panel has to go into the `USB` port. The `PWR` port only supplies power.
+![Power supply to the PWR port, panel through an OTG adapter to the USB port](docs/connection.svg)
 
-## First start
+Hold the Raspberry Pi with the row of pins at the top and the card slot on the left. Of the two small ports at the bottom right:
 
-1. Download `klikaros-….img.zip` from the [latest release](../../releases/latest) and write it to the card with Raspberry Pi Imager
-   (choose "Use custom" and skip the extra settings).
-2. Give it your Wi-Fi details in one of two ways:
-   - **with a phone:** turn the panel on and connect to the `KlikarOS-Setup` network. The password is shown on the keys. The page
+1. The **middle one, `USB`**, is for the panel: plug in the OTG adapter and the panel's cable into the adapter.
+2. The **one on the right, `PWR`**, is for the power supply. Connect it last, with the card already in the slot.
+
+The ports look the same, but only `USB` carries data. In the other one the panel lights up with its logo and nothing else happens.
+
+## Install
+
+1. Download `klikaros-….img.zip` from the **[latest release](../../releases/latest)**. You don't need to unpack it.
+2. Install [Raspberry Pi Imager](https://www.raspberrypi.com/software/) on your computer and put the card in the reader.
+   Choose your Raspberry Pi model, then *Use custom* at the bottom of the system list and the downloaded file, and finally the card.
+   Skip the extra settings: they are for a different system. Writing erases everything on the card.
+3. Put the card in the Raspberry Pi and connect the power. When the system has started, the first instructions appear on the keys.
+4. Give it your Wi-Fi details in one of two ways:
+   - **with a phone:** connect to the `KlikarOS-Setup` network. The password is shown on the keys. The page
      for choosing a network opens by itself. If it doesn't, go to `http://192.168.4.1`.
    - **on a computer:** before putting the card into the Raspberry Pi, create a file named `wifi.txt` on it:
      ```
@@ -36,8 +50,12 @@ The panel has to go into the `USB` port. The `PWR` port only supplies power.
      password=YourWifiPassword
      ```
      The file disappears from the card after the first start.
-3. Open `http://klikaros.local`. If the address doesn't work, look for the IP address of the "klikaros" device in your router.
-4. Choose English or Polish, enter the six digits shown on the keys and set your own password.
+5. Open `http://klikaros.local` on a phone or computer in the same network. If the address doesn't work, look for the IP address
+   of the "klikaros" device in your router.
+6. Choose English or Polish, enter the six digits shown on the keys and set your own password.
+7. In the *Store* tab turn on the modules for your devices, and in *Layout* put them on the keys.
+
+Later versions install from the *System* tab, without taking out the card.
 
 Instead of Wi-Fi you can connect a USB network adapter. You can change the language later in the *System* tab.
 
@@ -52,6 +70,8 @@ a panel and until you set your own. After that the emergency password is in the 
   (PNG, JPG or SVG) and choose one of the icon themes.
 - **Round buttons and knobs** change pages and brightness by default. You can assign something else to each of them,
   for one page or for all.
+- **Subpages:** a page can have its own subpages. On such a page the left and right button switch subpages and the middle one goes back
+  to the first page; you can change this for every page, or switch subpages with a key or knob.
 - **Knobs** are also buttons. Turning changes the volume, brightness or temperature, seeks in a track or runs two commands:
   one to the left and one to the right, for example previous and next track. Pressing and holding do whatever you choose.
   "Ready-made sets" configure things like volume with press-to-mute in one step.

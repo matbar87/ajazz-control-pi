@@ -199,8 +199,9 @@ func (e *Engine) refreshCore() {
 	}
 	add := func(x Entity) { x.ID = "core:" + x.ID; e.entities[x.ID] = x }
 	add(Entity{ID: "nav", Name: lang.T("Zmiana strony"), Kind: "nav", State: "nav", Icon: "next",
-		Actions: []Choice{{ID: "next", Label: lang.T("Następna strona")}, {ID: "prev", Label: lang.T("Poprzednia strona")}, {ID: "home", Label: lang.T("Pierwsza strona")}},
-		Levels:  []Level{{ID: "@page", Label: lang.T("Przełączanie stron")}}})
+		Actions: []Choice{{ID: "next", Label: lang.T("Następna strona")}, {ID: "prev", Label: lang.T("Poprzednia strona")}, {ID: "home", Label: lang.T("Pierwsza strona")},
+			{ID: "subnext", Label: lang.T("Następna podstrona")}, {ID: "subprev", Label: lang.T("Poprzednia podstrona")}, {ID: "up", Label: lang.T("Wróć z podstrony na stronę")}},
+		Levels: []Level{{ID: "@page", Label: lang.T("Przełączanie stron")}, {ID: "@sub", Label: lang.T("Przełączanie podstron")}}})
 	add(Entity{ID: "panel", Name: "Panel", Kind: "panel", State: "info", Icon: "sun", Label: lang.T("Jasność"),
 		Actions: []Choice{{ID: "sleep", Label: lang.T("Wygaś ekrany")}, {ID: "saver", Label: lang.T("Włącz wygaszacz")}, {ID: "setup", Label: lang.T("Ustaw klawisze na panelu")}},
 		Levels:  []Level{brightness(e.pcfg.Brightness)}}.withTurns())
@@ -223,7 +224,7 @@ func (e *Engine) refreshCore() {
 		if i == 0 {
 			icon = "home"
 		}
-		add(Entity{ID: "page." + p.ID, Name: p.Name, Kind: "page", State: "nav", Icon: icon, Actions: []Choice{{ID: "open", Label: lang.T("Otwórz stronę")}}})
+		add(Entity{ID: "page." + p.ID, Name: p.Name, Detail: e.pageName(i), Kind: "page", State: "nav", Icon: icon, Actions: []Choice{{ID: "open", Label: lang.T("Otwórz stronę")}}})
 	}
 	for _, s := range e.layout.Scenes {
 		add(Entity{ID: "scene." + s.ID, Name: s.Name, Kind: "scene", State: "info", Icon: "scene", Actions: []Choice{{ID: "run", Label: lang.T("Uruchom scenę")}}})
@@ -945,7 +946,7 @@ func (e *Engine) Input(ev panel.Event) {
 			}
 		}
 	case panel.Round:
-		if c := pick(pg.Rounds[ev.Index], e.layout.Rounds[ev.Index]); c != nil {
+		if c := e.assigned(func(p *config.Page) *config.Control { return p.Rounds[ev.Index] }, e.layout.Rounds[ev.Index]); c != nil {
 			press, long = c.Press, c.Hold
 		}
 	case panel.Knob, panel.Turn:
@@ -955,7 +956,7 @@ func (e *Engine) Input(ev panel.Event) {
 			e.mu.Unlock()
 			return
 		}
-		if c := pick(pg.Knobs[ev.Index], e.layout.Knobs[ev.Index]); c != nil {
+		if c := e.assigned(func(p *config.Page) *config.Control { return p.Knobs[ev.Index] }, e.layout.Knobs[ev.Index]); c != nil {
 			press, long = c.Press, c.Hold
 			if ev.Kind == panel.Turn {
 				if c.Turn != nil {
@@ -1012,13 +1013,6 @@ func (e *Engine) Input(ev panel.Event) {
 		e.holds[id] = h
 	}
 	e.mu.Unlock()
-}
-
-func pick(page, global *config.Control) *config.Control {
-	if page != nil {
-		return page
-	}
-	return global
 }
 
 // runFor wykonuje polecenie z panelu i pokazuje, że się nie udało: na naciśniętym klawiszu,
@@ -1162,9 +1156,15 @@ func (e *Engine) doCore(id string, a config.Action, depth int) error {
 		defer e.mu.Unlock()
 		switch a.Do {
 		case "next":
-			e.goTo(e.page + 1)
+			e.turnPage(1)
 		case "prev":
-			e.goTo(e.page - 1)
+			e.turnPage(-1)
+		case "subnext":
+			e.turnSub(1)
+		case "subprev":
+			e.turnSub(-1)
+		case "up":
+			e.goUp()
 		default:
 			e.goTo(0)
 		}
@@ -1322,7 +1322,10 @@ func clock(v float64) string { return fmt.Sprintf("%d:%02d", int(v)/60, int(v)%6
 func (e *Engine) turn(knob int, t config.Turn, delta int) {
 	switch t.Level {
 	case "@page":
-		e.goTo(e.page + delta)
+		e.turnPage(delta)
+		return
+	case "@sub":
+		e.turnSub(delta)
 		return
 	case "@do":
 		e.step(knob, t, delta)

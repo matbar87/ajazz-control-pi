@@ -4,6 +4,7 @@
 - Spotify: fixed a bug from version 1.5.1 that made the module freeze after start with a large library. You do not need to sign in again.
 - Tuya: the panel turns off Wi-Fi power saving, which could keep it from hearing devices, and the module says plainly what to do when it cannot find one. Sign in once with the Smart Life app: devices that cannot be reached on the home network then work through the account.
 - Anything a knob does by turning can now go on a key or button: volume, brightness and temperature up and down, seeking, and the next and previous album, playlist or favourite in Spotify and Sonos. Choose it under "On press" and the key gets a matching icon.
+- Subpages: in the Layout tab choose a page and "Add a subpage". The left and right button below the keys then switch subpages and the middle one goes back to the first page. You can change this for every page.
 - KlikarOS is open source under the Apache License 2.0. The author and licence are at the bottom of the System tab.
 
 1.5.1

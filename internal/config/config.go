@@ -72,6 +72,7 @@ type Turn struct {
 type Page struct {
 	ID     string           `json:"id"`
 	Name   string           `json:"name"`
+	Parent string           `json:"parent,omitempty"` // strona, której to jest podstrona
 	Keys   [Keys]*Key       `json:"keys"`
 	Rounds [Rounds]*Control `json:"rounds"`
 	Knobs  [Knobs]*Control  `json:"knobs"`
@@ -281,6 +282,7 @@ func (l *Layout) Validate() error {
 		}
 		seen[p.ID] = true
 	}
+	l.nest()
 	for i := range l.Scenes {
 		s := &l.Scenes[i]
 		s.Name = strings.TrimSpace(s.Name)
@@ -296,6 +298,28 @@ func (l *Layout) Validate() error {
 		seen["s"+s.ID] = true
 	}
 	return nil
+}
+
+// nest ustawia podstrony zaraz za ich stroną. Podstrona nie ma własnych podstron, a bez swojej strony jest zwykłą stroną.
+func (l *Layout) nest() {
+	top := map[string]bool{}
+	for _, p := range l.Pages {
+		top[p.ID] = p.Parent == ""
+	}
+	out := make([]Page, 0, len(l.Pages))
+	for _, p := range l.Pages {
+		if top[p.Parent] {
+			continue // trafi za swoją stronę
+		}
+		p.Parent = ""
+		out = append(out, p)
+		for _, s := range l.Pages {
+			if s.Parent == p.ID && top[p.ID] {
+				out = append(out, s)
+			}
+		}
+	}
+	l.Pages = out
 }
 
 // Store trzyma ustawienia w pamięci i zapisuje je na karcie.
