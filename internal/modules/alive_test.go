@@ -160,7 +160,7 @@ func TestAlive(t *testing.T) {
 // Moduł, który zawiesza się raz za razem, nie zostaje wyłączony na zawsze: panel próbuje coraz rzadziej, a użytkownik od razu.
 func TestCrashes(t *testing.T) {
 	old := jobLimit
-	jobLimit = 50 * time.Millisecond
+	jobLimit = 500 * time.Millisecond // zdrowy moduł musi zdążyć także na obciążonym serwerze
 	defer func() { jobLimit = old }()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
