@@ -1,11 +1,11 @@
 {
   "id": "sinclair",
-  "name": "Klimatyzacja Sinclair",
-  "version": "1.1.0",
+  "name": "Klimatyzacja Gree+",
+  "version": "1.1.1",
   "api": 9,
   "icon": "ac",
-  "description": "Sinclair i Gree z aplikacji Gree+ lub EWPE Smart.",
-  "about": "Steruje klimatyzatorem bezpośrednio w sieci domowej: włączanie, tryb, temperatura, nawiew. Zmianę zrobioną pilotem widać na klawiszu po kilku sekundach. Działa z urządzeniami, które obsługuje aplikacja Gree+ albo EWPE Smart. Masz NetHome Plus? Użyj modułu Klimatyzacja NetHome Plus.",
+  "description": "Gree, część Sinclair i inne z aplikacji Gree+ lub EWPE Smart.",
+  "about": "Steruje klimatyzatorem bezpośrednio w sieci domowej: włączanie, tryb, temperatura, nawiew. Zmianę zrobioną pilotem widać na klawiszu po kilku sekundach. Działa z urządzeniami, które obsługuje aplikacja Gree+ albo EWPE Smart. Sinclair bywa w obu aplikacjach: jeśli Twój działa w NetHome Plus, użyj modułu Klimatyzacja NetHome Plus.",
   "needs": "Klimatyzatora podłączonego do domowego Wi-Fi w aplikacji producenta.",
   "permissions": { "lan": true },
   "settings": [

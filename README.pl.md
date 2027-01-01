@@ -159,7 +159,7 @@ Panel o nazwie „Kuchnia” otwiera się pod `http://klikaros-kuchnia.local`, a
 | Pogoda | Open-Meteo | nazwy miejscowości |
 | Czas i minutniki | stoper, minutniki, data, zegary świata | niczego |
 | Kalendarz | Google i Outlook przez adres iCal | adresu iCal |
-| Klimatyzacja Sinclair | klimatyzatory z aplikacji Gree+ i EWPE Smart | klimatyzatora w domowym Wi-Fi |
+| Klimatyzacja Gree+ | Gree, część Sinclair i inne z aplikacji Gree+ i EWPE Smart | klimatyzatora w domowym Wi-Fi |
 | Klimatyzacja NetHome Plus | Sinclair, Midea i inne z aplikacji NetHome Plus; pobór prądu, wilgotność i dodatkowe funkcje, jeśli ma je model | konta NetHome Plus (e-mail i hasło) |
 | Pralka hOn | stan, czas do końca, zużycie prądu i wody oraz uruchamianie programu w urządzeniach Haier, Candy i Hoover | konta hOn (e-mail i hasło) |
 | Xiaomi | odkurzacz, kamera (usypianie, monitoring, ustawienia), czujniki, gniazdka, lampy, sceny z Xiaomi Home | konta Xiaomi |

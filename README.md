@@ -157,7 +157,7 @@ A panel named "Kitchen" opens at `http://klikaros-kitchen.local`, and `http://kl
 | Weather | Open-Meteo | the name of a town |
 | Time | stopwatch, timers, date, world clocks | nothing |
 | Calendar | Google and Outlook through an iCal address | an iCal address |
-| Sinclair air conditioning | air conditioners from the Gree+ and EWPE Smart apps | an air conditioner on your home Wi-Fi |
+| Gree+ air conditioning | Gree, some Sinclair models and others from the Gree+ and EWPE Smart apps | an air conditioner on your home Wi-Fi |
 | NetHome Plus air conditioning | Sinclair, Midea and others from the NetHome Plus app; power use, humidity and extra functions if the model has them | a NetHome Plus account (e-mail and password) |
 | hOn washing machine | state, time left, use of energy and water, and starting a programme for Haier, Candy and Hoover appliances | an hOn account (e-mail and password) |
 | Xiaomi | vacuum, camera (sleep, monitoring, settings), sensors, sockets, lights, scenes from Xiaomi Home | a Xiaomi account |

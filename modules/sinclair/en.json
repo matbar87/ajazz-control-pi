@@ -1,8 +1,8 @@
 {
  "Turbo": "Turbo",
- "Klimatyzacja Sinclair": "Sinclair air conditioning",
- "Sinclair i Gree z aplikacji Gree+ lub EWPE Smart.": "Sinclair and Gree from the Gree+ or EWPE Smart app.",
- "Steruje klimatyzatorem bezpośrednio w sieci domowej: włączanie, tryb, temperatura, nawiew. Zmianę zrobioną pilotem widać na klawiszu po kilku sekundach. Działa z urządzeniami, które obsługuje aplikacja Gree+ albo EWPE Smart. Masz NetHome Plus? Użyj modułu Klimatyzacja NetHome Plus.": "Controls the air conditioner directly on your home network: power, mode, temperature, fan speed. A change made with the remote shows on the key after a few seconds. Works with units supported by the Gree+ or EWPE Smart app. Using NetHome Plus? Choose the NetHome Plus air conditioning module.",
+ "Klimatyzacja Gree+": "Gree+ air conditioning",
+ "Gree, część Sinclair i inne z aplikacji Gree+ lub EWPE Smart.": "Gree, some Sinclair models and others from the Gree+ or EWPE Smart app.",
+ "Steruje klimatyzatorem bezpośrednio w sieci domowej: włączanie, tryb, temperatura, nawiew. Zmianę zrobioną pilotem widać na klawiszu po kilku sekundach. Działa z urządzeniami, które obsługuje aplikacja Gree+ albo EWPE Smart. Sinclair bywa w obu aplikacjach: jeśli Twój działa w NetHome Plus, użyj modułu Klimatyzacja NetHome Plus.": "Controls the air conditioner directly on your home network: power, mode, temperature, fan speed. A change made with the remote shows on the key after a few seconds. Works with units supported by the Gree+ or EWPE Smart app. Sinclair units exist in both apps: if yours works in NetHome Plus, use the NetHome Plus air conditioning module.",
  "Klimatyzatora podłączonego do domowego Wi-Fi w aplikacji producenta.": "An air conditioner connected to your home Wi-Fi in the manufacturer's app.",
  "Adres IP klimatyzatora": "Air conditioner IP address",
  "Tylko jeśli nie wykrył się sam. Kilka adresów oddziel przecinkami.": "Only if it was not found automatically. Separate several addresses with commas.",
