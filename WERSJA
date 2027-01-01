@@ -1,3 +1,8 @@
+2.2.1
+- Gdy panel Ajazz przestaje odpowiadać na USB, system mówi wprost, co zrobić: wyjąć jego wtyczkę i włożyć ponownie. Raspberry Pi nie potrafi odciąć mu zasilania, więc samo ponowne uruchomienie nie pomaga.
+- System łagodniej obciąża panel: podświetlenie rozjaśnia się stopniowo, a duże obrazki idą z przerwami.
+- Dziennik skopiujesz jednym przyciskiem albo zapiszesz do pliku tekstowego: System, Raspberry Pi. Po rozłączeniu panelu widać w nim, co działo się tuż przed awarią.
+
 2.2.0
 - Nowe okno wyboru urządzenia dla klawisza i pokrętła: szukanie, filtry i grupy według modułów. Odczyty i ustawienia urządzenia są pod nim, po rozwinięciu. Tak samo zwijają się w zakładce Urządzenia.
 - Tuya: wszystkie odczyty i ustawienia, które ma urządzenie, na przykład pobór mocy, napięcie, energia, tryb, wyłącznik czasowy i stan po zaniku prądu. Nowe rodzaje urządzeń: rolety, termostaty i czujniki, także za bramką.

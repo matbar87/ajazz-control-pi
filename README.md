@@ -100,6 +100,10 @@ If they are right, connect your phone to the `KlikarOS-Setup` network with the p
 The page tells you what the system sees on USB. Enter `12345678` instead of the code from the keys as well. This password works only without
 a panel and until you set your own. After that the emergency password is in the file `PASSWORD.txt` on the card.
 
+**The panel froze and nothing on it works?** Unplug its USB cable for a few seconds and plug it in again. Restarting the system is not
+enough, because the Raspberry Pi keeps powering the panel. If it keeps happening, replace the adapter or cable, use a stronger power
+supply, or connect the panel through a powered USB hub. The log shows what happened before the failure: *System*, *Raspberry Pi*.
+
 ## Several panels at home
 
 Each Raspberry Pi with a screen is one panel. Panels on the same network find each other. On its first start a further panel asks how it should work:

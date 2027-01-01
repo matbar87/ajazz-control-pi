@@ -28,6 +28,8 @@ type Manager struct {
 	gpio func(config.Screen) (touchable, error)
 	fix  repair
 
+	kernel func() []string // komunikaty jądra o USB
+
 	mu      sync.Mutex
 	on      map[string]*running // ekran → urządzenie
 	errs    map[string]string
@@ -46,11 +48,17 @@ type repair struct {
 	alone         func(string) bool
 }
 
+const giveUp = 2 // po tylu próbach pomoże już tylko wyjęcie wtyczki, bo Raspberry Pi nie potrafi odciąć jej zasilania
+
 type lost struct {
 	id    string    // ekran, który pokazywał ten panel
 	next  time.Time // kiedy znów próbować; zero, gdy panel działa
 	tries int
 	since time.Time // od kiedy działa
+	seen  []string  // komunikaty jądra, które już znamy
+	looks int       // ile razy po awarii zajrzano do komunikatów jądra
+	hung  bool      // panel zawiesił się, a nie został odłączony
+	told  bool
 }
 
 // touchable to ekran, na którym można ustawić dotyk.
@@ -68,7 +76,7 @@ type running struct {
 
 func New(cfg *config.Store, e *core.Engine) *Manager {
 	return &Manager{Cfg: cfg, Engine: e, on: map[string]*running{}, errs: map[string]string{}, touched: map[string]string{}, kick: make(chan struct{}, 1), find: panel.Find,
-		lost: map[string]*lost{}, fix: repair{panel.ResetUSB, panel.ReplugUSB, panel.AloneUSB},
+		lost: map[string]*lost{}, fix: repair{panel.ResetUSB, panel.ReplugUSB, panel.AloneUSB}, kernel: panel.KernelUSB,
 		usb: func(f panel.Found, bright int) (panel.Device, error) {
 			p, err := panel.Open(f)
 			if err != nil {
@@ -195,7 +203,11 @@ func (m *Manager) attach(e *core.Engine, r *running) {
 		delete(m.on, e.ID)
 		m.mu.Unlock()
 		if r.dev != "" {
-			log.Print(lang.T("panel: odłączony"))
+			s := lang.T("panel: odłączony")
+			if p, ok := r.d.(*panel.Panel); ok {
+				s += " (" + p.Trace() + ")"
+			}
+			log.Print(s)
 		}
 		m.Kick()
 	}()
@@ -211,6 +223,10 @@ func (m *Manager) checkUSB(c *config.Config) {
 		s := lang.T("panel: nie jest podłączony")
 		if d := panel.Devices(); len(d) > 0 {
 			s = lang.T("panel: nie rozpoznaję go wśród urządzeń USB: ") + strings.Join(d, "; ")
+		} else if m.said == "" && len(m.lost) == 0 { // od uruchomienia go nie było, a jądro mogło napisać dlaczego
+			for _, l := range m.kernel() {
+				log.Print(l)
+			}
 		}
 		m.say(s)
 		return
@@ -243,6 +259,9 @@ func (m *Manager) checkUSB(c *config.Config) {
 			continue
 		}
 		m.said = ""
+		if l := m.lost[f.USB]; l != nil {
+			l.seen, l.looks, l.hung, l.told = m.kernel(), 0, false, false
+		}
 		m.attach(e, &running{dev: f.Dev, usb: f.USB, d: d})
 		for usb, l := range m.lost { // panel przełożony do innego gniazda
 			if usb != f.USB && l.id == e.ID {
@@ -290,9 +309,22 @@ func (m *Manager) mend(found []panel.Found, now time.Time) {
 			l.next = now.Add(time.Minute)
 			continue
 		}
-		if l.tries == 0 {
-			for _, s := range panel.KernelUSB() {
-				log.Print(s)
+		l.hung = l.hung || here
+		if l.looks <= giveUp { // widać też, jak panel odpowiedział na poprzednią próbę
+			l.looks++
+			for _, s := range m.kernel() {
+				if !slices.Contains(l.seen, s) {
+					l.seen = append(l.seen, s)
+					l.hung = l.hung || strings.Contains(s, "error -")
+					log.Print(s)
+				}
+			}
+		}
+		if l.tries >= giveUp && l.hung && !l.told {
+			l.told = true
+			log.Print(lang.T("panel: nie wraca mimo prób, więc wyjmij jego wtyczkę USB i włóż ponownie"))
+			if e := m.Engine.Screen(l.id); e != nil {
+				e.Stuck(true)
 			}
 		}
 		if err := do(usb); err != nil {

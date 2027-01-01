@@ -1,3 +1,8 @@
+2.2.1
+- When the Ajazz panel stops answering on USB, the system tells you what to do: unplug it and plug it in again. The Raspberry Pi cannot cut its power, so a restart alone does not help.
+- The system is gentler on the panel: the backlight brightens gradually, and large images are sent with pauses.
+- You can copy the log with one button or save it to a text file: System, Raspberry Pi. After the panel disconnects, the log shows what happened just before.
+
 2.2.0
 - A new window for choosing what a key or knob controls: search, filters and groups by module. The readings and settings of a device are folded under it. They fold the same way in the Devices tab.
 - Tuya: every reading and setting a device has, for example power, voltage, energy, mode, countdown and the state after a power cut. New kinds of devices: blinds, thermostats and sensors, also behind a gateway.

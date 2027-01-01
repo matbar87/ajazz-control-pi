@@ -598,5 +598,12 @@ export default {
  "Używane": "In use",
  "Nieużywane": "Not in use",
  "Do ustawienia": "To set up",
- "Do aktualizacji": "Updates"
+ "Do aktualizacji": "Updates",
+ "Panel zawieszony": "Panel not responding",
+ "Panel przestał odpowiadać i nie udało się go uruchomić. Wyjmij jego wtyczkę USB i włóż ponownie. Jeśli to się powtarza, wymień kabel albo przejściówkę USB, użyj mocniejszego zasilacza lub podłącz panel przez koncentrator USB z własnym zasilaniem.": "The panel stopped responding and could not be restarted. Unplug its USB cable and plug it in again. If this keeps happening, replace the USB cable or adapter, use a stronger power supply, or connect the panel through a powered USB hub.",
+ "Jeśli jest wpięty, a nic nie działa, wyjmij jego wtyczkę USB na kilka sekund i włóż ponownie. Samo ponowne uruchomienie systemu nie wystarczy, bo Raspberry Pi zasila go cały czas.": "If it is plugged in but nothing works, unplug its USB cable for a few seconds and plug it in again. Restarting the system is not enough, because the Raspberry Pi keeps powering it.",
+ "Kopiuj dziennik": "Copy log",
+ "Zapisz do pliku": "Save to file",
+ "Nie udało się odczytać dziennika": "Could not read the log",
+ "Przeglądarka nie pozwala kopiować. Zapisz dziennik do pliku.": "The browser does not allow copying. Save the log to a file."
 };

@@ -25,6 +25,7 @@ import (
 const (
 	holdTime    = 600 * time.Millisecond
 	overlayTime = 1500 * time.Millisecond
+	showPause   = 20 * time.Millisecond
 	callTimeout = 10 * time.Second
 	stepTime    = 350 * time.Millisecond // tyle ząbków naraz to jedna zmiana utworu
 )
@@ -89,6 +90,7 @@ type Engine struct {
 	}
 	shape   config.Shape
 	dev     panel.Device
+	stuck   bool          // panel nie wraca mimo prób, więc trzeba wyjąć wtyczkę
 	shown   []render.Look // co jest teraz na panelu; nil = trzeba wysłać wszystko
 	lit     int           // ostatnio wysłana jasność
 	wipe    bool          // zmienił się rozmiar obrazków, więc trzeba zmazać resztki starych
@@ -530,6 +532,7 @@ type View struct {
 	Hold     bool          `json:"hold"`  // panel wykrywa przytrzymanie
 	Asleep   bool          `json:"asleep"`
 	Takeover bool          `json:"takeover"`
+	Stuck    bool          `json:"stuck,omitempty"` // zawieszonego panelu nie udało się ożywić
 	Saver    bool          `json:"saver,omitempty"`
 	Locked   bool          `json:"locked,omitempty"`
 	Editing  bool          `json:"editing,omitempty"` // trwa ustawianie na panelu
@@ -551,6 +554,7 @@ func (e *Engine) View() View {
 		}
 		v.Calib = &c
 	}
+	v.Stuck = e.stuck
 	if e.dev != nil {
 		v.Panel, v.Hold = e.dev.Name(), e.dev.SendsRelease()
 	}
@@ -800,11 +804,16 @@ func (e *Engine) draw() {
 	if wipe {
 		err = usb.Clear()
 	}
-	for _, images := range steps {
-		err = errors.Join(err, usb.Show(images))
+	for i, images := range steps {
+		if i > 0 { // duża okładka to do 50 kB naraz, a panel musi ją jeszcze rozpakować
+			time.Sleep(showPause)
+		}
+		if err == nil { // zawieszony panel odpowiada błędem dopiero po kilku sekundach
+			err = usb.Show(images)
+		}
 	}
-	if light {
-		err = errors.Join(err, dev.SetBrightness(bright))
+	if light && err == nil {
+		err = dev.SetBrightness(bright)
 	}
 	if err != nil {
 		log.Printf("panel: %v", err)
@@ -908,10 +917,20 @@ func sameLook(a, b render.Look) bool {
 	return a == b
 }
 
+// Stuck zapamiętuje, że zawieszonego panelu nie udało się ożywić.
+func (e *Engine) Stuck(on bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.stuck != on {
+		e.stuck = on
+		e.touch()
+	}
+}
+
 // Attach przejmuje panel i obsługuje jego zdarzenia, dopóki jest podłączony.
 func (e *Engine) Attach(p panel.Device) {
 	e.mu.Lock()
-	e.dev, e.shown, e.asleep, e.lastInput = p, nil, false, time.Now()
+	e.dev, e.shown, e.asleep, e.stuck, e.lastInput = p, nil, false, false, time.Now()
 	e.touch()
 	e.mu.Unlock()
 	for ev := range p.Events() {

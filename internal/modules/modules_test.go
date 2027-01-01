@@ -1091,7 +1091,9 @@ func TestXiaomi(t *testing.T) {
 		x["name"], x["where"], x["v"] = "Teo "+where, where, obj{"2.1": 26.8, "2.2": 37}
 		hidden = append(hidden, x)
 	}
-	fake(t, obj{"mi": obj{"twin": append(hidden, old("blt.1.old", "A4:C1:38:77:77:77"), old("blt.1.lost", "A4:C1:38:99:99:99"), rpc, stale)}})
+	odd := obj{"did": "333", "name": "Nowa kamera", "model": "nowa.camera.x1", "isOnline": true, "where": "share", "v": obj{"2.1": true}} // modelu nie ma w spisie Xiaomi
+	hidden2 := append(slices.Clone(hidden), odd)
+	fake(t, obj{"mi": obj{"twin": append(hidden2, old("blt.1.old", "A4:C1:38:77:77:77"), old("blt.1.lost", "A4:C1:38:99:99:99"), rpc, stale)}})
 	if _, err := r.m.Setup("xiaomi", "refresh", nil); err != nil {
 		t.Error(err)
 	}
@@ -1103,6 +1105,21 @@ func TestXiaomi(t *testing.T) {
 		}
 		return true
 	})
+	// Gdy konto przez chwilę nie poda spisów dodatkowych, ich urządzenia zostają. Tak samo kamera nieznanego modelu po odświeżeniu.
+	for _, fail := range []obj{{"nopage": true}, {"nopage": true, "nohome": true}, {"nopage": false, "nohome": false}} {
+		fake(t, obj{"mi": fail})
+		if _, err := r.m.Setup("xiaomi", "refresh", nil); err != nil {
+			t.Error(err)
+		}
+		for _, x := range hidden {
+			if r.ent("xiaomi:"+x["did"].(string)+".t").Name == "" {
+				t.Errorf("%v: zniknął %v", fail, x["name"])
+			}
+		}
+		if r.ent("xiaomi:333").Name != "Nowa kamera" {
+			t.Errorf("%v: zniknęła kamera", fail)
+		}
+	}
 	all, err := r.m.Suggest(t.Context(), "xiaomi", "account", "", nil)
 	if text := fmt.Sprint(all); err != nil || !strings.Contains(text, "Teo page") || !strings.Contains(text, "konto nie podaje, co to jest, region de, blt.9.none") || !strings.Contains(text, "nieaktualny wpis, miaomiaoce.sensor_ht.t2, region de, blt.1.gone") {
 		t.Errorf("spis konta: %v %v", text, err)

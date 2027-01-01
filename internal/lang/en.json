@@ -439,5 +439,9 @@
  "Ekran dotykowy": "Touch screen",
  "najpierw odłącz ten panel od USB": "first unplug this panel from USB",
  "ten panel jest już dołączony": "this panel is already joined",
- "dom: aktualizuję panele do wersji %s": "home: updating panels to version %s"
+ "dom: aktualizuję panele do wersji %s": "home: updating panels to version %s",
+ "wysłano %d kB": "%d kB sent",
+ "kod 0x%02x %s wcześniej": "code 0x%02x %s before",
+ "ostatni zapis %s wcześniej, obrazki %d kB": "last write %s before, images %d kB",
+ "panel: nie wraca mimo prób, więc wyjmij jego wtyczkę USB i włóż ponownie": "panel: still not responding, so unplug its USB cable and plug it in again"
 }

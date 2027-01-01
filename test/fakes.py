@@ -382,6 +382,8 @@ class Internet(Web):
         self.reply(base64.b64encode(rc4(json.dumps({"code": 0, "message": "ok", "result": r}).encode())))
     def mi_call(self, region, path, a):
         if region == MI.get("broken") and "device_list" in path: raise ConnectionError("awaria regionu")
+        if MI.get("nopage") and (path.endswith("device_list_page") or path.endswith("get_device_cnt")): raise ConnectionError("awaria spisów dodatkowych")
+        if MI.get("nohome") and path.endswith("home_device_list"): raise ConnectionError("awaria spisu domu")
         if path in ("/home/device_list",): return {"list": [{k: v for k, v in d.items() if k not in ("v", "source")} for d in MI["devices"][:2]] if region == "de" else []}
         # „where”: urządzenie jest tylko w domu udostępnionym (share, cnt), na osobnej liście (page) albo tylko w spisie pokoi (room)
         some = lambda w: [{k: v for k, v in d.items() if k not in ("v", "source", "where")} for d in MI["devices"][1 if w == "" else 0:] if d.get("where", "") == w]

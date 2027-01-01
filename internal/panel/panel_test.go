@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -268,5 +269,37 @@ func Test153(t *testing.T) {
 	}
 	if p.Show(map[int][]byte{18: {1}}) == nil {
 		t.Error("przyjęto klawisz nr 18")
+	}
+}
+
+// Po zerwaniu połączenia dziennik mówi, co działo się przed pierwszym błędem, a podświetlenie rozjaśnia się stopniowo.
+func TestTrace(t *testing.T) {
+	io := &pipe{in: bytes.NewBuffer(report(0x33, 1))}
+	p := New(io, Revision{SendsRelease: true})
+	defer p.Close()
+	if err := p.SetBrightness(35); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.SetBrightness(5); err != nil {
+		t.Fatal(err)
+	}
+	var got []byte
+	for b := io.out.Bytes(); len(b) > 0; b = b[1+p.Rev.Packet:] {
+		got = append(got, b[11])
+	}
+	if !bytes.Equal(got, []byte{10, 20, 30, 35, 5}) {
+		t.Errorf("jasność: %v", got)
+	}
+	if err := p.Show(map[int][]byte{0: make([]byte, 3<<10)}); err != nil {
+		t.Fatal(err)
+	}
+	for range p.Events() {
+	}
+	p.trace.fail(os.ErrClosed) // liczy się pierwszy błąd
+	s := p.Trace()
+	for _, want := range []string{"3 kB", "0x33", "EOF"} {
+		if !strings.Contains(s, want) {
+			t.Errorf("brak %q: %s", want, s)
+		}
 	}
 }

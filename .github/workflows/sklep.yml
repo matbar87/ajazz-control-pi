@@ -31,7 +31,7 @@ jobs:
           PRZED: ${{ github.event.before || 'HEAD' }}
           FAKES_PYTHON: /home/runner/v/bin/python
         run: |
-          id=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/sklep" --jq .id || true)
+          id=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/sklep" --jq .id) || id=
           lista=$([ -z "$id" ] || gh api --paginate "repos/$GITHUB_REPOSITORY/releases/$id/assets?per_page=100" --jq '.[].name')
           moduly=$(python3 test/ktore.py zmienione "$PRZED" <<< "$lista")
           echo "Sprawdzam: $moduly"

@@ -14,7 +14,7 @@
   "setup": [
     { "id": "login", "label": "Zaloguj do Xiaomi", "help": "Otworzy się strona logowania Xiaomi. Możesz też zeskanować z niej kod aplikacją Xiaomi Home. Hasła panel nie widzi, dostaje tylko klucz dostępu." },
     { "id": "refresh", "label": "Odśwież listę urządzeń", "help": "Po dodaniu nowego urządzenia w aplikacji Xiaomi Home." },
-    { "id": "account", "label": "Co jest na koncie Xiaomi", "help": "Wszystko, co konto podaje panelowi. Jeśli czegoś tu nie ma, odśwież listę urządzeń i sprawdź, czy panel jest zalogowany na to samo konto co aplikacja Xiaomi Home.", "list": true, "fields": [], "more": true },
+    { "id": "account", "label": "Co jest na koncie Xiaomi", "help": "Wszystko, co konto podaje panelowi. Jeśli czegoś tu nie ma, odśwież listę urządzeń i sprawdź, czy panel jest zalogowany na to samo konto co aplikacja Xiaomi Home.", "list": true, "fields": [{ "id": "q", "type": "text", "label": "Szukaj" }], "more": true },
     { "id": "logout", "label": "Wyloguj", "more": true }
   ]
 }

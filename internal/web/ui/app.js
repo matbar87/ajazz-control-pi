@@ -260,7 +260,7 @@ function draw() {
   live = [];
   const old = document.querySelector('.pane'), top = old ? old.scrollTop : 0;
   const dot = h('span.dot', { 'aria-hidden': 'true' }), st = h('span');
-  live.push(() => { dot.className = 'dot' + (view.panel && !lost ? ' on' : ''); st.textContent = lost ? tr('Brak połączenia z panelem') : view.panel ? tr('Panel podłączony') : tr('Panel odłączony'); });
+  live.push(() => { dot.className = 'dot' + (view.panel && !lost ? ' on' : ''); st.textContent = lost ? tr('Brak połączenia z panelem') : view.panel ? tr('Panel podłączony') : view.stuck ? tr('Panel zawieszony') : tr('Panel odłączony'); });
   const main = { uklad: drawLayout, urzadzenia: drawDevices, sklep: drawShop, system: drawSystem }[tab]();
   put(app, h('header', null, h('b', null, h('img', { src: 'icon.svg', alt: '', width: 32, height: 32 }), 'KlikarOS' + (cfg.home.name ? ' · ' + cfg.home.name : '')),
     h('nav', { 'aria-label': tr('Główna') }, TABS.map(t => h('a', { href: '#' + t[0], 'aria-current': t[0] === tab ? 'page' : undefined }, t[1]))),
@@ -1067,7 +1067,7 @@ function drawShop() {
           up && act(tr('Aktualizuj do ') + up.version, 'main', async () => { await api('POST', 'store/' + m.id, {}); await refresh(); detail(); }),
           devicesOf(m.id, () => { for (const x of body.querySelectorAll('.step')) if (x.reload) x.reload(); }),
           main && form(),
-          steps(m.setup || [], s => { if (s.list && s.fields) return kept(m.id, s); const box = moduleForm(s.fields || [], null, s.label, async v => {
+          steps(m.setup || [], s => { if (s.list) return kept(m.id, s); const box = moduleForm(s.fields || [], null, s.label, async v => {
             const win = s.id === 'login' ? window.open('about:blank', '_blank') : null;
             let r; try { r = await api('POST', `modules/${m.id}/setup/${s.id}`, v); } catch (e) { if (win) win.close(); throw e; }
             if (r && r.qr) r = await scan(m.id, r);
@@ -1097,11 +1097,11 @@ const newer = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').m
 const more = (label, ...kids) => h('details', null, h('summary', null, label), h('div.col', null, kids));
 const steps = (list, draw) => [list.filter(s => !s.more).map(draw), list.some(s => s.more) && more(tr('Inne czynności'), list.filter(s => s.more).map(draw))];
 // Kopiowanie działa też na stronie bez HTTPS, gdzie przeglądarka nie daje dostępu do schowka.
-function copy(text) {
+function copy(text, fail) {
   const t = h('textarea', { value: text, readonly: true, style: 'position:fixed;opacity:0' });
   document.body.append(t); t.select(); t.setSelectionRange(0, text.length);
   const ok = document.execCommand('copy'); t.remove();
-  toast(ok ? tr('Skopiowano') : tr('Nie udało się skopiować. Przepisz: ') + text, !ok);
+  toast(ok ? tr('Skopiowano') : fail || tr('Nie udało się skopiować. Przepisz: ') + text, !ok);
 }
 // Pole z podpowiedziami. ask(tekst) zwraca listę {value, label, note, row}, a null znaczy: za mało wpisane.
 let hintNo = 0;
@@ -1304,7 +1304,7 @@ function drawSystem() {
   const old = field(tr('Wielkość obrazków na klawiszach'), select(sizes, p.imageSize || 0, v => saveImage({ imageSize: +v })), tr('Panel rysuje obrazek od lewego dolnego rogu klawisza, dlatego większy będzie ucięty z prawej i od góry.'));
   const fillBox = () => { sizeBox.hidden = ajazz && p.fill === 'stary'; old.hidden = p.fill !== 'stary'; };
   fillBox();
-  const panelCard = () => [h('section.card', null, h('h2', null, me.name || 'Panel'), h('p.dim', null, view.panel ? tr('Podłączony: ') + view.panel : tr('Panel nie jest podłączony.')),
+  const panelCard = () => [h('section.card', null, h('h2', null, me.name || 'Panel'), h('p.dim', null, view.panel ? tr('Podłączony: ') + view.panel : view.stuck ? tr('Panel przestał odpowiadać i nie udało się go uruchomić. Wyjmij jego wtyczkę USB i włóż ponownie. Jeśli to się powtarza, wymień kabel albo przejściówkę USB, użyj mocniejszego zasilacza lub podłącz panel przez koncentrator USB z własnym zasilaniem.') : me.kind === 'gpio' ? tr('Panel nie jest podłączony.') : tr('Panel nie jest podłączony.') + ' ' + tr('Jeśli jest wpięty, a nic nie działa, wyjmij jego wtyczkę USB na kilka sekund i włóż ponownie. Samo ponowne uruchomienie systemu nie wystarczy, bo Raspberry Pi zasila go cały czas.')),
     field(tr('Jasność'), h('input', { type: 'range', min: 5, max: 100, value: ((byId['core:panel'] || {}).levels || [{ value: p.brightness }])[0].value, onchange: quiet(e => savePanel({ brightness: +e.target.value })) })),
     field(tr('Wygaś ekrany po'), select([[5, tr('5 minutach')], [10, tr('10 minutach')], [30, tr('30 minutach')], [60, tr('godzinie')], [0, tr('nigdy')]], p.sleepMin, v => savePanel({ sleepMin: +v }).catch(x => toast(x.message, true)))),
     field(tr('Pierwsze naciśnięcie po wygaszeniu'), select([['', tr('Tylko budzi panel')], ['1', tr('Budzi i działa')]], p.wakeActs ? '1' : '', v => savePanel({ wakeActs: !!v }).catch(x => toast(x.message, true)))),
@@ -1329,8 +1329,11 @@ function drawSystem() {
     h('p.hint', null, tr('Po uruchomieniu panelu, także po aktualizacji systemu, a potem raz na dobę. Tylko gdy nikt nie używa panelu.')));
   const copyCard = h('section.card', null, h('p', null, tr('W jednym pliku: układ, wygląd i ustawienia modułów. Przyda się, gdy zmienisz kartę pamięci.')), h('p.hint', null, tr('Kopia zawiera klucze urządzeń, zapisane hasła i dostęp do kont z modułów. Nikomu jej nie wysyłaj.')),
     h('div.row', null, h('a.btn.small', { href: '/api/backup', style: 'display:flex;align-items:center;text-decoration:none;color:inherit' }, tr('Pobierz kopię')), h('button.btn.small', { type: 'button', onclick: () => file.click() }, tr('Wczytaj kopię')), file));
+  const readLog = async () => { const r = await fetch('/api/log'); if (!r.ok) throw new Error(tr('Nie udało się odczytać dziennika')); log.textContent = await r.text(); };
   const helpCard = h('section.card', null, h('h2', null, tr('Gdy coś nie działa')), h('div.row', null, act(tr('Uruchom ponownie'), 'small', async () => { if (confirm(tr('Uruchomić panel ponownie?'))) { await api('POST', 'restart', {}); waitForReboot(); } }),
-    act(tr('Pokaż dziennik'), 'small', async () => { log.textContent = await (await fetch('/api/log')).text(); log.hidden = false; log.scrollTop = log.scrollHeight; })), h('p.hint', null, tr('Dziennik znika po ponownym uruchomieniu, więc zajrzyj do niego wcześniej.')), log);
+    act(tr('Pokaż dziennik'), 'small', async () => { await readLog(); log.hidden = false; log.scrollTop = log.scrollHeight; }),
+    act(tr('Kopiuj dziennik'), 'small', async () => { await readLog(); copy(log.textContent, tr('Przeglądarka nie pozwala kopiować. Zapisz dziennik do pliku.')); }),
+    h('a.btn.small', { href: '/api/log?file', style: 'display:flex;align-items:center;text-decoration:none;color:inherit' }, tr('Zapisz do pliku'))), h('p.hint', null, tr('Dziennik znika po ponownym uruchomieniu, więc zajrzyj do niego wcześniej.')), log);
   const link = (url, text) => h('a', { href: url, target: '_blank', rel: 'noopener' }, text);
   const langCard = h('section.card', null, cfg.home.main ? h('p.dim', null, tr('Język ustawia się na panelu głównym.')) : field('Language / Język', select(LANGS, lang, async v => { try { await setLang(v); } catch (x) { toast(x.message, true); } })));
   const about = h('section.card', null, h('h2', null, tr('O systemie')), h('div.about', null, h('img', { src: 'icon.svg', alt: '', width: 56, height: 56 }),

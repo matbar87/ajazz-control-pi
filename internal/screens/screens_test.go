@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"image"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -166,6 +167,8 @@ func TestMend(t *testing.T) {
 	}
 	m := New(cfg, core.New(cfg))
 	did, alone := "", true
+	kernel := []string{"usb 1-1: new device"}
+	m.kernel = func() []string { return slices.Clone(kernel) }
 	m.fix = repair{func(s string) error { did += "r" + s + " "; return nil }, func(s string) error { did += "p" + s + " "; return errors.New("nie") }, func(string) bool { return alone }}
 	rev, _ := panel.RevisionFor(0x0300, 0x3002)
 	usb := []panel.Found{{Rev: rev, Known: true, Dev: "a", USB: "1-1"}}
@@ -195,9 +198,15 @@ func TestMend(t *testing.T) {
 	after(4*time.Second, "r1-1 ")
 	after(5*time.Second, "")
 	after(5*time.Second, "p1-1 ")
+	if m.Engine.View().Stuck {
+		t.Error("za wcześnie na wyjmowanie wtyczki")
+	}
 	usb = nil // zniknął całkiem
 	after(30*time.Second, "p1-1 ")
 	after(time.Minute, "p1-1 ")
+	if !m.Engine.View().Stuck {
+		t.Error("nie widać, że trzeba wyjąć wtyczkę")
+	}
 	after(time.Minute, "")
 	alone = false // obok jest karta sieciowa, której nie wolno odłączyć
 	after(4*time.Minute, "")
@@ -207,7 +216,7 @@ func TestMend(t *testing.T) {
 	after(time.Hour, "r1-1 ")
 	alone, hung = true, false
 	m.checkUSB(&c)
-	until(t, "panel wrócił", func() bool { return m.Engine.View().Panel == "a" })
+	until(t, "panel wrócił", func() bool { v := m.Engine.View(); return v.Panel == "a" && !v.Stuck })
 	after(time.Second, "")
 	after(time.Minute, "")
 	d.Close() // krótko działał, więc próby liczą się dalej
@@ -228,4 +237,41 @@ func TestMend(t *testing.T) {
 		t.Error("stare gniazdo dalej jest naprawiane")
 	}
 	d.Close()
+}
+
+// Odłączony panel to nie zawieszony, a zawieszony drugi raz z rzędu też ma być opisany.
+func TestHung(t *testing.T) {
+	cfg, err := config.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := New(cfg, core.New(cfg))
+	m.fix = repair{func(string) error { return nil }, func(string) error { return nil }, func(string) bool { return true }}
+	kernel := []string{"[1] usb 1-1: device descriptor read/64, error -71"} // stara awaria
+	m.kernel = func() []string { return slices.Clone(kernel) }
+	rev, _ := panel.RevisionFor(0x0300, 0x3002)
+	usb := []panel.Found{{Rev: rev, Known: true, Dev: "a", USB: "1-1"}}
+	var d *device
+	m.find = func() ([]panel.Found, error) { return usb, nil }
+	m.usb = func(f panel.Found, _ int) (panel.Device, error) {
+		d = &device{name: f.Dev, ev: make(chan panel.Event)}
+		return d, nil
+	}
+	c, now := cfg.Get(), time.Now()
+	for i, line := range []string{"[2] usb 1-1: USB disconnect", "[3] usb 1-1: device not accepting address 3, error -71", "[4] usb 1-1: device descriptor read/64, error -110"} {
+		usb = []panel.Found{{Rev: rev, Known: true, Dev: "a", USB: "1-1"}}
+		m.checkUSB(&c)
+		until(t, "panel działa", func() bool { v := m.Engine.View(); return v.Panel == "a" && !v.Stuck })
+		usb = nil
+		kernel = append(kernel, line)
+		d.Close()
+		until(t, "panel zniknął", func() bool { return !m.working("1-1") })
+		for range 4 {
+			now = now.Add(10 * time.Minute)
+			m.mend(nil, now)
+		}
+		if m.Engine.View().Stuck != (i > 0) {
+			t.Errorf("awaria %d: zawieszony %v", i, m.Engine.View().Stuck)
+		}
+	}
 }

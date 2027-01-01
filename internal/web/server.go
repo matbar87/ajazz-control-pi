@@ -677,8 +677,11 @@ func (s *Server) private(m *http.ServeMux) {
 		time.AfterFunc(time.Second, s.Restart)
 		return nil, nil
 	})
-	m.HandleFunc("GET /api/log", func(w http.ResponseWriter, _ *http.Request) {
+	m.HandleFunc("GET /api/log", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		if r.URL.Query().Has("file") {
+			w.Header().Set("Content-Disposition", `attachment; filename="klikaros-log.txt"`)
+		}
 		_, _ = io.WriteString(w, s.Log())
 	})
 	m.HandleFunc("GET /api/backup", func(w http.ResponseWriter, _ *http.Request) {

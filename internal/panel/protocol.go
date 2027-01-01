@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"sync"
 	"time"
 
@@ -150,6 +151,49 @@ type Panel struct {
 	rw     io.ReadWriteCloser
 	closed chan struct{}
 	once   sync.Once
+	light  int // ostatnio ustawiona jasność
+	trace  trace
+}
+
+// trace to ostatnie zdarzenia na łączu. Gdy panel zniknie, widać w dzienniku, co działo się tuż przedtem.
+type trace struct {
+	mu         sync.Mutex
+	input      Event
+	sent       time.Time // ostatni udany zapis
+	bytes, all int       // wielkość ostatniej porcji obrazków i wszystkich razem
+	err        error     // pierwszy błąd
+	failed     time.Time
+}
+
+func (t *trace) fail(err error) {
+	t.mu.Lock()
+	if t.err == nil {
+		t.err, t.failed = err, time.Now()
+	}
+	t.mu.Unlock()
+}
+
+// Trace opisuje po zerwaniu połączenia, co działo się przed pierwszym błędem.
+func (p *Panel) Trace() string {
+	t := &p.trace
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	at := t.failed
+	if t.err == nil {
+		at = time.Now()
+	}
+	ago := func(x time.Time) string { return fmt.Sprintf("%.1f s", at.Sub(x).Seconds()) }
+	out := []string{fmt.Sprintf(lang.T("wysłano %d kB"), t.all>>10)}
+	if !t.input.At.IsZero() {
+		out = append(out, fmt.Sprintf(lang.T("kod 0x%02x %s wcześniej"), t.input.Code, ago(t.input.At)))
+	}
+	if !t.sent.IsZero() {
+		out = append(out, fmt.Sprintf(lang.T("ostatni zapis %s wcześniej, obrazki %d kB"), ago(t.sent), t.bytes>>10))
+	}
+	if t.err != nil {
+		out = append(out, t.err.Error())
+	}
+	return strings.Join(out, ", ")
 }
 
 // New przejmuje połączenie i co 10 s wysyła sygnał podtrzymania.
@@ -193,7 +237,14 @@ func (p *Panel) writePacket(data []byte) error {
 	buf := make([]byte, 1+p.Rev.Packet)
 	copy(buf[1:], data)
 	_, err := p.rw.Write(buf)
-	return err
+	if err != nil {
+		p.trace.fail(err)
+		return err
+	}
+	p.trace.mu.Lock()
+	p.trace.sent = time.Now()
+	p.trace.mu.Unlock()
+	return nil
 }
 
 func (p *Panel) commandLocked(name string, args ...byte) error {
@@ -213,6 +264,9 @@ func (p *Panel) Init(brightness int) error {
 		if i > 0 {
 			time.Sleep(500 * time.Millisecond)
 		}
+		p.mu.Lock()
+		p.light = 0 // za pierwszym razem uśpiony panel mógł nie posłuchać
+		p.mu.Unlock()
 		for _, do := range []func() error{func() error { return p.command("DIS") }, func() error { return p.SetBrightness(brightness) }, p.Clear} {
 			if err := do(); err != nil { // zawieszony panel odpowiada błędem dopiero po kilku sekundach, więc dalej nie ma sensu
 				return err
@@ -222,10 +276,27 @@ func (p *Panel) Init(brightness int) error {
 	return nil
 }
 
-// SetBrightness ustawia jasność w zakresie 0–100.
+// SetBrightness ustawia jasność w zakresie 0–100. Rozjaśnia stopniowo, żeby podświetlenie nie pobrało nagle dużo prądu:
+// panel jest zasilany przez Raspberry Pi, a po spadku napięcia potrafi zawiesić się aż do wyjęcia wtyczki.
 func (p *Panel) SetBrightness(v int) error {
-	return p.command("LIG", 0, 0, byte(min(max(v, 0), 100)))
+	v = min(max(v, 0), 100)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for p.light+lightStep < v {
+		if err := p.commandLocked("LIG", 0, 0, byte(p.light+lightStep)); err != nil {
+			return err
+		}
+		p.light += lightStep
+		time.Sleep(lightPause)
+	}
+	p.light = v
+	return p.commandLocked("LIG", 0, 0, byte(v))
 }
+
+const (
+	lightStep  = 10
+	lightPause = 30 * time.Millisecond
+)
 
 // Clear czyści wszystkie ekrany.
 func (p *Panel) Clear() error {
@@ -236,6 +307,14 @@ func (p *Panel) Clear() error {
 func (p *Panel) Show(images map[int][]byte) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	size := 0
+	for _, jpg := range images {
+		size += len(jpg)
+	}
+	p.trace.mu.Lock()
+	p.trace.bytes = size
+	p.trace.all += size
+	p.trace.mu.Unlock()
 	for key, jpg := range images {
 		if key < 0 || key >= p.Rev.Keys() {
 			return fmt.Errorf(lang.T("nie ma klawisza LCD nr %d"), key)
@@ -267,6 +346,11 @@ func (p *Panel) Events() <-chan Event {
 		for {
 			n, err := p.rw.Read(buf)
 			if err != nil {
+				select {
+				case <-p.closed: // zamknęliśmy sami
+				default:
+					p.trace.fail(err)
+				}
 				return
 			}
 			// Nieznana odmiana: niezerowy bajt stanu zdradza, że zgłasza też puszczenie.
@@ -276,6 +360,9 @@ func (p *Panel) Events() <-chan Event {
 				continue
 			}
 			e.At = time.Now()
+			p.trace.mu.Lock()
+			p.trace.input = e
+			p.trace.mu.Unlock()
 			select {
 			case ch <- e:
 			case <-p.closed:

@@ -101,6 +101,10 @@ dobrze, połącz telefon z siecią `KlikarOS-Setup` hasłem `12345678` i otwórz
 USB. Zamiast kodu z klawiszy też wpisz `12345678`. To hasło działa tylko bez panelu i do czasu ustawienia własnego. Później
 hasło awaryjne jest w pliku `HASLO.txt` na karcie (po angielsku `PASSWORD.txt`).
 
+**Panel zawiesił się i nic na nim nie działa?** Wyjmij jego wtyczkę USB na kilka sekund i włóż ponownie. Ponowne uruchomienie systemu nie
+wystarczy, bo Raspberry Pi zasila panel cały czas. Jeśli to się powtarza, wymień przejściówkę lub kabel, użyj mocniejszego zasilacza albo
+podłącz panel przez koncentrator USB z własnym zasilaniem. Co działo się przed awarią, pokazuje dziennik: *System*, *Raspberry Pi*.
+
 ## Kilka paneli w domu
 
 Każde Raspberry Pi z ekranem to jeden panel. Panele w tej samej sieci znajdują się same. Przy pierwszym uruchomieniu kolejny panel pyta, jak ma działać:
