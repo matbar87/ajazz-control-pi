@@ -20,5 +20,5 @@ i `os/deps.sh`. Teksty licencji oprogramowania układów są też na karcie SD, 
 | Czcionka Barlow Semi Condensed | OFL-1.1 | [jpt/barlow](https://github.com/jpt/barlow) |
 
 Sposób porozumiewania się z urządzeniami sprawdzałem w projektach: opendeck-akp03, mirajazz i ajazz-akp03e (panel), tinytuya i tuya-device-sharing-sdk (Tuya),
-SonoffLAN (Sonoff), SoCo (Sonos), pychromecast (Chromecast), greeclimate (Sinclair), msmart-ng (Midea), python-miio, hass-xiaomi-miot
+SonoffLAN (Sonoff), SoCo (Sonos), pychromecast (Chromecast), greeclimate (Sinclair), msmart-ng, midea-beautiful-air i midea-cloud-control (Midea), python-miio, hass-xiaomi-miot
 i Xiaomi-cloud-tokens-extractor (Xiaomi). Kod w tym repozytorium jest napisany od nowa.

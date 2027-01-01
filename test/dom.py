@@ -267,7 +267,9 @@ def ewelink():
 
 # ---- Klimatyzatory Midea (NetHome Plus) ----
 def midea():
-    """Szyfry, podpisy i odczyt stanu pochodzą z biblioteki msmart-ng."""
+    """Szyfry, podpisy i odczyt stanu pochodzą z biblioteki msmart-ng, a przekazywanie poleceń przez chmurę z midea-beautiful-air."""
+    from midea_beautiful.cloud import _decode_from_csv, _encode_as_csv
+    from midea_beautiful.crypto import Security as Relay
     from msmart.lan import Security, _Packet
     from msmart.cloud import NetHomePlusCloud, SmartHomeCloud
     from msmart.device.AC.command import Response, crc8
@@ -275,15 +277,17 @@ def midea():
     from Crypto.Util.strxor import strxor
     sha = lambda b: hashlib.sha256(b).digest(); sec = NetHomePlusCloud._Security()
     KEYS = {}  # udpid → (token, klucz)
-    ctl = STATE["mideacloud"] = {"nethome": True, "owner": True}
+    ctl = STATE["mideacloud"] = {"nethome": True, "owner": True, "pass": "Haslo&1=", "n": 0, "session": "", "silent": 0, "acs": True}; ACS = {}; relay = Relay(NetHomePlusCloud.APP_KEY if hasattr(NetHomePlusCloud, "APP_KEY") else "3742e9e5842d4ad59c2db887e12449f9")
 
     class AC:
         def __init__(self, name, ip, ident, v, endian="little"):
-            self.ip, self.id, self.v = ip, ident, v
+            self.name, self.ip, self.id, self.v = name, ip, ident, v
             self.s = STATE[name] = {"on": False, "set": 24.0, "mode": 2, "fan": 102, "swing": 0, "turbo": False, "eco": True, "sleep": False, "display": True, "hum": 55, "up": True, "drop": 0, "logins": 0}
             self.token, self.key = sha(name.encode()) * 2, sha(b"k" + name.encode())
             KEYS[Security.udpid(ident.to_bytes(6, endian)).hex()] = (self.token.hex(), self.key.hex())
             KEYS[Security.udpid(ident.to_bytes(6, "big" if endian == "little" else "little")).hex()] = (("00" * 64), "11" * 32)
+            ACS[str(ident)] = self
+            if not ip: return  # w innej sieci, widać go tylko w chmurze
             u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); u.bind((ip, 6445)); threading.Thread(target=self.hello, args=(u,), daemon=True).start()
             t = socket.create_server((ip, 6444)); threading.Thread(target=self.accept, args=(t,), daemon=True).start()
         def hello(self, u):
@@ -335,7 +339,7 @@ def midea():
             except Exception as e: note("midea błąd", repr(e))
             finally: c.close()
     IDS = {str(0x9A3F2A11C0B7)}
-    AC("midea3", "127.0.0.53", 0x9A3F2A11C0B7, 3, "big"); AC("midea2", "127.0.0.54", 0x1122334455, 2)
+    AC("midea3", "127.0.0.53", 0x9A3F2A11C0B7, 3, "big"); AC("midea2", "127.0.0.54", 0x1122334455, 2); AC("midea4", "", 153931628735223, 3)
 
     def cloud(h, u, q):
         o = dict(urllib.parse.parse_qsl(h.sent, strict_parsing=True, keep_blank_values=True)); sign = o.pop("sign"); note("nethome", u.path)
@@ -343,8 +347,22 @@ def midea():
         if sec.sign(u.path, o) != sign: return bad(3000, "sign illegal")
         if o["appId"] != "1017" or len(o["stamp"]) != 14: return bad(3001, "param")
         if u.path == "/v1/user/login/id/get": return h.reply({"errorCode": "0", "result": {"loginId": "log-1"}}) if o["loginAccount"] == "jan+dom@example.com" else bad(3102, "account does not exist")
-        if u.path == "/v1/user/login": return h.reply({"errorCode": "0", "result": {"sessionId": "ses-1"}}) if o["password"] == sec.encrypt_password("log-1", "Haslo&1=") else bad(3101, "password error")
-        if o["sessionId"] != "ses-1": return bad(3106, "invalid session")
+        if u.path == "/v1/user/login":
+            if o["password"] != sec.encrypt_password("log-1", ctl["pass"]): return bad(3101, "password error")
+            ctl["n"] += 1; ctl["session"] = f"ses-{ctl['n']}"  # nowe logowanie unieważnia poprzednie
+            relay.access_token = relay.aes_encrypt_string(f"klucz-danych-{ctl['n']:03}", relay.md5appkey)
+            return h.reply({"errorCode": "0", "result": {"sessionId": ctl["session"], "accessToken": relay.access_token, "userId": "7"}})
+        if o["sessionId"] != ctl["session"]: return bad(3106, "invalid session")
+        if u.path == "/v1/appliance/user/list/get":
+            names = {"midea3": "Salon", "midea2": "Stary", "midea4": "Korytarz"}
+            return h.reply({"errorCode": "0", "result": {"list": [{"id": "77", "name": "Pralka", "type": "0xDB"}] + [{"id": i, "name": names[a.name], "type": "0xAC", "onlineStatus": "1", "sn": ""} for i, a in ACS.items() if ctl["acs"]]}})
+        if u.path == "/v1/appliance/transparent/send":
+            assert o["funId"] == "0000"; p = _decode_from_csv(relay.aes_decrypt_string(o["order"])); a = ACS[o["applianceId"]]; f = p[40:-16]
+            assert p[:2] == b"ZZ" and p[4] == len(p) and p[-16:] == bytes(16)
+            if not a.s["up"]: return bad(3176, "The asyn reply does not exist")
+            x = a.command(f)
+            if ctl["silent"]: ctl["silent"] -= 1; return bad(3176, "The asyn reply does not exist")
+            return h.reply({"errorCode": "0", "result": {"reply": relay.aes_encrypt_string(_encode_as_csv(p[:40] + x + bytes(16)))}})
         if not ctl["nethome"]: return bad(9999, "system error")
         if o["udpid"] not in KEYS: return bad(3004, "value is illegal")
         h.reply({"errorCode": "0", "result": tokens(o["udpid"])})

@@ -1,17 +1,18 @@
 {
   "id": "midea",
   "name": "Klimatyzacja NetHome Plus",
-  "version": "1.1.0",
-  "api": 1,
+  "version": "1.2.0",
+  "api": 3,
   "icon": "ac",
-  "description": "Sinclair, Midea i inne z aplikacji NetHome Plus i SmartHome.",
-  "about": "Steruje klimatyzatorem bezpośrednio w sieci domowej: włączanie, tryb, temperatura, nawiew. Zmianę zrobioną pilotem widać na klawiszu po kilku sekundach. Internet jest potrzebny tylko raz, żeby pobrać klucz do klimatyzatora z konta SmartHome albo NetHome Plus.",
-  "needs": "Klimatyzatora w domowym Wi-Fi oraz konta z adresem e-mail i hasłem w aplikacji SmartHome (dawniej MSmartHome).",
+  "description": "Sinclair, Midea i inne z aplikacji NetHome Plus.",
+  "about": "Włączanie, tryb, temperatura i nawiew klimatyzatora. Jeśli klimatyzator pozwala sterować sobą w sieci domowej, panel łączy się z nim bezpośrednio. Nowsze modele wymagają do tego klucza, którego producent już nie wydaje, dlatego panel steruje nimi przez internet, tak jak aplikacja NetHome Plus. Zmianę zrobioną pilotem widać wtedy na klawiszu w ciągu pół minuty.",
+  "needs": "Klimatyzatora dodanego w aplikacji NetHome Plus oraz e-maila i hasła do tej aplikacji.",
   "permissions": { "lan": true, "http": ["mapp.appsmb.com", "mp-prod.appsmb.com"] },
   "settings": [
     { "id": "ip", "type": "text", "label": "Adres IP klimatyzatora", "help": "Tylko jeśli nie wykrył się sam. Kilka adresów oddziel przecinkami.", "more": true }
   ],
   "setup": [
-    { "id": "pair", "label": "Pobierz klucz do klimatyzatora", "help": "Producent przestał wydawać klucze przez NetHome Plus, robi to jeszcze jego druga aplikacja: SmartHome (dawniej MSmartHome). Załóż w niej konto na adres e-mail i dodaj klimatyzator, a potem wpisz tu te dane. Panel użyje ich raz i ich nie zapisze.", "fields": [{"id": "email", "type": "text", "label": "E-mail"}, {"id": "password", "type": "password", "label": "Hasło"}], "button": "Pobierz klucz" }
+    { "id": "pair", "label": "Zaloguj do NetHome Plus", "help": "Wpisz e-mail i hasło z aplikacji NetHome Plus. Do sterowania przez internet panel zapisze u siebie e-mail i skrót hasła, samego hasła nie zapisze.", "fields": [{"id": "email", "type": "text", "label": "E-mail"}, {"id": "password", "type": "password", "label": "Hasło"}], "button": "Połącz" },
+    { "id": "logout", "label": "Wyloguj", "help": "Usuwa z panelu dane konta.", "more": true }
   ]
 }

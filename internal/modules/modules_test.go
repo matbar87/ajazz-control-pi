@@ -847,19 +847,19 @@ func TestMidea(t *testing.T) {
 		t.Errorf("odczyt: %+v %+v", x, r.ent(b+".out"))
 	}
 	r.until("nowsza wersja czeka na klucz", func() bool {
-		return r.ent(a).Status == "Czeka na klucz" && r.status("midea") == "Pobierz klucz z konta SmartHome"
+		return r.ent(a).Status == "Czeka na logowanie" && r.status("midea") == "Zaloguj się do NetHome Plus"
 	})
 	const pass = "Haslo&1="
-	r.setup("midea", "pair", obj{"email": "jan@example.com", "password": "x"}, "account does not exist")
-	r.setup("midea", "pair", obj{"email": "jan+dom@example.com", "password": "x"}, "password error")
-	// NetHome Plus wpuszcza, ale nie wydaje kluczy, a konto SmartHome nie ma tego klimatyzatora.
-	fake(t, obj{"mideacloud": obj{"nethome": false, "owner": false}})
-	r.setup("midea", "pair", obj{"email": "jan+dom@example.com", "password": pass}, "Dodaj go w aplikacji SmartHome i spróbuj ponownie (NetHome Plus 9999, SmartHome 3201)")
+	plus := obj{"email": "jan+dom@example.com", "password": pass}
+	r.setup("midea", "pair", obj{"email": "jan@example.com", "password": "x"}, "zły e-mail albo hasło (3102)")
+	r.setup("midea", "pair", obj{"email": "jan+dom@example.com", "password": "x"}, "zły e-mail albo hasło (3101)")
+	fake(t, obj{"mideacloud": obj{"acs": false, "nethome": false, "owner": false}})
+	r.setup("midea", "pair", plus, "Na tym koncie NetHome Plus nie ma klimatyzatora")
 	fake(t, obj{"mideacloud": obj{"owner": true}})
-	r.setup("midea", "pair", obj{"email": "smart@example.com", "password": pass}, "Połączono: Klimatyzator C0B7") // konto tylko w SmartHome
+	r.setup("midea", "pair", obj{"email": "smart@example.com", "password": pass}, "Połączono w sieci domowej: Klimatyzator C0B7") // konto tylko w SmartHome
 	r.until("klucz ze SmartHome", func() bool { return r.ent(a).State == "off" })
 	fake(t, obj{"mideacloud": obj{"nethome": true}})
-	r.setup("midea", "pair", obj{"email": "jan+dom@example.com", "password": pass}, "Połączono: Klimatyzator C0B7")
+	r.setup("midea", "pair", plus, "Na tym koncie") // działa już z kluczem
 	r.until("nowsza wersja", func() bool { return r.ent(a).State == "off" })
 	for id, s := range map[string]string{a: "midea3", b: "midea2"} {
 		r.do(id, "mode:heat", "")
@@ -892,6 +892,80 @@ func TestMidea(t *testing.T) {
 	r.fails(b, "on", "limatyzator")
 	fake(t, obj{"midea2": obj{"up": true}})
 	r.do(b, "off", "")
+}
+
+// Nowszym klimatyzatorem bez klucza steruje chmura NetHome Plus, także takim spoza sieci panelu.
+func TestMideaCloud(t *testing.T) {
+	r := newRig(t)
+	const a, b, far = "midea:b7c0112a3f9a", "midea:554433221100", "midea:f7ea0c00008c"
+	idle := obj{"on": false, "set": 24, "mode": 2, "fan": 102, "turbo": false, "eco": true, "up": true, "drop": 0, "display": true}
+	fake(t, obj{"midea3": idle, "midea2": idle, "midea4": idle, "mideacloud": obj{"nethome": false, "owner": false, "acs": true, "silent": 0, "pass": "Haslo&1="}})
+	plus := obj{"email": "jan+dom@example.com", "password": "Haslo&1="}
+	r.setup("midea", "pair", plus, "Połączono przez internet: Salon, Stary, Korytarz") // panel nie widzi w sieci żadnego
+	if err := r.m.Configure("midea", obj{"ip": "127.0.0.53, 127.0.0.54"}); err != nil {
+		t.Fatal(err)
+	}
+	// Starszy nie potrzebuje klucza, więc po wykryciu przechodzi na sieć domową.
+	r.until("starszy lokalnie", func() bool { return r.ent(b).Link == "Lokalnie" && r.ent(a).Link == "Przez internet" })
+	r.setup("midea", "logout", nil, "Wylogowano")
+	r.until("nowsza wersja czeka na konto", func() bool { return r.ent(a).Status == "Czeka na logowanie" && r.ent(b).State == "off" })
+	fake(t, obj{"midea3": obj{"up": false}, "midea4": obj{"up": false}})
+	r.setup("midea", "pair", plus, "ale klimatyzator się nie odezwał. Sprawdź, czy działa w aplikacji NetHome Plus, i spróbuj ponownie. NetHome Plus: klimatyzator nie odpowiada (3176)")
+	if r.ent(far).ID != "" || r.ent(b).State != "off" {
+		t.Error("nieudane połączenie zostawiło ślad")
+	}
+	fake(t, obj{"midea3": obj{"up": true}, "midea4": obj{"up": true}})
+	r.setup("midea", "pair", plus, "Połączono przez internet: Salon, Korytarz")
+	if x, y := r.ent(a), r.ent(b); x.State != "off" || x.Name != "Salon" || x.Link != "Przez internet" || x.Status != "Wyłączony, w pokoju 21,3°" || y.Link != "Lokalnie" {
+		t.Errorf("odczyt przez chmurę: %+v %+v", x, y)
+	}
+	for id, s := range map[string]string{a: "midea3", far: "midea4"} {
+		r.do(id, "mode:heat", "")
+		r.do(id, "level:temp", "21.5")
+		if x, g := r.ent(id), fake(t, nil)[s]; !strings.HasPrefix(x.Status, "Grzeje do 21,5°") || g["on"] != true || g["set"] != 21.5 || g["mode"] != 4.0 || g["hum"] != 55.0 {
+			t.Errorf("polecenie przez chmurę: %+v %v", x, g)
+		}
+	}
+	// Telefon zalogował się na to samo konto: panel loguje się ponownie i powtarza polecenie.
+	fake(t, obj{"mideacloud": obj{"session": "telefon"}})
+	r.do(a, "warmer", "")
+	if x := r.ent(a); !strings.HasPrefix(x.Status, "Grzeje do 22,5°") {
+		t.Errorf("po wygaśnięciu sesji: %+v", x)
+	}
+	// Chmura nie doczekała się potwierdzenia, ale polecenie doszło. Przełącznik nie może zadziałać dwa razy.
+	fake(t, obj{"mideacloud": obj{"silent": 1}})
+	r.do(a, "toggle", "")
+	r.do(a, "light", "")
+	if g := fake(t, nil)["midea3"]; g["on"] != false || g["display"] != false || r.ent(a).State != "off" {
+		t.Errorf("bez potwierdzenia: %v", g)
+	}
+	r.m.restart("midea")
+	r.until("po restarcie", func() bool { return r.ent(a).State == "off" && r.ent(far).State == "on" && r.ent(b).State == "off" })
+	// Po zmianie hasła panel próbuje raz, żeby nie zablokować konta.
+	fake(t, obj{"mideacloud": obj{"session": "", "pass": "Nowe"}, "calls": nil})
+	r.fails(a, "on", "NetHome Plus: zły e-mail albo hasło (3101)")
+	r.fails(far, "on", "NetHome Plus: zły e-mail albo hasło (3101)")
+	n := 0
+	for _, c := range fake(t, nil)[""]["calls"].([]any) {
+		if c == "nethome /v1/user/login" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("logowań ze złym hasłem: %d", n)
+	}
+	r.setup("midea", "pair", obj{"email": "jan+dom@example.com", "password": "Nowe"}, "Połączono przez internet: Salon, Korytarz")
+	r.do(a, "on", "")
+	r.setup("midea", "logout", nil, "Wylogowano")
+	if r.ent(far).ID != "" || r.ent(a).Status != "Czeka na logowanie" || r.ent(b).State != "off" {
+		t.Errorf("po wylogowaniu: %+v", r.ent(a))
+	}
+	// Gdy producent znów wyda klucz, panel wybiera sieć domową.
+	fake(t, obj{"mideacloud": obj{"nethome": true}})
+	r.setup("midea", "pair", obj{"email": "jan+dom@example.com", "password": "Nowe"}, "Połączono w sieci domowej: Salon. Połączono przez internet: Korytarz")
+	if r.ent(a).Link != "Lokalnie" || r.ent(far).Link != "Przez internet" {
+		t.Errorf("klucz z NetHome Plus: %+v", r.ent(a))
+	}
 }
 
 // Konto Smart Life łączy się kodem QR, bez przepisywania identyfikatorów i kluczy.
