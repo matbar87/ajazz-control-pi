@@ -518,5 +518,21 @@ export default {
  "Działa samodzielnie": "Works on its own",
  "Dołącz do niego": "Join it",
  "Nie widzę innych paneli w sieci. Nowy panel pojawi się tu sam i przy pierwszym uruchomieniu zapyta, czy dołączyć do tego.": "I cannot see other panels on the network. A new panel will appear here by itself and will ask on its first start whether to join this one.",
- "Dołącz po adresie": "Join by address"
+ "Dołącz po adresie": "Join by address",
+ "Wszystkie": "All",
+ "Filtry": "Filters",
+ "Wszystkie strony": "All pages",
+ "Pokaż wszystko": "Show all",
+ "Pokazuję {1} z {2}": "Showing {1} of {2}",
+ "Nic nie pasuje": "No matches",
+ "Szukaj urządzenia": "Search devices",
+ "Poza układem": "Not in layout",
+ "Do sterowania": "Controls",
+ "Odczyty": "Readings",
+ "Każdy moduł": "Any module",
+ "Szukaj modułu": "Search modules",
+ "Używane": "In use",
+ "Nieużywane": "Not in use",
+ "Do ustawienia": "To set up",
+ "Do aktualizacji": "Updates"
 };

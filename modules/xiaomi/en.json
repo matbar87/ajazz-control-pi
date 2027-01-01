@@ -102,5 +102,8 @@
  "Zaloguj się w nowej karcie. Po zalogowaniu urządzenia pojawią się tu same.": "Sign in in the new tab. After signing in the devices will appear here by themselves.",
  "dodane w aplikacji od nowa": "added again in the app",
  "klucz czujnika się zmienił, pobieram nowy": "the sensor key has changed, getting the new one",
+ "Słychać czujnik, ale klucz od Xiaomi nie pasuje": "The sensor is heard, but the key from Xiaomi does not fit",
+ "Słychać czujnik, czekam na odczyt. Sygnał {1} dBm": "The sensor is heard, waiting for a reading. Signal {1} dBm",
+ "Nasłuchuję czujnika. Pierwszy odczyt może przyjść po kilkunastu minutach": "Listening for the sensor. The first reading may take over ten minutes",
  "Nie słychać czujnika ani przez Bluetooth, ani przez bramkę Xiaomi": "The sensor cannot be heard over Bluetooth or through a Xiaomi gateway"
 }

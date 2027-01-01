@@ -477,6 +477,10 @@ func (r *Runtime) bind(settings map[string]any) {
 		})
 		context.AfterFunc(r.ctx, stop)
 		return stop
+	}, "eager": func(minutes float64) {
+		if r.pkg.Manifest.Permissions.BLE && minutes > 0 {
+			r.host.BLE.Eager(time.Duration(min(minutes, 30) * float64(time.Minute)))
+		}
 	}})
 	set("net", map[string]any{"tcp": r.tcp, "udp": r.udp, "alive": r.alive, "scan": r.scan, "addresses": r.addresses, "mdns": func(typ string, fn goja.Callable) func() {
 		r.throw(r.needLAN())

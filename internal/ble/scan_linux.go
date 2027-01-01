@@ -32,7 +32,7 @@ func load() {
 	}
 }
 
-func scan(stop <-chan struct{}, packet func([]byte)) error {
+func scan(stop <-chan struct{}, packet func([]byte), eager func() bool) error {
 	if _, err := os.Stat("/sys/class/bluetooth/hci0"); err != nil {
 		load()
 		for i := 0; i < 50; i++ { // układ dostaje najpierw swoje oprogramowanie
@@ -71,12 +71,20 @@ func scan(stop <-chan struct{}, packet func([]byte)) error {
 		return err
 	}
 	enable := func(on byte) error { _, err := unix.Write(fd, []byte{1, 0x0C, 0x20, 2, on, 0}); return err }
-	_ = enable(0)
-	// Nasłuch bierny przez 30 ms co 320 ms, bo Wi-Fi korzysta z tej samej anteny.
-	if _, err := unix.Write(fd, []byte{1, 0x0B, 0x20, 7, 0, 0x00, 0x02, 0x30, 0x00, 0, 0}); err != nil {
-		return err
+	// Nasłuch bierny przez 60 albo 160 ms co 320 ms, bo Wi-Fi korzysta z tej samej anteny.
+	begin := func(long bool) error {
+		_ = enable(0)
+		window := []byte{0x60, 0x00}
+		if long {
+			window = []byte{0x00, 0x01}
+		}
+		if _, err := unix.Write(fd, []byte{1, 0x0B, 0x20, 7, 0, 0x00, 0x02, window[0], window[1], 0, 0}); err != nil {
+			return err
+		}
+		return enable(1)
 	}
-	if err := enable(1); err != nil {
+	long := eager()
+	if err := begin(long); err != nil {
 		return err
 	}
 	defer enable(0)
@@ -86,6 +94,11 @@ func scan(stop <-chan struct{}, packet func([]byte)) error {
 		case <-stop:
 			return nil
 		default:
+		}
+		if want := eager(); want != long {
+			if long = want; begin(long) != nil {
+				return errors.New(lang.T("odbiornik zniknął"))
+			}
 		}
 		n, err := unix.Read(fd, buf)
 		switch {

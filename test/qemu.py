@@ -366,14 +366,16 @@ def bluetooth():
     """Moduł prosi o czujniki: system sam ładuje sterowniki Bluetooth i podaje ogłoszenia, a po wyłączeniu modułu przestaje."""
     p = Pi("bluetooth"); p.boot(); p.up(); p.login()
     m = {"manifest": {"id": "proba", "name": "Próba", "version": "1.0.0", "api": 1, "permissions": {"ble": True}},
-         "code": "module.exports={start(){ble.listen(0xFE95,(m,d,r)=>status(m+' '+bytes.hex(d)+' '+r))}}"}
+         "code": "module.exports={start(){let n=0;ble.listen(0xFE95,(m,d,r)=>{if(!n++)ble.eager(.1);status(m+' '+bytes.hex(d)+' '+r)})}}"}
     p.sh("mkdir -p /data/moduly/proba; cat >/data/moduly/proba/package.json <<'X'\n" + json.dumps(m) + "\nX\nsync"); p.off(); p.boot(); p.up()
     p.wait("sterowniki Bluetooth", lambda: "hci_uart" in p.sh("cat /proc/modules"), 20)
     p.sh("insmod /test/hci_vhci.ko; mknod /dev/vhci c 10 137 2>/dev/null; /test/atrapa bt 0201060716 95fe58585b05 >/run/bt 2>&1 &".replace("0716 95fe58585b05", "0916" + "95fe" + "58585b0550f4"[:12]))
     st = lambda: next(x["status"] for x in p.api("GET", "/api/modules") if x["id"] == "proba")
     try: p.wait("ogłoszenie w module", lambda: "a4c1383c4d5e 58585b0550f4 -60" in st(), 25)
     except SystemExit: print(st(), p.sh('cat /run/bt; dmesg | tail -n 5'), p.api('GET', '/api/log', raw=True).decode()[-600:]); raise
-    print(p.sh("cat /run/bt")); assert "00 00 02 30 00 00 00" in p.sh("cat /run/bt"), "nasłuch ma być bierny"
+    long, short = "00 00 02 00 01 00 00", "00 00 02 60 00 00 00"; heard = lambda: [w for w in re.findall(r"00 00 02 .. .. 00 00", p.sh("cat /run/bt"))]
+    try: p.wait("dłuższy nasłuch i powrót", lambda: heard() == [short, long, short], 20)
+    except SystemExit: print(p.sh("cat /run/bt")); raise
     p.api("POST", "/api/modules/proba/enable", {"on": False}); time.sleep(2); p.off()
 
 

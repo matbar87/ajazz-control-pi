@@ -144,6 +144,7 @@ heart scene clock key puzzle check alert`, a w *api 2* także `trash bus compute
 | `players.play(id, { url, type, title })`, `players.action(id, polecenie)` | *api 2*: odtwarza adres albo wydaje polecenie, np. `stop` |
 | `net.mdns('_usluga._tcp', s => …)` | wykrywanie: `s.name`, `s.ip`, `s.port`, `s.txt`; zwraca funkcję, która kończy szukanie |
 | `ble.listen(0xFE95, (mac, dane, rssi) => …)` | dane usługi z ogłoszeń Bluetooth; zwraca funkcję, która kończy odbiór |
+| `ble.eager(10)` | od systemu 2.1.1: przez 10 minut (najwyżej 30) słucha uważniej, gdy czujnik milczy. W starszym systemie tej funkcji nie ma |
 | `alert({ icon, big, text })` | miga na całym panelu do naciśnięcia czegokolwiek, najwyżej minutę |
 | `time.parts(ms, strefa)`, `time.from(rok, miesiąc, dzień, godz, min, s, strefa)` | data w strefie, np. `Europe/Warsaw`; pusty tekst to strefa użytkownika; `weekday` 0 to niedziela |
 | `time.mono()` | milisekundy, na które nie wpływa przestawienie zegara; po restarcie panelu liczą od nowa, a `time.boot` się zmienia |

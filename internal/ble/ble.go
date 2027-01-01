@@ -24,7 +24,24 @@ type Scanner struct {
 	next int
 	subs map[int]func(Advert)
 	stop chan struct{}
+	keen time.Time     // do kiedy słuchać przez większą część czasu
 	done chan struct{} // zamyka się, gdy ostatni nasłuch naprawdę się skończył
+}
+
+// Eager na pewien czas wydłuża nasłuch. Czujniki nadają odczyt co kilka minut i krótko, więc inaczej na pierwszy czeka się
+// nawet godzinę, ale stale dłuższy nasłuch spowalniałby Wi-Fi.
+func (s *Scanner) Eager(d time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if t := time.Now().Add(d); t.After(s.keen) {
+		s.keen = t
+	}
+}
+
+func (s *Scanner) eager() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return time.Now().Before(s.keen)
 }
 
 // Listen dodaje odbiorcę. Pierwszy uruchamia Bluetooth, odejście ostatniego kończy nasłuch.
@@ -64,7 +81,7 @@ var receive = scan // podmieniane w testach
 func (s *Scanner) run(stop chan struct{}) {
 	var last string
 	for {
-		err := receive(stop, s.Packet)
+		err := receive(stop, s.Packet, s.eager)
 		if err != nil && err.Error() != last {
 			last = err.Error()
 			log.Printf("Bluetooth: %v", err)

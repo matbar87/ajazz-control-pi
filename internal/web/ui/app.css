@@ -94,7 +94,7 @@ header .st{display:flex;align-items:center;gap:8px;font-size:14px;color:#C3CCD2}
 .insp{background:var(--card);padding:22px;display:flex;flex-direction:column;gap:16px;min-width:0}
 .right{background:var(--card);display:flex;flex-direction:column;min-width:0}.insp{flex:1}
 .save{position:sticky;bottom:0;background:var(--card);padding:10px 22px 16px;display:flex;gap:8px;z-index:5}.save .main{flex:1}.save .btn{padding:0 14px}
-.bar{display:none}.todo ul{list-style:none;margin:0;padding:0}.todo li{display:flex;align-items:center;gap:8px;padding:10px 0;border-top:1px solid #C6CED3}.todo li .grow{display:flex;flex-direction:column}
+.bar{display:none}details.todo{display:block}.todo ul{list-style:none;margin:0;padding:0}.todo li{display:flex;align-items:center;gap:8px;padding:10px 0;border-top:1px solid #C6CED3}.todo li .grow{display:flex;flex-direction:column}
 .key,.panel img{touch-action:pan-y;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}.key img{pointer-events:none}.panel{-webkit-user-select:none;user-select:none}
 .ghost{position:fixed;left:0;top:0;width:92px;height:92px;border-radius:9px;opacity:.9;box-shadow:0 8px 24px #0008;pointer-events:none;z-index:30}.dragging{cursor:grabbing}
 .seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:6px}
@@ -116,6 +116,8 @@ details summary{cursor:pointer;font-weight:600;min-height:38px;display:flex;alig
 details summary::before{content:'';border:5px solid transparent;border-left:7px solid var(--dim);border-right:0}details[open] summary::before{transform:rotate(90deg)}
 hr{border:0;border-top:1px solid #C6CED3;margin:0;width:100%}
 /* listy */
+.find{display:flex;gap:8px}.find input,.find select{min-height:46px;min-width:0;border:1.5px solid var(--line);border-radius:6px;padding:0 12px;font-size:16px;background:#fff}.find input{flex:3 1 0}.find select{flex:2 1 0;max-width:280px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:-10px}.chips button{min-height:42px;border:0;border-radius:21px;background:#DCE2E6;font-weight:600;font-size:15px;cursor:pointer;padding:0 16px;white-space:nowrap}.chips [aria-pressed=true]{background:var(--dark);color:#fff}
 .tw{overflow-x:auto;border-radius:10px;background:var(--card)}
 table{border-collapse:collapse;width:100%;min-width:760px}
 th,td{padding:11px 18px;text-align:left;border-bottom:1px solid #C6CED3}
@@ -147,7 +149,7 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;max-heig
 .pane .bar{display:flex;position:sticky;top:0;z-index:2;background:var(--card);margin:0 -22px;padding:10px 22px;border-bottom:1px solid #C6CED3}.insp.pane,.shop .pane.pane{padding:0 22px 96px}
 .bar .btn::before{content:'';display:inline-block;width:8px;height:8px;border:solid currentColor;border-width:0 0 2px 2px;transform:rotate(45deg);margin:0 8px 1px 2px}
 .save{display:none;position:fixed;right:0;bottom:0;width:min(440px,100%);padding:10px 16px;box-shadow:0 -4px 20px #0003;z-index:12}.save.dirty{display:flex}.edit{padding-bottom:76px}#toast{bottom:86px}}
-@media(pointer:coarse){.btn.small,.seg button,.item,.add{min-height:44px}.sw button,.sw .own{width:44px;height:44px}.sw .auto{width:auto;height:44px}details summary,.check{min-height:44px}}
+@media(pointer:coarse){.btn.small,.seg button,.item,.add,.chips button{min-height:44px}.sw button,.sw .own{width:44px;height:44px}.sw .auto{width:auto;height:44px}details summary,.check{min-height:44px}}
 @media(max-width:820px){.edit{grid-template-columns:minmax(0,1fr)}.stage{padding:16px;gap:16px}.wrap{padding:20px 16px 40px}.card,.insp{padding:18px 16px}
 header{padding:10px 12px;gap:4px 12px}header .st{margin-left:auto}header nav{flex:1 0 100%;order:1;flex-wrap:nowrap;justify-content:space-between;gap:2px}header nav a{padding:0 clamp(6px,2.6vw,14px)}
 .sheet{overflow:hidden}.sheet header,.sheet .side,.sheet .stage,.sheet .mods{visibility:hidden}
@@ -155,11 +157,13 @@ header{padding:10px 12px;gap:4px 12px}header .st{margin-left:auto}header nav{fle
 .edit{align-content:start}.side{display:contents}.pages,.more{padding:12px 16px;flex-flow:row wrap;align-items:center}.more{order:2}.more h2{flex:1 0 100%}.pages h2{display:none}.item.sub{margin-left:0;min-height:44px}.item,.add{padding:0 14px}.stage{order:1}
 .stage h1{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;white-space:nowrap}
 .mod{min-height:0;padding:14px 16px;gap:4px}.mod[aria-pressed=true]{box-shadow:none}.pane .bar{margin:0 -16px;padding:10px 16px}.insp.pane,.shop .pane.pane{padding:0 16px 96px}
+/* szukanie zostaje na górze, a filtry przewijają się w bok */
+.find{position:sticky;top:0;z-index:4;background:var(--ground);margin:0 -16px;padding:8px 16px}.chips{flex-wrap:nowrap;overflow-x:auto;margin:-14px -16px 0;padding:2px 16px 6px;scrollbar-width:none}.chips button{flex:none;padding:0 14px}
 /* tabela urządzeń jako karty */
 .tw{background:none;overflow:visible}table{min-width:0}table,tbody,th,td{display:block}thead{display:none}tbody{display:flex;flex-direction:column;gap:10px}
 tbody tr{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;background:var(--card);border-radius:10px;padding:14px 16px}tbody tr>*{padding:0;border:0}
 tbody th{flex:1 0 100%;font-size:17px}tbody tr::after{content:'';flex:1 0 100%;order:1}tbody td.on,tbody td:last-child{order:2}tbody td:empty{display:none}tbody td:nth-child(2),tbody td:nth-child(3){color:var(--dim)}tbody td:nth-child(4){margin-left:auto}
-tbody td.on{margin-top:6px}tbody tr:not(.loose) td.on{flex:1 0 100%}tbody tr:not(.loose) td.on::before{content:'Strona: ';color:var(--dim)}tbody td:last-child{margin-top:6px}
+tbody td.on{margin-top:6px}tbody tr:not(.loose) td.on{flex:1 0 100%}tbody tr:not(.loose) td.on .row::before{content:'Strona: ';color:var(--dim)}.on .row{gap:4px 8px}tbody td:last-child{margin-top:6px}
 /* panel zajmuje szerokość telefonu, a trzy pokrętła stoją obok siebie */
 .scroll{width:100%;padding:0;overflow:visible}.panel{width:100%;max-width:420px;height:auto;margin:0 auto;flex-direction:column;gap:22px;padding:18px;border-radius:20px}.lcd{width:100%;gap:18px}
 .keys,.rounds{grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.key,.key img{width:100%;height:auto;aspect-ratio:1}.ctl span:not(.knob,.round){max-width:100%}

@@ -822,6 +822,44 @@ function sceneForm() {
       h('button.btn.small.danger', { type: 'button', onclick: () => change(() => { layout.scenes.splice(sel.i, 1); sel = { t: 'k', i: 0 }; }) }, tr('Usuń scenę')))];
 }
 
+// ---- szukanie na długich listach ----
+const plain = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replaceAll('\u0142', 'l'); // „zarowka” znajduje „Żarówka”
+const finds = {}; // zostaje po przejściu na inną zakładkę
+// Pole szukania i przyciski filtrów [id, napis, warunek]. hits(lista, tekst) zwraca to, co pasuje; group to dodatkowa lista wyboru.
+function finder(name, label, filters, draw, group) {
+  const at = finds[name] = finds[name] || { q: '', f: '', g: '' };
+  // Po zmianie wyniki zaczynają się pod polem, także gdy lista była przewinięta.
+  const go = () => { draw(); const up = tags.getBoundingClientRect().top - bar.getBoundingClientRect().bottom; if (up < 0) scrollBy(0, up - 12); };
+  const box = h('input', { type: 'search', value: at.q, placeholder: label, 'aria-label': label, enterkeyhint: 'search', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', oninput: () => { at.q = box.value; go(); }, onkeydown: e => e.key === 'Enter' && box.blur() });
+  const pick = group && h('select', { 'aria-label': group.label, onchange: () => { at.g = pick.value; go(); } }), bar = h('div.find', null, box, pick);
+  const chips = [['', tr('Wszystkie')], ...filters].map(([id, text, test]) => ({ id, text, test, b: h('button', { type: 'button', onclick: () => { at.f = id; go(); } }) }));
+  const said = h('span', { role: 'status' }), sum = h('div.row.between', { hidden: true }, said, h('button.btn.small', { type: 'button', onclick: () => { at.q = at.f = at.g = box.value = ''; go(); } }, tr('Pokaż wszystko')));
+  const tags = h('div.chips', { role: 'group', 'aria-label': tr('Filtry') }, chips.map(c => c.b));
+  let groups = '';
+  const hits = (list, text) => {
+    bar.hidden = tags.hidden = !list.length;
+    if (group) {
+      const all = [...new Set(list.map(group.of))].sort((a, b) => a.localeCompare(b, lang)), key = all.join('|');
+      if (at.g && !all.includes(at.g)) at.g = '';
+      if (key !== groups) { groups = key; put(pick, h('option', { value: '' }, group.all), all.map(g => h('option', { value: g }, g))); }
+      pick.value = at.g; pick.hidden = all.length < 2;
+    }
+    const words = plain(at.q).split(/\s+/).filter(Boolean);
+    const some = list.filter(x => { if (at.g && group.of(x) !== at.g) return false; const t = plain(text(x)); return words.every(w => t.includes(w)); });
+    let out = some;
+    for (const c of chips) {
+      const l = c.test ? some.filter(c.test) : some, on = c.id === at.f;
+      if (on) out = l;
+      c.b.textContent = `${c.text} ${l.length}`; c.b.setAttribute('aria-pressed', String(on)); c.b.hidden = !on && !!c.id && !l.length;
+    }
+    sum.hidden = !list.length || !(words.length || at.f || at.g);
+    const t = out.length ? tr`Pokazuję ${out.length} z ${list.length}` : tr('Nic nie pasuje');
+    if (said.textContent !== t) said.textContent = t;
+    return out;
+  };
+  return { bar, tags, sum, hits };
+}
+
 // ---- urządzenia ----
 const song = e => e.detail === tr('playlista') || e.detail === tr('ulubione Sonos');
 const toggler = e => (e.actions || []).some(a => a.id === 'toggle') && e.state !== 'offline' ? act(tr('Przełącz'), 'small', () => api('POST', 'do', { entity: e.id, do: 'toggle' }), { 'aria-label': tr('Przełącz: ') + e.name }) : null;
@@ -845,20 +883,28 @@ function devicesOf(id, changed) {
 function drawDevices() {
   const body = h('tbody'), bands = h('div.col'), empty = h('p.dim', null, tr('Nie znalazłem jeszcze żadnych urządzeń. Włącz i ustaw moduły w '), h('a', { href: '#sklep' }, tr('Sklepie')), '.');
   let last = '';
+  // Urządzenie bywa na klawiszu, pod pokrętłem, pod przyciskiem i na wygaszaczu.
+  const uses = (p, id) => [p.keys, p.knobs, p.rounds].some(l => (l || []).some(x => x && (x.entity === id || [x.press, x.hold, x.turn, (x.turn || {}).left, (x.turn || {}).right].some(a => a && a.entity === id))));
+  const keyed = e => layout.pages.some(p => p.keys.some(k => k && k.entity === e.id));
+  const where = e => layout.pages.filter(p => uses(p, e.id)).map(pageName).concat(uses(layout, e.id) ? tr('Wszystkie strony') : [], layout.saver && uses(layout.saver, e.id) ? tr('Wygaszacz') : []).join(', ');
+  const find = finder('urzadzenia', tr('Szukaj urządzenia'), [['off', tr('Niedostępne'), e => e.state === 'offline'], ['loose', tr('Poza układem'), e => !where(e)], ['dev', tr('Do sterowania'), e => e.kind !== 'value'], ['value', tr('Odczyty'), e => e.kind === 'value']],
+    () => fill(), { label: tr('Moduł'), all: tr('Każdy moduł'), of: e => modName(e.id) });
   const fill = () => {
-    const list = ents.filter(e => MODULE(e.id) !== 'core' && !song(e))
+    const all = ents.filter(e => MODULE(e.id) !== 'core' && !song(e))
       .sort((a, b) => (a.kind === 'value') - (b.kind === 'value')); // najpierw urządzenia, potem same odczyty
-    const key = JSON.stringify(list);
+    const list = find.hits(all, e => [e.name, e.orig, e.detail, e.label, modName(e.id), e.link, where(e)].filter(Boolean).join(' '));
+    empty.hidden = all.length > 0; table.hidden = !list.length;
+    const key = JSON.stringify(list.map(e => [e, where(e)]));
     if (key === last) return;
     last = key;
-    empty.hidden = list.length > 0;
     put(body, ...list.map(e => {
-      const on = layout.pages.filter(p => p.keys.some(k => k && k.entity === e.id)).map(pageName).join(', ');
-      return h('tr', { class: on ? '' : 'loose' }, h('th', { scope: 'row' }, e.name, ' ', h('span.dim', { style: 'font-weight:500' }, e.orig || e.detail || '')), h('td', null, modName(e.id)), h('td', null, e.link || ''),
-        h('td', null, h('span.tag', { class: e.state }, e.status || '')), h('td.on', null, on || h('button.btn.small', { type: 'button', onclick: () => place(e) }, tr('Dodaj do układu'))),
+      const on = where(e);
+      return h('tr', { class: keyed(e) ? '' : 'loose' }, h('th', { scope: 'row' }, e.name, ' ', h('span.dim', { style: 'font-weight:500' }, e.orig || e.detail || '')), h('td', null, modName(e.id)), h('td', null, e.link || ''),
+        h('td', null, h('span.tag', { class: e.state }, e.status || '')), h('td.on', null, h('div.row', null, on && h('span', null, on), !keyed(e) && h('button.btn.small', { type: 'button', onclick: () => place(e) }, tr('Dodaj do układu')))),
         h('td', null, h('div.row', { style: 'flex-wrap:nowrap' }, act(tr('Zmień nazwę'), 'small', () => rename(e)), toggler(e))));
     }));
   };
+  const table = h('div.tw', null, h('table', null, h('thead', null, h('tr', null, [tr('Nazwa'), tr('Moduł'), tr('Połączenie'), tr('Stan'), tr('Strona'), ''].map(t => h('th', { scope: 'col' }, t)))), body));
   live.push(fill);
   let opened, drawn = '';
   const drawBands = () => {
@@ -874,8 +920,7 @@ function drawDevices() {
   live.push(drawBands);
   const reload = async () => { mods = await api('GET', 'modules'); drawBands(); };
   reload().catch(() => {});
-  return h('main.wrap', null, h('div.row.between', null, h('h1', null, tr('Urządzenia')), act(tr('Odśwież'), 'small', reload)), bands,
-    h('div.tw', null, h('table', null, h('thead', null, h('tr', null, [tr('Nazwa'), tr('Moduł'), tr('Połączenie'), tr('Stan'), tr('Strona'), ''].map(t => h('th', { scope: 'col' }, t)))), body)), empty);
+  return h('main.wrap', null, h('div.row.between', null, h('h1', null, tr('Urządzenia')), act(tr('Odśwież'), 'small', reload)), bands, find.bar, find.tags, find.sum, table, empty);
 }
 async function rename(e) {
   const n = prompt(tr`Nowa nazwa. Puste pole przywraca nazwę „${e.orig || e.name}”.`, e.name);
@@ -902,12 +947,16 @@ function drawShop() {
   let marks = {}, shown = '';
   // Stan modułów zmienia się też bez udziału tej strony, na przykład po zgodzie w aplikacji na telefonie.
   const mark = () => { for (const m of mods) if (marks[m.id]) { marks[m.id].textContent = !m.enabled ? tr('Wyłączony') : m.status || tr('Działa'); marks[m.id].className = 'stt' + (!m.enabled ? '' : m.busy ? ' wait' : m.ok ? '' : ' err'); } };
-  live.push(() => { const key = mods.map(m => m.id + m.enabled + m.version).join(); if (shown && key !== shown) fill(); mark(); });
+  live.push(() => { if (shown && sig() !== shown) fill(); mark(); });
   const list = () => mods.concat((store || []).filter(s => !mods.some(m => m.id === s.id)).map(s => ({ ...s, away: true })));
+  const update = m => !m.away && (store || []).find(s => s.id === m.id && newer(s.version, m.version));
+  const todo = m => !m.away && m.enabled && !m.ok && !m.busy;
+  const sig = () => mods.map(m => m.id + m.enabled + m.version + todo(m)).join(); // od tego zależy, co widać po filtrowaniu
+  const find = finder('sklep', tr('Szukaj modułu'), [['used', tr('Używane'), m => !m.away && m.enabled], ['todo', tr('Do ustawienia'), todo], ['up', tr('Do aktualizacji'), update], ['free', tr('Nieużywane'), m => m.away || !m.enabled]], () => fill());
   const fill = () => {
     note.textContent = store ? tr('Moduły pochodzą z publicznego repozytorium na GitHubie.') : storeErr ? tr('Sklep jest niedostępny: ') + storeErr + tr('. Moduły dostarczone z systemem działają normalnie.') : tr('Sprawdzam sklep…');
-    marks = {}; shown = mods.map(m => m.id + m.enabled + m.version).join();
-    put(grid, ...list().map(m => h('button.mod', { type: 'button', class: m.away || !m.enabled ? 'away' : '', 'aria-pressed': String(m.id === shopSel), onclick: () => { shopSel = m.id; sessionStorage.setItem('modul', m.id); fill(); detail(); aside.scrollTop = 0; openSheet(); } },
+    marks = {}; shown = sig();
+    put(grid, ...find.hits(list(), m => [m.id, m.name, m.description, m.about].filter(Boolean).join(' ')).map(m => h('button.mod', { type: 'button', class: m.away || !m.enabled ? 'away' : '', 'aria-pressed': String(m.id === shopSel), onclick: () => { shopSel = m.id; sessionStorage.setItem('modul', m.id); fill(); detail(); aside.scrollTop = 0; openSheet(); } },
       h('div.row', null, h('img', { alt: '', width: 40, height: 40, style: 'border-radius:7px', src: '/api/key.png?' + new URLSearchParams({ look: JSON.stringify({ icon: m.icon || 'puzzle', state: m.away || !m.enabled ? 'off' : 'on' }), size: 80 }) }), h('h3', null, m.name)),
       h('span', null, m.description), marks[m.id] = h('span.stt', null, tr('Do pobrania')))));
     mark();
@@ -919,7 +968,7 @@ function drawShop() {
     const m = list().find(x => x.id === shopSel) || list()[0];
     if (!m) return;
     shopSel = m.id;
-    const up = store && store.find(s => s.id === m.id && !m.away && newer(s.version, m.version));
+    const up = update(m);
     const spin = h('span.spin', { 'aria-hidden': 'true' }), said = h('span'), state = h('div.run', { role: 'status' }, spin, said), needs = m.needs && h('div', null, h('h3', null, tr('Czego potrzebuje')), h('p', null, m.needs));
     const status = () => {
       const x = mods.find(y => y.id === m.id) || {};
@@ -962,7 +1011,7 @@ function drawShop() {
   fill(); detail();
   if (!store) api('GET', 'store').then(s => { store = s; storeErr = ''; }, e => { storeErr = e.message[0].toLowerCase() + e.message.slice(1); }).then(() => { if (tab === 'sklep') { fill(); if (store && store.some(s => !mods.some(m => m.id === s.id))) return; } });
   refresh().catch(() => {});
-  return h('main.wrap', null, h('div', null, h('h1', null, tr('Sklep z modułami')), note), h('div.shop', null, grid, aside));
+  return h('main.wrap', null, h('div', null, h('h1', null, tr('Sklep z modułami')), note), find.bar, find.tags, find.sum, h('div.shop', null, grid, aside));
 }
 const newer = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i]; return false; };
 

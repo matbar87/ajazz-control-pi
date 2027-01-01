@@ -867,12 +867,38 @@ func TestXiaomi(t *testing.T) {
 	}
 	// Czujnik dodany w aplikacji od nowa ma inny numer i klucz, a na klawiszach zostaje ten sam.
 	fake(t, obj{"mi": obj{"bkey": "00112233445566778899aabbccddeeff"}})
-	fake(t, obj{"mi": obj{"sensor": obj{"did": "blt.3.5yyy", "mac": "A4:C1:38:00:00:00"}}}) // usunięty z konta
+	fake(t, obj{"mi": obj{"sensor": obj{"did": "blt.3.5yyy", "mac": "A4:C1:38:00:00:00", "v": obj{}}}}) // usunięty z konta
 	if _, err := r.m.Setup("xiaomi", "refresh", nil); err != nil {
 		t.Error(err)
 	}
 	r.until("usunięty czujnik", func() bool { return r.ent(temp).Name == "" })
-	fake(t, obj{"mi": obj{"sensor": obj{"did": "blt.3.9zzz", "mac": "A4:C1:38:02:83:F4"}}})
+	// Milczący czujnik mówi, czy panel go słyszy: najpierw nic, potem znak życia bez odczytu, potem szyfr do innego klucza.
+	const mute = "xiaomi:blt.3.5yyy.t"
+	hear := func(data string) {
+		b := []byte("\x04\x3e\x00\x02\x01\x00\x00\x00\x00\x00\x38\xc1\xa4\x00\x00\x16\x95\xfe" + data + "\xb0")
+		b[2], b[13], b[14] = byte(len(b)-3), byte(len(b)-15), byte(len(b)-16)
+		r.m.Host.BLE.Packet(b)
+	}
+	r.until("nasłuch", func() bool {
+		x := r.ent(mute)
+		return x.State == "offline" && strings.HasPrefix(x.Status, "Nasłuchuję")
+	})
+	hear("\x10\x58\x5b\x05\x01\x00\x00\x00\x38\xc1\xa4")
+	r.until("słychać", func() bool { return r.ent(mute).Status == "Słychać czujnik, czekam na odczyt. Sygnał -80 dBm" })
+	hear("\x58\x58\x5b\x05\x02\x00\x00\x00\x38\xc1\xa4\x95\xef\x58\x76\x3c\x26\x00\x00\x97\xe2\xab\xb5")
+	r.until("zły klucz", func() bool { return strings.HasSuffix(r.ent(mute).Status, "klucz od Xiaomi nie pasuje") })
+	// Po ponownym uruchomieniu widać ostatni odczyt.
+	_ = r.m.Enable("xiaomi", false)
+	d := r.m.Host.Load("xiaomi")
+	d["last"] = obj{"blt.3.1abc": obj{"v": obj{"temperature": 1}, "seen": time.Now().Add(48 * time.Hour).UnixMilli()}, "blt.3.5yyy": obj{"v": obj{"temperature": 12.3}, "seen": time.Now().Add(-20 * time.Minute).UnixMilli(), "via": "ble"}}
+	if err := r.m.Host.Save("xiaomi", d); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.m.Enable("xiaomi", true); err != nil {
+		t.Fatal(err)
+	}
+	r.until("zapamiętany odczyt", func() bool { x := r.ent(mute); return x.Big == "12,3°" && x.Link == "Bluetooth" })
+	fake(t, obj{"mi": obj{"sensor": obj{"did": "blt.3.9zzz", "mac": "A4:C1:38:02:83:F4", "v": obj{"2.1": -3.4, "2.2": 51, "3.1": 90}}}})
 	if _, err := r.m.Setup("xiaomi", "refresh", nil); err != nil {
 		t.Error(err)
 	}

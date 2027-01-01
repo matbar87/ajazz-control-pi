@@ -28,7 +28,7 @@ func TestRestart(t *testing.T) {
 	old := receive
 	defer func() { receive = old }()
 	log := make(chan string, 10)
-	receive = func(stop <-chan struct{}, _ func([]byte)) error {
+	receive = func(stop <-chan struct{}, _ func([]byte), _ func() bool) error {
 		log <- "włącz"
 		<-stop
 		time.Sleep(50 * time.Millisecond)
@@ -47,4 +47,16 @@ func TestRestart(t *testing.T) {
 	}
 	stop()
 	<-log
+}
+
+func TestEager(t *testing.T) {
+	s := &Scanner{}
+	if s.eager() {
+		t.Error("długi nasłuch bez prośby")
+	}
+	s.Eager(time.Hour)
+	s.Eager(time.Nanosecond) // krótsza prośba nie skraca dłuższej
+	if !s.eager() {
+		t.Error("krótki nasłuch mimo prośby")
+	}
 }
