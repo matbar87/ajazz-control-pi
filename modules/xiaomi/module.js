@@ -17,7 +17,7 @@ const local = {};                       // did → {id, ts, at, dead}
 let failed = '', login = 0;
 // Czujniki odzywają się rzadko, więc po ponownym uruchomieniu panelu widać ich ostatni odczyt.
 let last = store.get('last') || {};     // numer na klawiszach → {v, seen, ble, via}
-for (const k in last) state[k] = { v: last[k].v || {}, hold: {}, seen: last[k].seen || 0, ble: last[k].ble || 0, via: last[k].via, born: time.mono() };
+for (const k in last) state[k] = { v: last[k].v || {}, at: last[k].at || {}, hold: {}, seen: last[k].seen || 0, ble: last[k].ble || 0, via: last[k].via, born: time.mono() };
 
 // ---- opisy modeli wbudowane, żeby najczęstsze urządzenia działały bez pobierania ----
 const MAPS = {
@@ -140,10 +140,10 @@ async function loadDevices() {
     if (d.mac) ids[d.mac] = was;
     if (d.id && !old.did) log(d.name + ': ' + tr('dodane w aplikacji od nowa'));
     d.key = old.key; d.map = await mapFor(d);
-    if (/^blt\./.test(d.did) && (!d.key || !since(st(eid(d)).ble, 3600000))) try { d.key = (await cloud(d.region, 'v2/device/blt_get_beaconkey', { did: d.did, pdid: 1 })).beaconkey || d.key; } catch (e) { log(tr('klucz czujnika:'), e.message); }
+    if (isBlt(d) && (!d.key || !since(st(eid(d)).ble, 3600000))) try { d.key = (await cloud(d.region, 'v2/device/blt_get_beaconkey', { did: d.did, pdid: 1 })).beaconkey || d.key; } catch (e) { log(tr('klucz czujnika:'), e.message); }
   }
   if (!auth || mine && mine.userId !== auth.userId) return;
-  const fresh = out.some(d => /^blt\./.test(d.did) && !devices.some(x => x.did === d.did));
+  const fresh = out.some(d => isBlt(d) && !devices.some(x => x.did === d.did));
   devices = out.filter(d => d.map && Object.keys(d.map.prop).length);
   store.set('devices', devices); store.set('ids', ids);
   listen(); if (fresh) eager(20);
@@ -192,7 +192,7 @@ async function lan(d, method, params) {
 
 // ---- odczyt i polecenia ----
 const eid = d => d.id || d.did; // tak urządzenie nazywa się na klawiszach
-const st = did => state[did] = state[did] || { v: {}, hold: {}, seen: 0, ble: 0, born: time.mono() };
+const st = did => state[did] = state[did] || { v: {}, at: {}, hold: {}, seen: 0, ble: 0, born: time.mono() };
 const good = r => r && (r.code === 0 || r.code === undefined) && r.value !== undefined;
 function take(d, list, via) {
   const s = st(eid(d)), names = Object.keys(d.map.prop);
@@ -201,7 +201,7 @@ function take(d, list, via) {
     const n = names.find(k => d.map.prop[k][0] === r.siid && d.map.prop[k][1] === r.piid);
     if (!n || !good(r)) continue;
     any = true;
-    if (!(s.hold[n] > now()) && !(since(s.ble, 1800000) && (n === 'temperature' || n === 'humidity'))) s.v[n] = r.value;
+    if (!(s.hold[n] > now()) && !(since(s.ble, 1800000) && (n === 'temperature' || n === 'humidity'))) { s.v[n] = r.value; s.at[n] = now(); }
   }
   if (any) { s.seen = now(); s.via = via; }
   return any;
@@ -226,6 +226,10 @@ async function poll(which) {
     } catch (e) { failed = String(e.message || e); }
   }
   publish();
+  const mute = rest.filter(d => isBlt(d) && sensor(d) && !since(st(eid(d)).at.temperature || 0, 600000)); // część czujników za bramką na zwykłe pytanie nie odpowiada
+  if (!mute.length || !auth) return;
+  await Promise.all(mute.map(gateway));
+  publish();
 }
 async function either(d, method, path, one, params) { // jedno polecenie dwiema drogami
   let r, said = null;
@@ -246,7 +250,70 @@ async function act(d, name) {
   await either(d, 'action', 'action', p, p);
 }
 
+// ---- czujniki za bramką Bluetooth, np. w kamerze ----
+// Chmura trzyma ich odczyty tak, jak nadał je czujnik: pod dziesiętnym numerem rodzaju i szesnastkowo, np. 4100 → ["d100"].
+// Nowsze modele zapisują je pod numerami z opisu modelu. Który sposób działa, okazuje się za pierwszym razem.
+const QUIET = 10800000; // czujnik odzywa się rzadziej, gdy temperatura stoi w miejscu
+const isBlt = d => /^blt\./.test(d.did);
+const KINDS = { temperature: [0x1004, 0x100D, 0x4C01, 0x4801], humidity: [0x1006, 0x100D, 0x4C02, 0x4C08, 0x4802, 0x4808], battery: [0x100A, 0x4C03, 0x4803] };
+async function history(d, name, key) { // najnowszy zapis spod key: {at, v}
+  const sec = Math.floor(now() / 1000);
+  const list = await cloud(d.region, 'user/get_user_device_data', { did: d.did, key: String(key), type: 'prop', time_start: sec - 7 * 86400, time_end: sec + 60, limit: 5 });
+  let best = null;
+  for (const x of Array.isArray(list) ? list : []) {
+    const at = Math.min(+x.time * 1000, now()); // zegar panelu bywa trochę spóźniony
+    if (!(at > 0) || best && best.at >= at) continue;
+    const text = String(x.value);
+    let v;
+    if (typeof key === 'number') { const hex = /^\W*((?:[0-9a-f]{2})+)\W*$/i.exec(text); if (hex) v = decode(key, bytes.fromHex(hex[1]))[name]; }
+    else { const n = /^\W*?(-?\d+(?:\.\d+)?)\W*$/.exec(text); if (n) v = +n[1]; }
+    if (Number.isFinite(v)) best = { at, v };
+  }
+  return best;
+}
+async function gateway(d) {
+  const s = st(eid(d)), keys = s.keys = s.keys || {}, next = s.next = s.next || {}, t = time.mono();
+  if (s.asking) return;
+  s.asking = true;
+  try {
+    for (const name of ['temperature', 'humidity', 'battery']) {
+      const p = d.map.prop[name], slow = name === 'battery';
+      if (!p || next[name] > t) continue;
+      const fresh = x => x && (slow || since(x.at, QUIET));
+      let got = null, error = '';
+      for (const key of keys[name] ? [keys[name]] : KINDS[name].concat(p.join('.'))) {
+        let x = null;
+        try { x = await history(d, name, key); } catch (e) { error = String(e.message || e); if (!auth) return; if (time.mono() > t + 30000) break; }
+        if (x && !(got && got.at >= x.at)) { got = x; keys[name] = key; }
+        if (fresh(got)) break;
+      }
+      if (!fresh(got) && !error) delete keys[name]; // następnym razem sprawdzi wszystkie
+      // Bateria zmienia się powoli, a gdy bramka nie ma nic nowego, nie warto pytać co dwie minuty.
+      next[name] = t + (fresh(got) ? slow ? 3600000 : 0 : error ? 300000 : 600000);
+      if (!slow) { s.hub = fresh(got) ? '' : error; if (got) s.last = Math.max(s.last || 0, got.at); }
+      if (!fresh(got)) continue;
+      if (!slow && (got.at > s.seen || !since(s.seen, 5400000))) { s.seen = since(s.seen, QUIET) ? Math.max(s.seen, got.at) : got.at; s.via = 'hub'; }
+      if (since(s.at[name] || 0, now()) && s.at[name] >= got.at) continue; // jest już nowszy, np. z Bluetooth
+      s.v[name] = got.v; s.at[name] = got.at;
+    }
+  } finally { s.asking = false; }
+}
+
 // ---- czujniki przez Bluetooth (MiBeacon) ----
+// rodzaj odczytu i jego bajty → {nazwa: wartość}
+function decode(id, x) {
+  if (!(x.length >= SIZES[id])) return {};
+  const u = x[0] | x[1] << 8, f32 = () => new DataView(Uint8Array.from(x).buffer).getFloat32(0, true);
+  switch (id) {
+    case 0x1004: return { temperature: (u << 16 >> 16) / 10 };
+    case 0x1006: return { humidity: u / 10 };
+    case 0x100D: return { temperature: (u << 16 >> 16) / 10, humidity: (x[2] | x[3] << 8) / 10 };
+    case 0x4801: case 0x4C01: return { temperature: f32() }; // nowsze czujniki
+    case 0x4808: case 0x4C08: return { humidity: f32() };
+    case 0x4802: case 0x4C02: return { humidity: x[0] };
+  }
+  return { battery: x[0] };
+}
 const SIZES = { 0x1004: 2, 0x1006: 2, 0x100A: 1, 0x100D: 4, 0x4801: 4, 0x4802: 1, 0x4803: 1, 0x4808: 4, 0x4C01: 4, 0x4C02: 1, 0x4C03: 1, 0x4C08: 4 }; // rodzaj odczytu → najmniej bajtów
 function newKey(d) { // czujnik słychać, ale klucz nie pasuje, bo dodano go w aplikacji od nowa
   const s = st(eid(d));
@@ -276,17 +343,10 @@ function onBeacon(mac, b, rssi) {
     try { p = crypto.ccmDecrypt(bytes.fromHex(d.key), bytes.concat(addr, b.slice(2, 5), b.slice(n - 7, n - 4)), bytes.concat(b.slice(i, n - 7), b.slice(n - 4)), bytes.from([0x11]), 4); } catch (e) { s.locked = true; return newKey(d); }
   }
   s.locked = false;
-  const f32 = x => new DataView(Uint8Array.from(x).buffer).getFloat32(0, true);
   for (let k = 0; k + 3 <= p.length; k += 3 + p[k + 2]) {
     const id = p[k] | p[k + 1] << 8, x = p.slice(k + 3, k + 3 + p[k + 2]), u = x[0] | x[1] << 8;
     if (x.length < (SIZES[id] || p[k + 2])) break;
-    if (id === 0x1004 || id === 0x100D) s.v.temperature = (u << 16 >> 16) / 10;
-    if (id === 0x1006) s.v.humidity = u / 10;
-    if (id === 0x100D) s.v.humidity = (x[2] | x[3] << 8) / 10;
-    if (id === 0x4801 || id === 0x4C01) s.v.temperature = f32(x); // nowsze czujniki
-    if (id === 0x4808 || id === 0x4C08) s.v.humidity = f32(x);
-    if (id === 0x4802 || id === 0x4C02) s.v.humidity = x[0];
-    if (id === 0x100A || id === 0x4803 || id === 0x4C03) s.v.battery = x[0];
+    if (SIZES[id]) { const v = decode(id, x); Object.assign(s.v, v); for (const n in v) s.at[n] = now(); }
     if (SIZES[id]) { s.seen = s.ble = now(); s.via = 'ble'; }
   }
   publish();
@@ -297,17 +357,20 @@ let ears = null;
 const quiet = () => devices.some(d => sensor(d) && !alive(d, st(eid(d))));
 const eager = min => { if (ears && ble.eager) ble.eager(min); }; // starszy system tego nie umie
 function listen() {
-  if (ears || settings.ble === false || !devices.some(d => /^blt\./.test(d.did))) return;
+  if (ears || settings.ble === false || !devices.some(d => isBlt(d))) return;
   ears = ble.listen(0xFE95, onBeacon); eager(20);
 }
+const ago = t => { const m = Math.max(1, Math.round((now() - t) / 60000)); return m < 120 ? tr`${m} min temu` : m < 2880 ? tr`${Math.round(m / 60)} godz. temu` : tr`${Math.round(m / 1440)} dni temu`; };
 function silence(d, s) { // dlaczego nie ma odczytu
-  if (!/^blt\./.test(d.did) || !ears) return tr('Nie słychać czujnika ani przez Bluetooth, ani przez bramkę Xiaomi');
-  if (s.heard > time.mono() - 900000) return s.locked ? tr('Słychać czujnik, ale klucz od Xiaomi nie pasuje') : tr`Słychać czujnik, czekam na odczyt. Sygnał ${s.rssi} dBm`;
+  if (isBlt(d) && ears && s.heard > time.mono() - 900000) return s.locked ? tr('Słychać czujnik, ale klucz od Xiaomi nie pasuje') : tr`Słychać czujnik, czekam na odczyt. Sygnał ${s.rssi} dBm`;
+  if (isBlt(d) && s.last) return tr`Ostatni odczyt przez bramkę Xiaomi był ${ago(s.last)}. Sprawdź baterię czujnika i bramkę`;
+  if (isBlt(d) && s.hub) return tr`Chmura Xiaomi nie podaje odczytów czujnika: ${s.hub}`;
+  if (!isBlt(d) || !ears) return tr('Nie słychać czujnika ani przez Bluetooth, ani przez bramkę Xiaomi');
   return s.born > time.mono() - 1800000 ? tr('Nasłuchuję czujnika. Pierwszy odczyt może przyjść po kilkunastu minutach') : tr('Nie słychać czujnika ani przez Bluetooth, ani przez bramkę Xiaomi');
 }
 function remember() {
   const out = {};
-  for (const d of devices) { const s = st(eid(d)); if (sensor(d) && s.seen) out[eid(d)] = { v: s.v, seen: s.seen, ble: s.ble, via: s.via }; }
+  for (const d of devices) { const s = st(eid(d)); if (sensor(d) && s.seen) out[eid(d)] = { v: s.v, at: s.at, seen: s.seen, ble: s.ble, via: s.via }; }
   if (Object.keys(out).some(k => Math.abs(out[k].seen - ((last[k] || {}).seen || 0)) > 1200000)) { last = JSON.parse(JSON.stringify(out)); store.set('last', last); }
 }
 
@@ -319,7 +382,7 @@ const word = (d, name) => ((d.map.list[name] || []).find(x => x[0] === st(eid(d)
 const vacState = d => { const w = word(d, 'status'); return w ? VACUUM.find(x => x[0].test(w)) || [0, tr('Czeka'), 'off'] : [0, tr('Czeka'), 'off']; };
 const shown = v => num(Math.round(v * 10) / 10).replace('-', '−');
 const sensor = d => !!d.map.prop.temperature && !d.map.prop.on && !isVac(d); // rzadko się odzywa, bo oszczędza baterię
-const alive = (d, s) => since(s.seen, sensor(d) ? 5400000 : 300000);
+const alive = (d, s) => since(s.seen, sensor(d) ? s.via === 'hub' ? QUIET : 5400000 : 300000);
 
 const pct = (m, v) => { const [lo, hi] = m.list.brightnessRange || [1, 100]; return Math.round(Math.max(0, (v || 0) - lo) * 100 / (hi - lo)); };
 function publish() {
@@ -328,7 +391,7 @@ function publish() {
   for (const d of devices) {
     const s = st(eid(d)), v = s.v, up = alive(d, s), m = d.map;
     if (up) ok++;
-    const id = eid(d), base = { name: d.name, link: up ? { lan: tr('Lokalnie'), ble: 'Bluetooth', cloud: tr('Przez internet') }[s.via] : tr('Brak połączenia') }, off = { state: 'offline', status: sensor(d) ? silence(d, s) : tr('Brak odpowiedzi'), big: '' };
+    const id = eid(d), base = { name: d.name, link: up ? { lan: tr('Lokalnie'), ble: 'Bluetooth', hub: tr('Przez bramkę Xiaomi'), cloud: tr('Przez internet') }[s.via] : tr('Brak połączenia') }, off = { state: 'offline', status: sensor(d) ? silence(d, s) : tr('Brak odpowiedzi'), big: '' };
     const add = (id, x) => out.push(Object.assign({ id }, base, x, up ? {} : off));
     const bat = v.battery !== undefined ? tr`bateria ${v.battery}%` : '';
     if (isVac(d)) {
@@ -411,7 +474,7 @@ module.exports = {
   },
   async setup(step) {
     if (step === 'logout') { auth = null; devices = []; login = 0; failed = ''; for (const k in state) delete state[k]; last = {}; if (ears) { ears(); ears = null; } for (const k of ['auth', 'devices', 'last']) store.set(k, null); publish(); return { message: tr('Wylogowano. Klucze zostały usunięte z panelu.') }; }
-    if (step === 'refresh') { if (!auth) throw new Error(tr('Najpierw zaloguj się do Xiaomi')); await loadDevices(); eager(10); poll(() => true); return { message: tr`Znalezione urządzenia: ${devices.length}` }; }
+    if (step === 'refresh') { if (!auth) throw new Error(tr('Najpierw zaloguj się do Xiaomi')); await loadDevices(); eager(10); for (const k in state) state[k].next = {}; poll(() => true); return { message: tr`Znalezione urządzenia: ${devices.length}` }; }
     const r = await http({ url: ACCOUNT + '/longPolling/loginUrl?' + query({ _qrsize: 480, qs: '%3Fsid%3Dxiaomiio%26_json%3Dtrue', callback: 'https://sts.api.io.mi.com/sts', _hasLogo: 'false', sid: 'xiaomiio', serviceParam: '', _locale: 'pl_PL', _dc: now() }) });
     const j = r.status === 200 ? unwrap(r.body) : {};
     if (!j.loginUrl || !j.lp) throw new Error(tr('Xiaomi nie otworzyło logowania, spróbuj za chwilę'));

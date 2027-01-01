@@ -379,6 +379,7 @@ class Internet(Web):
         if path == "/v2/home/home_device_list": return {"device_info": [{k: v for k, v in d.items() if k != "v"} for d in MI["devices"][1:]]}
         if path == "/v2/device/blt_get_beaconkey" and a["did"] not in [d["did"] for d in MI["devices"]]: raise ConnectionError("nie ma takiego czujnika")
         if path == "/v2/device/blt_get_beaconkey": return {"beaconkey": MI.get("bkey") or "e9ea895fac7cca6d30532432a516f3a8"}
+        if path == "/user/get_user_device_data": note("xiaomi historia", a["did"], a["key"]); return MI.get("hub", {}).get(a["did"], {}).get(a["key"], [])
         out = []
         for p in a["params"] if isinstance(a["params"], list) else [a["params"]]:
             d = next(x for x in MI["devices"] if x["did"] == p["did"]); note("xiaomi chmura", path, json.dumps(p)); out.append(mi_exec(d, path.split("miotspec/")[1].replace("prop/", ""), p))

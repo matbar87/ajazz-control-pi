@@ -912,6 +912,47 @@ func TestXiaomi(t *testing.T) {
 		r.m.Host.BLE.Packet(b)
 		return r.ent(temp).Big == "21,5°" && r.ent(hum).Big == "44%"
 	})
+	// Czujnik za bramką w kamerze: odczyty są tylko w historii w chmurze, a zwykłe pytanie nic nie daje.
+	const far = "xiaomi:blt.3.7hub"
+	at := func(d time.Duration) int64 { return time.Now().Add(-d).Unix() }
+	fake(t, obj{"mi": obj{"sensor": obj{"did": "blt.3.7hub", "mac": "A4:C1:38:77:77:77", "v": obj{}}}})
+	hub := func(age time.Duration, temp string) {
+		fake(t, obj{"mi": obj{"hub": obj{"blt.3.7hub": obj{"4100": []obj{{"time": at(age + time.Hour), "value": `["0000"]`}, {"time": at(age), "value": temp}},
+			"4102": []obj{{"time": at(age + time.Minute), "value": `["d601"]`}}, "4106": []obj{{"time": at(50 * time.Hour), "value": `["5b"]`}}}}}})
+	}
+	hub(5*time.Hour, `["cdff"]`)
+	if _, err := r.m.Setup("xiaomi", "refresh", nil); err != nil {
+		t.Error(err)
+	}
+	r.until("stary odczyt z bramki", func() bool {
+		x := r.ent(far + ".t")
+		return x.State == "offline" && strings.Contains(x.Status, "był 5 godz. temu")
+	})
+	if called(t, `xiaomi historia blt.3.1abc`) {
+		t.Error("historia czytana dla czujnika, który odpowiada na zwykłe pytanie")
+	}
+	hub(10*time.Minute, `["cdff"]`)
+	if _, err := r.m.Setup("xiaomi", "refresh", nil); err != nil {
+		t.Error(err)
+	}
+	r.until("odczyt z bramki", func() bool {
+		x := r.ent(far + ".t")
+		return x.Big == "−5,1°" && x.Link == "Przez bramkę Xiaomi" && strings.HasSuffix(x.Status, "bateria 91%") && r.ent(far+".h").Big == "47%"
+	})
+	// Po ponownym uruchomieniu każdy odczyt wraca osobno, choć wilgotność i bateria są starsze niż temperatura.
+	_ = r.m.Enable("xiaomi", false)
+	d = r.m.Host.Load("xiaomi")
+	d["last"] = obj{"blt.3.7hub": obj{"v": obj{"temperature": 1, "humidity": 2, "battery": 3}, "seen": time.Now().Add(-time.Hour).UnixMilli(), "via": "hub"}}
+	if err := r.m.Host.Save("xiaomi", d); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.m.Enable("xiaomi", true); err != nil {
+		t.Fatal(err)
+	}
+	r.until("odczyty z bramki po restarcie", func() bool {
+		x := r.ent(far + ".t")
+		return x.Big == "−5,1°" && strings.HasSuffix(x.Status, "bateria 91%") && r.ent(far+".h").Big == "47%"
+	})
 	fake(t, obj{"mi": obj{"bkey": "", "sensor": obj{"did": "blt.3.1abc", "mac": "A4:C1:38:02:83:F4"}}})
 	fake(t, obj{"mi": obj{"bkey": ""}})
 	// Klucz dostępu wygasa, a sieć domowa milknie: moduł odnawia klucz i przechodzi na chmurę.
@@ -925,7 +966,7 @@ func TestXiaomi(t *testing.T) {
 		t.Error("odnawianie klucza albo podpisy są złe")
 	}
 	fake(t, obj{"mi": obj{"token": "stary", "session": false}})
-	r.fails(cam, "on", "Zaloguj się ponownie")
+	r.fails(cam, "on", "aloguj się") // wygaśnięcie mogło już zauważyć pytanie w tle
 	if _, err := r.m.Setup("xiaomi", "logout", nil); err != nil {
 		t.Fatal(err)
 	}

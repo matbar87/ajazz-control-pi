@@ -1,5 +1,6 @@
 2.1.3
 - Wygaszacz: dużą okładkę otworzysz i zamkniesz także na zablokowanym panelu. Reszta klawiszy i pokrętła dalej wymagają odblokowania.
+- Czujniki Xiaomi podłączone przez bramkę, na przykład w kamerze, pokazują odczyty z konta Xiaomi, więc nie muszą być w zasięgu panelu. Wymaga modułu Xiaomi 1.3.2, który aktualizuje się sam.
 
 2.1.2
 - Wygaszacz: naciśnij klawisz z okładką, a pokaże się duża, z tytułem i wykonawcą. Zmienia się razem z utworem, pokrętła nadal działają, a naciśnięcie dowolnego klawisza lub przycisku wraca do wygaszacza.
