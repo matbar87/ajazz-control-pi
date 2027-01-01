@@ -46,7 +46,13 @@ type follow struct {
 }
 
 // Touch rysuje panel na nowo, np. gdy pobrała się okładka.
-func (e *Engine) Touch() { e.mu.Lock(); defer e.mu.Unlock(); e.touch() }
+func (e *Engine) Touch() {
+	for _, x := range append(e.others(), e) {
+		x.mu.Lock()
+		x.touch()
+		x.mu.Unlock()
+	}
+}
 
 // picture zwraca nazwę pobranej okładki; wymaga trzymania mu.
 func (e *Engine) picture(entity, url string) string {
@@ -67,7 +73,7 @@ func (e *Engine) showCard(c card, d time.Duration) {
 	e.touch()
 }
 
-func (e *Engine) cardLooks() Looks {
+func (e *Engine) cardLooks() []render.Look {
 	c := e.card
 	x, _ := e.entity(c.entity)
 	o := Looks{{State: "info", Icon: cmp.Or(x.Icon, "note"), Label: x.Name}, {}, {State: "info", Text: c.item.Name}, {}, {}, {State: "info", Text: c.item.Detail, Label: c.note}}
@@ -82,7 +88,7 @@ func (e *Engine) cardLooks() Looks {
 	for i := range o {
 		o[i].Theme, o[i].State = e.pcfg.Theme, cmp.Or(o[i].State, "empty")
 	}
-	return o
+	return e.near(o)
 }
 
 // showCover pokazuje dużą okładkę tego, co gra.
@@ -224,15 +230,15 @@ func (e *Engine) playing() (Entity, bool) {
 }
 
 // saverLooks rysuje wygaszacz. Czego teraz nie wiadomo, tego nie widać: pogody bez ustawionej miejscowości i okładki w ciszy.
-func (e *Engine) saverLooks() (o Looks) {
+func (e *Engine) saverLooks() []render.Look {
+	o := e.fill(nil)
 	for i, k := range e.layout.Saver.Keys {
-		o[i] = render.Look{State: "empty"}
-		if k == nil {
+		if k == nil || i >= len(o) {
 			continue
 		}
 		if x, ok := e.entity(k.Entity); ok && x.State != "offline" && (k.Entity != playing || x.Card != nil) {
 			o[i] = e.resolve(k, "")
 		}
 	}
-	return
+	return o
 }

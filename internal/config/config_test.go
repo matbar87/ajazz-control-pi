@@ -66,7 +66,7 @@ func TestStore(t *testing.T) {
 
 func TestValidate(t *testing.T) {
 	l := Layout{Pages: []Page{{Name: " A "}, {Name: "B"}}, Scenes: []Scene{{Name: "S"}}}
-	if err := l.Validate(); err != nil || l.Pages[0].Name != "A" || l.Pages[0].ID == "" || l.Pages[0].ID == l.Pages[1].ID || l.Scenes[0].ID == "" {
+	if err := l.Check(Main); err != nil || l.Pages[0].Name != "A" || l.Pages[0].ID == "" || l.Pages[0].ID == l.Pages[1].ID || l.Scenes[0].ID == "" {
 		t.Errorf("%+v %v", l, err)
 	}
 	for name, l := range map[string]Layout{
@@ -76,7 +76,7 @@ func TestValidate(t *testing.T) {
 		"za dużo stron":    {Pages: make([]Page, 51)},
 		"dwie takie sceny": {Pages: []Page{{Name: "A"}}, Scenes: []Scene{{ID: "s", Name: "A"}, {ID: "s", Name: "B"}}},
 	} {
-		if l.Validate() == nil {
+		if l.Check(Main) == nil {
 			t.Error("przyjęto: " + name)
 		}
 	}

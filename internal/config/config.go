@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	Keys   = 6
+	Keys   = 6 // klawisze AKP03E i zarazem tyle, ile zajmuje każdy komunikat
 	Rounds = 3
 	Knobs  = 3
 )
@@ -73,7 +73,7 @@ type Page struct {
 	ID     string           `json:"id"`
 	Name   string           `json:"name"`
 	Parent string           `json:"parent,omitempty"` // strona, której to jest podstrona
-	Keys   [Keys]*Key       `json:"keys"`
+	Keys   []*Key           `json:"keys"`             // tyle, ile ma ekran
 	Rounds [Rounds]*Control `json:"rounds"`
 	Knobs  [Knobs]*Control  `json:"knobs"`
 }
@@ -140,7 +140,13 @@ func (f Fit) Apply(r image.Rectangle) image.Rectangle {
 }
 
 // Fit to cała poprawka klawisza i, razem z przesunięciem wszystkich klawiszy ze starszej wersji.
-func (p *Panel) Fit(i int) Fit { return p.KeyFit[i].Add(Fit{p.ShiftX, p.ShiftY}) }
+func (p *Panel) Fit(i int) Fit {
+	var f Fit
+	if i < len(p.KeyFit) {
+		f = p.KeyFit[i]
+	}
+	return f.Add(Fit{p.ShiftX, p.ShiftY})
+}
 
 type Module struct {
 	Off      bool           `json:"off,omitempty"`
@@ -170,7 +176,7 @@ const SaverID = "@wygaszacz"
 // DefaultSaver pokazuje datę, godzinę, minuty, pogodę, temperaturę i okładkę tego, co gra.
 func DefaultSaver() *Page {
 	none, out := "", lang.T("Na dworze")
-	return &Page{ID: SaverID, Name: lang.T("Wygaszacz"), Keys: [Keys]*Key{
+	return &Page{ID: SaverID, Name: lang.T("Wygaszacz"), Keys: []*Key{
 		{Entity: "core:date", Name: lang.T("Data"), Icon: "calendar"}, {Entity: "core:hour", Name: lang.T("Godzina"), Icon: "clock", Label: &none}, {Entity: "core:minute", Name: lang.T("Minuty"), Icon: "clock", Label: &none},
 		{Entity: "weather:sky", Name: lang.T("Niebo teraz"), Icon: "cloud", Label: &none}, {Entity: "weather:now", Name: lang.T("Temperatura teraz"), Icon: "thermometer", Label: &out}, {Entity: "core:playing", Name: lang.T("Co teraz gra"), Icon: "note"}}}
 }
@@ -185,6 +191,8 @@ type Config struct {
 	TimeZone string             `json:"timeZone"`
 	Lang     string             `json:"lang"`
 	Locked   bool               `json:"locked,omitempty"` // panel jest zablokowany, także po ponownym uruchomieniu
+	Screens  []Screen           `json:"screens,omitempty"`
+	Home     Home               `json:"home,omitzero"` // ten panel wśród innych w domu
 }
 
 // Night mówi, czy o tej godzinie wygaszacz ma świecić słabiej.
@@ -196,7 +204,7 @@ func (p *Panel) Night(hour int) bool {
 }
 
 // own to nazwy, które nadaje sam system. Przy zmianie języka zmieniają się, jeśli nikt ich nie poprawił.
-var own = []string{"Dom", "Wygaszacz", "Data", "Godzina", "Minuty", "Niebo teraz", "Temperatura teraz", "Na dworze", "Co teraz gra"}
+var own = []string{"Dom", "Wygaszacz", "Zegar", "Data", "Godzina", "Minuty", "Niebo teraz", "Temperatura teraz", "Na dworze", "Co teraz gra"}
 
 // Translate zmienia język razem z nazwami nadanymi przez system.
 func (c *Config) Translate(code string) {
@@ -210,12 +218,18 @@ func (c *Config) Translate(code string) {
 			}
 		}
 	}
-	pages := make([]*Page, 0, len(c.Pages)+1)
-	for i := range c.Pages {
-		pages = append(pages, &c.Pages[i])
+	var pages []*Page
+	add := func(l *Layout) {
+		for i := range l.Pages {
+			pages = append(pages, &l.Pages[i])
+		}
+		if l.Saver != nil {
+			pages = append(pages, l.Saver)
+		}
 	}
-	if c.Saver != nil {
-		pages = append(pages, c.Saver)
+	add(&c.Layout)
+	for i := range c.Screens {
+		add(&c.Screens[i].Layout)
 	}
 	for _, p := range pages {
 		swap(&p.Name)
@@ -235,7 +249,7 @@ func NewID() string { return strings.ToLower(rand.Text()[:8]) }
 func Default() Config {
 	return Config{
 		Layout: Layout{
-			Pages: []Page{{ID: "dom", Name: lang.T("Dom")}},
+			Pages: []Page{{ID: "dom", Name: lang.T("Dom"), Keys: make([]*Key, Keys)}},
 			Rounds: [Rounds]*Control{
 				{Press: &Action{Entity: "core:nav", Do: "prev"}},
 				{Press: &Action{Entity: "core:nav", Do: "home"}},
@@ -255,8 +269,15 @@ func Default() Config {
 	}
 }
 
-// Validate sprawdza układ przed zapisem.
-func (l *Layout) Validate() error {
+// fit dopasowuje liczbę klawiszy strony do ekranu.
+func (p *Page) fit(s Shape) {
+	keys := make([]*Key, s.Keys())
+	copy(keys, p.Keys)
+	p.Keys = keys
+}
+
+// Check sprawdza układ przed zapisem i dopasowuje go do ekranu.
+func (l *Layout) Check(s Shape) error {
 	if len(l.Pages) == 0 {
 		return errors.New(lang.T("musi zostać co najmniej jedna strona"))
 	}
@@ -264,12 +285,14 @@ func (l *Layout) Validate() error {
 		return errors.New(lang.T("za dużo stron lub scen"))
 	}
 	if l.Saver == nil {
-		l.Saver = DefaultSaver()
+		l.Saver = s.saver(DefaultSaver())
 	}
+	l.Saver.fit(s)
 	l.Saver.ID, l.Saver.Name = SaverID, lang.T("Wygaszacz")
 	seen := map[string]bool{SaverID: true}
 	for i := range l.Pages {
 		p := &l.Pages[i]
+		p.fit(s)
 		p.Name = strings.TrimSpace(p.Name)
 		if p.Name == "" {
 			return errors.New(lang.T("strona musi mieć nazwę"))
@@ -327,6 +350,7 @@ type Store struct {
 	mu   sync.Mutex
 	path string
 	cur  Config
+	rev  int
 }
 
 // Open wczytuje ustawienia. Gdy plik jest uszkodzony, próbuje poprzedniej kopii.
@@ -388,6 +412,9 @@ func (s *Store) Get() Config {
 	return clone(s.cur)
 }
 
+// Rev rośnie po każdej zmianie ustawień, więc nie trzeba ich kopiować, żeby sprawdzić, czy są te same.
+func (s *Store) Rev() int { s.mu.Lock(); defer s.mu.Unlock(); return s.rev }
+
 // Update zmienia ustawienia i zapisuje je na karcie, jeśli fn nie zwróci błędu.
 func (s *Store) Update(fn func(*Config) error) error {
 	s.mu.Lock()
@@ -412,6 +439,7 @@ func (s *Store) Update(fn func(*Config) error) error {
 		return err
 	}
 	s.cur = c
+	s.rev++
 	return nil
 }
 

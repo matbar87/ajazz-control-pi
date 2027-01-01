@@ -1,0 +1,347 @@
+// Package screens pilnuje ekranów podłączonych do Raspberry Pi: sam wykrywa panele USB i otwiera ekran na GPIO z ustawień.
+package screens
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/matbar87/klikaros/internal/config"
+	"github.com/matbar87/klikaros/internal/core"
+	"github.com/matbar87/klikaros/internal/lang"
+	"github.com/matbar87/klikaros/internal/lcd"
+	"github.com/matbar87/klikaros/internal/panel"
+)
+
+type Manager struct {
+	Cfg    *config.Store
+	Engine *core.Engine
+
+	// Podmieniane w testach.
+	find func() ([]panel.Found, error)
+	usb  func(panel.Found, int) (panel.Device, error)
+	gpio func(config.Screen) (touchable, error)
+
+	mu      sync.Mutex
+	on      map[string]*running // ekran → urządzenie
+	errs    map[string]string
+	touched map[string]string // błędy ustawiania dotyku
+	touch   string            // ekran, na którym trwa ustawianie dotyku
+	kick    chan struct{}
+	said    string
+	rev     int // ustawienia, z których jest c
+	c       config.Config
+}
+
+// touchable to ekran, na którym można ustawić dotyk.
+type touchable interface {
+	panel.Canvas
+	Calibrate(context.Context) ([6]float64, error)
+}
+
+type running struct {
+	dev  string // ścieżka urządzenia USB
+	conf string // ustawienia ekranu GPIO, z którymi go otwarto
+	d    panel.Device
+}
+
+func New(cfg *config.Store, e *core.Engine) *Manager {
+	return &Manager{Cfg: cfg, Engine: e, on: map[string]*running{}, errs: map[string]string{}, touched: map[string]string{}, kick: make(chan struct{}, 1), find: panel.Find,
+		usb: func(f panel.Found, bright int) (panel.Device, error) {
+			p, err := panel.Open(f)
+			if err != nil {
+				return nil, err
+			}
+			if err := p.Init(bright); err != nil {
+				p.Close()
+				return nil, err
+			}
+			log.Printf(lang.T("panel: podłączony, %04x:%04x, %s, wersja %q, pakiet %d B, pobór do %s"), f.Rev.VID, f.Rev.PID, f.Rev.Name, p.Firmware(), f.Rev.Packet, f.MaxPower)
+			return p, nil
+		},
+		gpio: func(s config.Screen) (touchable, error) {
+			l, err := lcd.Open(s)
+			if err != nil {
+				return nil, err
+			}
+			log.Printf(lang.T("ekran: włączony, %s"), l.Name())
+			return l, nil
+		}}
+}
+
+// Kick od razu sprawdza ekrany, np. po zmianie ustawień.
+func (m *Manager) Kick() {
+	select {
+	case m.kick <- struct{}{}:
+	default:
+	}
+}
+
+func (m *Manager) Run(ctx context.Context) {
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	for {
+		m.check()
+		select {
+		case <-ctx.Done():
+			return
+		case <-m.kick:
+		case <-tick.C:
+		}
+	}
+}
+
+func (m *Manager) say(s string) {
+	if s != m.said {
+		m.said = s
+		log.Print(s)
+	}
+}
+
+// conf to te ustawienia, po których zmianie ekran trzeba otworzyć od nowa.
+func conf(s *config.Screen) string {
+	t := ""
+	if s.Touch != nil {
+		t = fmt.Sprint(*s.Touch)
+	}
+	return fmt.Sprint(s.Model, s.Grid, s.Turn, s.Swap, s.Negative, t)
+}
+
+func (m *Manager) check() {
+	if r := m.Cfg.Rev(); r != m.rev || m.c.Modules == nil {
+		m.rev, m.c = r, m.Cfg.Get()
+	}
+	c := m.c
+	ids := map[string]bool{}
+	for i := range c.Screens {
+		s := &c.Screens[i]
+		ids[s.ID] = true
+		e := m.Engine.Screen(s.ID)
+		if e == nil {
+			e = m.Engine.Open(s.ID)
+		}
+		if s.Kind == config.GPIO {
+			m.checkGPIO(e, s)
+		}
+	}
+	for _, id := range m.Engine.Screens() {
+		if id != "" && !ids[id] { // usunięty w konfiguratorze
+			m.Engine.Drop(id)
+			m.mu.Lock()
+			delete(m.errs, id)
+			m.mu.Unlock()
+		}
+	}
+	m.checkUSB(&c)
+}
+
+func (m *Manager) checkGPIO(e *core.Engine, s *config.Screen) {
+	m.mu.Lock()
+	r := m.on[s.ID]
+	m.mu.Unlock()
+	want := conf(s)
+	if r != nil {
+		if r.conf != want {
+			r.d.Close() // otworzy się w następnym przejściu, gdy silnik go odda
+			m.Kick()
+		}
+		return
+	}
+	d, err := m.gpio(*s)
+	m.mu.Lock()
+	if err != nil {
+		if m.errs[s.ID] != err.Error() {
+			log.Printf(lang.T("ekran: %v"), err)
+		}
+		m.errs[s.ID] = err.Error()
+		m.mu.Unlock()
+		return
+	}
+	delete(m.errs, s.ID)
+	m.mu.Unlock()
+	m.attach(e, &running{conf: want, d: d})
+}
+
+func (m *Manager) attach(e *core.Engine, r *running) {
+	m.mu.Lock()
+	m.on[e.ID] = r
+	m.mu.Unlock()
+	go func() {
+		e.Attach(r.d)
+		m.mu.Lock()
+		delete(m.on, e.ID)
+		m.mu.Unlock()
+		if r.dev != "" {
+			log.Print(lang.T("panel: odłączony"))
+		}
+		m.Kick()
+	}()
+}
+
+func (m *Manager) checkUSB(c *config.Config) {
+	found, err := m.find()
+	if err != nil || len(found) == 0 {
+		if slices.ContainsFunc(c.Screens, func(s config.Screen) bool { return s.Kind == config.GPIO }) {
+			return // panelu USB może tu nie być wcale
+		}
+		s := lang.T("panel: nie jest podłączony")
+		if d := panel.Devices(); len(d) > 0 {
+			s = lang.T("panel: nie rozpoznaję go wśród urządzeń USB: ") + strings.Join(d, "; ")
+		}
+		m.say(s)
+		return
+	}
+	known := slices.ContainsFunc(found, func(f panel.Found) bool { return f.Known })
+	for _, f := range found {
+		if known && !f.Known { // inne urządzenie tego samego producenta
+			continue
+		}
+		m.mu.Lock()
+		busy := false
+		for _, r := range m.on {
+			busy = busy || r.dev == f.Dev
+		}
+		m.mu.Unlock()
+		if busy {
+			continue
+		}
+		e, err := m.home(f)
+		if err != nil {
+			m.say(fmt.Sprintf("panel: %v", err))
+			continue
+		}
+		d, err := m.usb(f, e.Brightness())
+		if err != nil {
+			m.say(fmt.Sprintf("panel: %v", err))
+			continue
+		}
+		m.said = ""
+		m.attach(e, &running{dev: f.Dev, d: d})
+	}
+}
+
+// home wybiera ustawienia dla panelu USB: pierwsze wolne tego rodzaju albo nowe.
+func (m *Manager) home(f panel.Found) (*core.Engine, error) {
+	kind := f.Rev.Kind
+	free := func(id string) bool { m.mu.Lock(); defer m.mu.Unlock(); return m.on[id] == nil }
+	if kind == "" {
+		if kind = config.AKP03; free("") {
+			return m.Engine, nil
+		}
+	}
+	count := 1
+	c := m.Cfg.Get()
+	for _, s := range c.Screens {
+		if s.Kind != kind {
+			continue
+		}
+		if e := m.Engine.Screen(s.ID); e != nil && free(s.ID) {
+			return e, nil
+		}
+		count++
+	}
+	name := map[string]string{config.AKP03: "AKP03E", config.AKP153: "AKP153E"}[kind]
+	if kind == config.AKP03 {
+		count++ // pierwszy jest na górze ustawień
+	}
+	if count > 1 {
+		name = fmt.Sprint(name, " ", count)
+	}
+	s := config.Screen{Kind: kind, Name: name}
+	if err := m.Add(&s, ""); err != nil {
+		return nil, err
+	}
+	return m.Engine.Open(s.ID), nil
+}
+
+// Add dopisuje ekran do ustawień. Układ bierze z ekranu from i dopasowuje, a gdy tam nic nie ma, zaczyna od pustego.
+func (m *Manager) Add(s *config.Screen, from string) error {
+	s.ID = config.NewID()
+	return m.Cfg.Update(func(c *config.Config) error {
+		s.Panel = c.Panel
+		s.Panel.Fill, s.Panel.IconSize, s.Panel.ImageSize, s.Panel.Rotate = "", 0, 0, nil
+		s.Panel.ShiftX, s.Panel.ShiftY, s.Panel.KeyFit = 0, 0, [config.Keys]config.Fit{}
+		s.Layout = config.NewLayout(s.Shape())
+		if p, ok := c.Of(from); ok && p.Layout.Used() {
+			s.Layout = p.Layout.Adapt(p.Shape, s.Shape())
+		}
+		c.Screens = append(c.Screens, *s)
+		return nil
+	})
+}
+
+// Error mówi, czemu ekran nie działa; pusty, gdy wszystko jest dobrze.
+func (m *Manager) Error(id string) string { m.mu.Lock(); defer m.mu.Unlock(); return m.errs[id] }
+
+// Touching mówi, czy na ekranie są teraz krzyżyki.
+func (m *Manager) Touching(id string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return id != "" && m.touch == id
+}
+
+// StartTouch zaczyna ustawianie dotyku i od razu wraca, bo człowiek potrzebuje chwili.
+func (m *Manager) StartTouch(id string) error {
+	d, err := m.claim(id)
+	if err != nil {
+		return err
+	}
+	go func() {
+		err := m.setTouch(context.Background(), id, d)
+		m.mu.Lock()
+		if m.touch = ""; err != nil {
+			m.touched[id] = err.Error()
+		}
+		m.mu.Unlock()
+		m.Engine.Reload() // rysuje ekran od nowa i odświeża konfigurator
+		m.Engine.Touch()
+		m.Kick()
+	}()
+	return nil
+}
+
+// claim zajmuje ekran na czas ustawiania dotyku.
+func (m *Manager) claim(id string) (touchable, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if r := m.on[id]; r != nil && r.dev == "" && m.touch == "" {
+		if d, ok := r.d.(touchable); ok {
+			m.touch = id
+			delete(m.touched, id)
+			return d, nil
+		}
+	}
+	return nil, errors.New(lang.T("tego ekranu nie da się teraz ustawić"))
+}
+
+// TouchError mówi, czemu ostatnie ustawianie dotyku się nie udało.
+func (m *Manager) TouchError(id string) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.touched[id]
+}
+
+// setTouch pokazuje krzyżyki i czeka, aż ktoś ich dotknie, a potem zapisuje położenie dotyku.
+func (m *Manager) setTouch(ctx context.Context, id string, d touchable) error {
+	if e := m.Engine.Screen(id); e != nil {
+		defer e.Refresh()
+		e.Wake()
+	}
+	t, err := d.Calibrate(ctx)
+	if err != nil {
+		return err
+	}
+	return m.Cfg.Update(func(c *config.Config) error {
+		p, ok := c.Of(id)
+		if !ok || p.Screen == nil {
+			return errors.New(lang.T("nie ma takiego ekranu"))
+		}
+		p.Screen.Touch, p.Screen.Seen = &t, true // kto trafił w krzyżyki, ten je widzi
+		return nil
+	})
+}

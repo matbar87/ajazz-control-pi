@@ -95,6 +95,15 @@ func (m *Manager) pictureWorker() {
 }
 
 func (m *Manager) loadPicture(r request) error {
+	if m.Remote != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		b, err := m.Remote(ctx, r.module, r.url)
+		if err != nil {
+			return err
+		}
+		return render.Covers.Add(r.url, b)
+	}
 	m.mu.Lock()
 	var run *Runtime
 	if e := m.mod[r.module]; e != nil {

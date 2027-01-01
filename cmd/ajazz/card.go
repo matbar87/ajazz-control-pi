@@ -59,7 +59,7 @@ func (c *card) update() {
 		}
 	}
 	_, err := os.Stat(path)
-	there, attached := err == nil, c.engine.View().Panel
+	there, attached := err == nil, c.engine.USB()
 	if c.cfg.Get().Password != "" && attached != "" {
 		if there {
 			if err := c.boot.Drop(cardFile); err != nil {
@@ -84,7 +84,7 @@ func (c *card) update() {
 // blind mówi, czy panel nie może pokazać hasła przy pierwszej konfiguracji. Daje mu chwilę na zgłoszenie się.
 func (c *card) blind(ctx context.Context) bool {
 	for range 12 {
-		if c.cfg.Get().Password != "" || c.engine.View().Panel != "" || ctx.Err() != nil {
+		if c.cfg.Get().Password != "" || c.engine.Visible() || ctx.Err() != nil {
 			return false
 		}
 		time.Sleep(time.Second)
@@ -95,6 +95,9 @@ func (c *card) blind(ctx context.Context) bool {
 // why opisuje, co jest nie tak z panelem.
 func (c *card) why(devs []string, attached string) string {
 	why := lang.T("Panel jest podłączony: ") + attached + "."
+	if attached == "" && c.engine.Attached() {
+		return lang.T("Ekran dotykowy jest włączony, ale system nie może sprawdzić, czy coś na nim widać. Jeśli nie, zmień model ekranu w konfiguratorze: System, Podpięte ekrany.")
+	}
 	if attached == "" {
 		why = lang.T("System widzi urządzenia USB, ale żadne nie działa jako panel. Prześlij ten opis autorowi systemu.")
 		if len(devs) == 0 {
@@ -110,18 +113,18 @@ func (c *card) why(devs []string, attached string) string {
 
 func (c *card) text(devs []string, attached string) string {
 	pass := c.pass
-	if attached == "" && c.cfg.Get().Password == "" {
+	if c.cfg.Get().Password == "" && !c.engine.Visible() {
 		pass = netcfg.DefaultPass
 	}
 	return "KlikarOS " + version + "\n\n" +
 		lang.T("Hasło: ") + pass + "\n\n" +
 		lang.T("Tym hasłem połączysz się z siecią ") + netcfg.APName + lang.T(", a gdy panel nie działa, wpiszesz je też zamiast kodu z klawiszy.\n") +
-		lang.T("Plik zniknie sam, gdy panel będzie działał i ustawisz hasło do konfiguratora.\n\n") + c.report(devs, attached)
+		lang.T("Plik zniknie sam, gdy panel USB będzie działał i ustawisz hasło do konfiguratora.\n\n") + c.report(devs, attached)
 }
 
 // diagnosis podaje to samo na stronie konfiguratora: krótko i w całości.
 func (c *card) diagnosis() (why, report string) {
-	devs, attached := panel.Devices(), c.engine.View().Panel
+	devs, attached := panel.Devices(), c.engine.USB()
 	return c.why(devs, attached), "KlikarOS " + version + "\n\n" + c.report(devs, attached)
 }
 

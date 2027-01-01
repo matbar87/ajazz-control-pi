@@ -12,6 +12,7 @@ import (
 // Ustawianie klawiszy i sterowanie urządzeniem działają tak samo: naciska się to, co widać. Lewy dolny klawisz
 // i lewy okrągły przycisk cofają, a dalsze kafelki są pod prawym dolnym klawiszem.
 
+// Miejsca w komunikacie na sześć klawiszy.
 const (
 	backKey = 3
 	nextKey = 5
@@ -20,15 +21,18 @@ const (
 type tile struct {
 	look render.Look
 	do   func() // nil: kafelek tylko informuje
+	turn bool   // robi to samo co obrót pokrętła, więc można naciskać go raz za razem
 }
 
 func back(label string) render.Look { return render.Look{State: "nav", Icon: "prev", Label: label} }
 
 // grid rozkłada kafelki na strony. Pola z first są na pierwszej stronie zajęte. Zwraca stronę page i liczbę stron.
-func grid(tiles []tile, first [config.Keys]bool, page int, stepBack func()) (out [config.Keys]tile, shown, pages int) {
+func grid(s config.Shape, tiles []tile, first [config.Knobs]bool, page int, stepBack func()) (out []tile, shown, pages int) {
+	out = make([]tile, s.Main())
+	backKey, nextKey := s.Back(), s.Next()
 	free := func(p int, all bool) (list []int) {
-		for i := range config.Keys {
-			if i != backKey && (all || i != nextKey) && (p > 0 || !first[i]) {
+		for i := range out {
+			if i != backKey && (all || i != nextKey) && (p > 0 || i >= len(first) || !first[i]) {
 				list = append(list, i)
 			}
 		}
@@ -51,21 +55,25 @@ func grid(tiles []tile, first [config.Keys]bool, page int, stepBack func()) (out
 			tiles = tiles[1:]
 		}
 	}
-	out[backKey] = tile{back(lang.T("Wstecz")), stepBack}
+	out[backKey] = tile{look: back(lang.T("Wstecz")), do: stepBack}
 	if pages > 1 {
 		out[nextKey].look = render.Look{State: "nav", Icon: "next", Label: fmt.Sprintf("%d z %d", shown+1, pages)}
 	}
 	return
 }
 
-func (e *Engine) gridLooks(tiles [config.Keys]tile) (o Looks) {
+func (e *Engine) gridLooks(tiles []tile) []render.Look {
+	o := e.fill(nil)
 	for i, t := range tiles {
+		if i >= len(o) {
+			break
+		}
 		if o[i] = t.look; o[i].State == "" {
 			o[i].State = "empty"
 		}
 		o[i].Theme = e.pcfg.Theme
 	}
-	return
+	return o
 }
 
 // named to kafelek z ikoną, a gdy nazwa się pod nią nie zmieści, sama nazwa w kilku wierszach.

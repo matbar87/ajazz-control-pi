@@ -69,7 +69,8 @@ func (e *Engine) startCalib() error {
 	if e.dev == nil {
 		return errors.New(lang.T("panel nie jest podłączony"))
 	}
-	if e.dev.Rev.Screen == nil || e.pcfg.Fill == config.FillOld || e.pcfg.Rotate != nil && *e.pcfg.Rotate != e.dev.Rev.Format.Rotate {
+	usb, _ := e.dev.(*panel.Panel)
+	if usb == nil || usb.Rev.Screen == nil || e.pcfg.Fill == config.FillOld || e.pcfg.Rotate != nil && *e.pcfg.Rotate != usb.Rev.Format.Rotate {
 		return errors.New(lang.T("przy tym sposobie rysowania nie można przesuwać klawiszy"))
 	}
 	e.dropBrowse()
@@ -102,7 +103,7 @@ func (e *Engine) moveCalib(d config.Fit) {
 
 func (e *Engine) saveCalib() error {
 	set := func(p *config.Panel) { p.ShiftX, p.ShiftY, p.KeyFit = 0, 0, e.calib.Fit }
-	if err := e.Cfg.Update(func(c *config.Config) error { set(&c.Panel); return nil }); err != nil {
+	if err := e.update(func(p config.Part) error { set(p.Panel); return nil }); err != nil {
 		return err
 	}
 	set(&e.pcfg)
@@ -146,16 +147,18 @@ func (e *Engine) calibInput(ev panel.Event) {
 
 // calibSizes to wielkość okienka każdego klawisza po zmianie.
 func (e *Engine) calibSizes() (o [config.Keys]image.Point) {
-	if e.dev == nil || e.dev.Rev.Screen == nil { // panel odłączono w trakcie
+	usb, _ := e.dev.(*panel.Panel)
+	if usb == nil || usb.Rev.Screen == nil { // panel odłączono w trakcie
 		return
 	}
-	for i, w := range e.dev.Rev.Screen.Windows {
+	for i, w := range usb.Rev.Screen.Windows {
 		o[i] = e.calib.Fit[i].Apply(w).Size()
 	}
 	return
 }
 
-func (e *Engine) calibLooks() (o Looks) {
+func (e *Engine) calibLooks() []render.Look {
+	var o Looks
 	size := e.calibSizes()
 	for i, f := range e.calib.Fit {
 		o[i] = render.Look{State: "info", Text: fmt.Sprintf("x%d y%d %d×%d", f[0], f[1], size[i].X, size[i].Y), Label: lang.T("Klawisz ") + strconv.Itoa(i+1), Frame: true}
@@ -163,5 +166,5 @@ func (e *Engine) calibLooks() (o Looks) {
 			o[i].State = "nav"
 		}
 	}
-	return o
+	return e.near(o)
 }

@@ -36,7 +36,7 @@ type before struct {
 func (h *health) file() string { return filepath.Join(h.data, "przed-aktualizacja.json") }
 
 func (h *health) now() before {
-	return before{Version: h.boot.Previous(), Panel: h.engine.View().Panel != "", Online: h.net != nil && h.net.Status().Mode == "online"}
+	return before{Version: h.boot.Previous(), Panel: h.engine.Attached(), Online: h.net != nil && h.net.Status().Mode == "online"}
 }
 
 func (h *health) remember() {

@@ -247,10 +247,10 @@ func (e *Engine) controlTiles(x *Entity) []tile {
 		if s.icon == "" {
 			l.Text, l.Label = l.Label, ""
 		}
-		out = append(out, tile{l, run(config.Action{Entity: x.ID, Do: s.id})})
+		out = append(out, tile{look: l, do: run(config.Action{Entity: x.ID, Do: s.id})})
 		if len(out) == 1 && x.level("brightness") != nil {
 			for _, v := range [...]string{"100", "50", "10"} {
-				out = append(out, tile{render.Look{State: "info", Big: v + "%"}, run(config.Action{Entity: x.ID, Do: "level:brightness", Value: v})})
+				out = append(out, tile{look: render.Look{State: "info", Big: v + "%"}, do: run(config.Action{Entity: x.ID, Do: "level:brightness", Value: v})})
 			}
 		}
 	}
@@ -262,7 +262,10 @@ func (e *Engine) controlTiles(x *Entity) []tile {
 		out = slices.Insert(out, min(len(out), at), e.offTile(x))
 	}
 	for _, a := range x.Actions { // własne polecenia modułu, np. źródła i aplikacje telewizora
-		if _, _, _, turn := turned(a.ID); turn { // robią to pokrętła
+		if _, _, _, turn := turned(a.ID); turn {
+			if e.plain() { // gdy są pokrętła, robią to one
+				out = append(out, e.turnTile(x, config.Action{Entity: x.ID, Do: a.ID}))
+			}
 			continue
 		}
 		if !done[a.ID] && !extra[a.ID] && !(strings.HasPrefix(a.ID, "mode:") && x.can("mode:next")) {
@@ -273,24 +276,33 @@ func (e *Engine) controlTiles(x *Entity) []tile {
 			if a.On {
 				l.State = "on"
 			}
-			out = append(out, tile{l, run(config.Action{Entity: x.ID, Do: a.ID})})
+			out = append(out, tile{look: l, do: run(config.Action{Entity: x.ID, Do: a.ID})})
 		}
 	}
 	return out
 }
 
-func (e *Engine) controlGrid() (out [config.Keys]tile, pages int) {
+// turnTile zmienia poziom albo pozycję na liście tak jak pokrętło.
+func (e *Engine) turnTile(x *Entity, a config.Action) tile {
+	l := render.Look{State: "info"}
+	e.turnLook(&config.Key{Entity: x.ID, Press: &a}, &l)
+	return tile{l, func() { go e.runFor(a, "", -2) }, true}
+}
+
+func (e *Engine) controlGrid() (out []tile, pages int) {
 	c := e.control
 	x, ok := e.entity(c.entity)
 	if !ok || x.State == "offline" {
+		out = make([]tile, e.shape.Main())
 		out[0] = tile{look: render.Look{State: "offline", Icon: cmp.Or(x.Icon, "alert"), Label: x.Name}}
-		out[backKey] = tile{back(lang.T("Wstecz")), e.closeControl}
+		out[e.shape.Back()] = tile{look: back(lang.T("Wstecz")), do: e.closeControl}
 		return out, 1
 	}
 	knobs, own := x.knobs()
-	var first [config.Keys]bool
-	copy(first[:], own[:])
-	out, c.page, pages = grid(e.controlTiles(&x), first, c.page, e.closeControl)
+	if e.plain() {
+		own = [config.Knobs]bool{} // zamiast pokręteł są klawisze z plusem i minusem
+	}
+	out, c.page, pages = grid(e.shape, e.controlTiles(&x), own, c.page, e.closeControl)
 	for i := range own {
 		if own[i] && c.page == 0 {
 			out[i] = e.knobTile(&x, knobs[i])
@@ -304,8 +316,15 @@ func (e *Engine) controlInput(ev panel.Event) {
 	c := e.control
 	defer e.touch()
 	tiles, pages := e.controlGrid()
+	if ev.Kind == panel.Key && ev.Index >= len(tiles) {
+		return
+	}
+	if ev.Kind == panel.Key && tiles[ev.Index].turn {
+		tiles[ev.Index].do()
+		return
+	}
 	if ev.Kind != panel.Turn && e.browse != nil && !e.browse.picked { // widać okładkę: naciśnięcie ją wybiera, a cofnięcie zamyka
-		if ev.Kind == panel.Round || ev.Kind == panel.Key && ev.Index == backKey {
+		if ev.Kind == panel.Round || ev.Kind == panel.Key && ev.Index == e.shape.Back() {
 			e.dropBrowse()
 		} else {
 			e.pick(e.browse)
@@ -325,7 +344,9 @@ func (e *Engine) controlInput(ev panel.Event) {
 				e.turn(ev.Index, config.Turn{Entity: c.entity, Level: knobs[ev.Index], Quiet: seen}, ev.Delta)
 			}
 		}
-	case ev.Kind == panel.Round && ev.Index == right, ev.Kind == panel.Key && ev.Index == nextKey && pages > 1:
+	case ev.Kind == panel.Swipe:
+		c.page = wrap(c.page, ev.Delta, pages)
+	case ev.Kind == panel.Round && ev.Index == right, ev.Kind == panel.Key && ev.Index == e.shape.Next() && pages > 1:
 		c.page = wrap(c.page, 1, pages)
 	case ev.Kind == panel.Round:
 		e.closeControl()
@@ -360,9 +381,9 @@ func (e *Engine) offTile(x *Entity) tile {
 	id, name := x.ID, x.Name
 	if at, ok := e.offAt[id]; ok {
 		n := int(time.Until(at).Minutes()) + 1
-		return tile{render.Look{State: "on", Big: fmt.Sprintf("%d:%02d", n/60, n%60), Label: lang.T("do wyłącz.")}, func() { delete(e.offAt, id) }}
+		return tile{look: render.Look{State: "on", Big: fmt.Sprintf("%d:%02d", n/60, n%60), Label: lang.T("do wyłącz.")}, do: func() { delete(e.offAt, id) }}
 	}
-	return tile{render.Look{State: "info", Icon: "timer", Label: lang.T("Wyłącz za")}, func() {
+	return tile{look: render.Look{State: "info", Icon: "timer", Label: lang.T("Wyłącz za")}, do: func() {
 		e.dial = newDial(lang.T("Wyłącz za"), "timer", e.offLast, func(n int) {
 			e.offLast, e.offAt[id] = n, time.Now().Add(time.Duration(n)*time.Second)
 			log.Printf(lang.T("%s wyłączy się za %d s"), name, n)

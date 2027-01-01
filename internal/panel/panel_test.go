@@ -41,19 +41,19 @@ func TestEvents(t *testing.T) {
 		0x60: {Kind: Turn, Index: 2, Delta: -1}, 0x61: {Kind: Turn, Index: 2, Delta: 1}, 0x77: {Kind: Unknown},
 	}
 	for c, want := range codes {
-		e, ok := parseInput(report(c, 1), true)
+		e, ok := (&Revision{}).parse(report(c, 1), true)
 		if !ok || e.Kind != want.Kind || e.Index != want.Index || e.Delta != want.Delta || !e.Down {
 			t.Errorf("0x%02x: %+v", c, e)
 		}
 	}
-	if e, _ := parseInput(report(1, 0), true); e.Down {
+	if e, _ := (&Revision{}).parse(report(1, 0), true); e.Down {
 		t.Error("rewizja 2: puszczenie odczytane jako naciśnięcie")
 	}
-	if e, _ := parseInput(report(1, 0), false); !e.Down {
+	if e, _ := (&Revision{}).parse(report(1, 0), false); !e.Down {
 		t.Error("rewizja 1: każde zdarzenie to naciśnięcie")
 	}
 	for _, b := range [][]byte{nil, make([]byte, 5), make([]byte, inputSize), report(0, 0)} {
-		if _, ok := parseInput(b, true); ok {
+		if _, ok := (&Revision{}).parse(b, true); ok {
 			t.Errorf("śmieci uznane za zdarzenie: % x", b[:min(len(b), 12)])
 		}
 	}
@@ -235,5 +235,38 @@ func TestWindows(t *testing.T) {
 		if w != want {
 			t.Errorf("klawisz %d: %v, z kalibracji wyszło %v", i+1, w, want)
 		}
+	}
+}
+
+// AKP153 liczy klawisze od prawej, kolumnami, a małe ekraniki mają własny rozmiar obrazka.
+func Test153(t *testing.T) {
+	r, ok := RevisionFor(0x0300, 0x3010)
+	if !ok || r.Keys() != 18 || !r.SendsRelease || r.SizeOf(14) != 95 || r.SizeOf(15) != 82 {
+		t.Fatalf("%+v", r)
+	}
+	for code, want := range map[byte]int{13: 0, 1: 4, 15: 10, 3: 14, 16: 15, 18: 17} {
+		if e, _ := r.parse(report(code, 1), true); e.Kind != Key || e.Index != want || r.code(want) != code {
+			t.Errorf("kod %d: %+v", code, e)
+		}
+	}
+	if e, _ := r.parse(report(0x25, 1), true); e.Kind != Unknown {
+		t.Errorf("nieznany kod: %+v", e)
+	}
+	old, _ := RevisionFor(0x0300, 0x1010)
+	old.Packet = 512
+	if old.SendsRelease || old.SizeOf(0) != 85 || old.SizeOf(17) != 85 {
+		t.Errorf("%+v", old)
+	}
+	io := &pipe{in: &bytes.Buffer{}}
+	p := New(io, old)
+	defer p.Close()
+	if err := p.Show(map[int][]byte{17: bytes.Repeat([]byte{7}, 600)}); err != nil {
+		t.Fatal(err)
+	}
+	if b := io.out.Bytes(); len(b) != 4*513 || !bytes.HasPrefix(b, []byte("\x00CRT\x00\x00BAT\x00\x00\x02\x58\x12")) {
+		t.Errorf("pakiety: %d % x", len(b), b[:20])
+	}
+	if p.Show(map[int][]byte{18: {1}}) == nil {
+		t.Error("przyjęto klawisz nr 18")
 	}
 }

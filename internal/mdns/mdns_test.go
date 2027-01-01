@@ -23,6 +23,8 @@ func TestHostNames(t *testing.T) {
 	if err != nil {
 		t.Skip(err)
 	}
+	lo0 := &Server{port: 80, conn: ipv4.NewPacketConn(listen())} // pytanie przed ustaleniem adresu nie może nic zepsuć
+	lo0.answer(&dnsmessage.Message{Questions: []dnsmessage.Question{{Name: dnsmessage.MustNewName("klikaros.local.")}}}, lo.Index, listen().LocalAddr())
 	s, me := &Server{host: []string{"klikaros.local.", "ajazz.local."}, port: 80, conn: ipv4.NewPacketConn(listen())}, listen()
 	for name, want := range map[string]bool{"klikaros.local.": true, "Ajazz.local.": true, "drukarka.local.": false} {
 		q := dnsmessage.Question{Name: dnsmessage.MustNewName(name), Type: dnsmessage.TypeA, Class: dnsmessage.ClassINET}

@@ -8,6 +8,7 @@ import (
 	"image"
 	"image/draw"
 	"log"
+	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -28,16 +29,18 @@ const (
 	stepTime    = 350 * time.Millisecond // tyle ząbków naraz to jedna zmiana utworu
 )
 
-// Looks to obraz wszystkich sześciu klawiszy.
+// Looks to komunikat na sześć klawiszy; na większym ekranie zajmuje jego część.
 type Looks [config.Keys]render.Look
 
 // Engine trzyma bieżący stan i decyduje, co widać na panelu.
 type Engine struct {
+	ID      string // ekran z ustawień; pusty to panel AKP03E z samej góry
 	Cfg     *config.Store
 	Dismiss func() // naciśnięcie czegokolwiek, gdy panel jest zajęty komunikatem
 	// Picture zwraca nazwę pobranej okładki albo pusty tekst i zaczyna ją pobierać; potem trzeba wywołać Touch.
 	Picture func(module, url string) string
 	Title   func(module string) string // nazwa modułu dla użytkownika
+	Relay   func(*Alert)               // przekazuje przypomnienie pozostałym panelom w domu; nil je zdejmuje
 
 	mu          sync.Mutex
 	layout      config.Layout
@@ -50,13 +53,13 @@ type Engine struct {
 	jobs        map[string]*levelJob
 	overlay     *Looks
 	overEnd     time.Time
-	card        *card   // okładka na nakładce
-	browse      *browse // przeglądanie listy pokrętłem
-	edit        *editor // ustawianie klawiszy z samego panelu
-	lastPlaying string  // okładka tego, co grało ostatnio
-	layoutRev   int     // rośnie, gdy układ zmienił się na panelu
-	follow      *follow // czekanie na okładkę następnego utworu
-	failed      [config.Keys]time.Time
+	card        *card             // okładka na nakładce
+	browse      *browse           // przeglądanie listy pokrętłem
+	edit        *editor           // ustawianie klawiszy z samego panelu
+	lastPlaying string            // okładka tego, co grało ostatnio
+	layoutRev   int               // rośnie, gdy układ zmienił się na panelu
+	follow      *follow           // czekanie na okładkę następnego utworu
+	failed      map[int]time.Time // klawisze, których polecenie się nie udało
 	takeover    *Looks
 	calib       *Calib
 	alert       *Looks // przypomnienie z modułu; znika po naciśnięciu czegokolwiek
@@ -80,15 +83,21 @@ type Engine struct {
 		at  time.Time
 		dir int
 	}
-	dev     *panel.Panel
-	shown   *Looks // co jest teraz na panelu; nil = trzeba wysłać wszystko
-	lit     int    // ostatnio wysłana jasność
-	wipe    bool   // zmienił się rozmiar obrazków, więc trzeba zmazać resztki starych
+	shape   config.Shape
+	dev     panel.Device
+	shown   []render.Look // co jest teraz na panelu; nil = trzeba wysłać wszystko
+	lit     int           // ostatnio wysłana jasność
+	wipe    bool          // zmienił się rozmiar obrazków, więc trzeba zmazać resztki starych
 	version int
-	subs    map[chan struct{}]bool
+	subs    *listeners
 	bright  *time.Timer // jasność czeka na zapis
 
 	dirty chan struct{}
+
+	parent *Engine   // nil dla głównego
+	peers  []*Engine // pozostałe ekrany
+	stop   func()
+	raw    map[string]*rawList
 }
 
 // hold to wciśnięty klawisz, który ma też działanie po przytrzymaniu.
@@ -106,21 +115,37 @@ type levelJob struct {
 	expires time.Time
 }
 
-func New(cfg *config.Store) *Engine {
+func New(cfg *config.Store) *Engine { return open(cfg, "") }
+
+func open(cfg *config.Store, id string) *Engine {
 	e := &Engine{
-		Cfg: cfg, entities: map[string]Entity{}, providers: map[string]Provider{},
+		ID: id, Cfg: cfg, failed: map[int]time.Time{}, raw: map[string]*rawList{}, entities: map[string]Entity{}, providers: map[string]Provider{},
 		jobs: map[string]*levelJob{}, swallow: map[string]bool{}, holds: map[string]*hold{},
-		subs: map[chan struct{}]bool{}, dirty: make(chan struct{}, 1), offAt: map[string]time.Time{}, offLast: 1800, lastInput: time.Now(),
+		subs: &listeners{m: map[chan struct{}]bool{}}, dirty: make(chan struct{}, 1), offAt: map[string]time.Time{}, offLast: 1800, lastInput: time.Now(),
 	}
-	e.locked = cfg.Get().Locked
-	e.saver = e.locked
+	c := cfg.Get()
+	if p, ok := c.Of(id); ok {
+		e.locked, e.saver = *p.Locked, *p.Locked
+	}
 	e.Reload()
 	return e
 }
 
-// Reload wczytuje układ po zmianie ustawień.
+// Reload wczytuje układ po zmianie ustawień, także na pozostałych ekranach.
 func (e *Engine) Reload() {
+	e.reload()
+	for _, x := range e.others() {
+		x.reload()
+	}
+}
+
+func (e *Engine) reload() {
 	c := e.Cfg.Get()
+	p, ok := c.Of(e.ID)
+	if !ok {
+		return // ekran właśnie usunięto
+	}
+	p.Layout.Scenes = c.Scenes
 	loc, err := time.LoadLocation(c.TimeZone)
 	if err != nil {
 		loc = time.UTC
@@ -131,11 +156,16 @@ func (e *Engine) Reload() {
 		id = e.layout.Pages[e.page].ID
 	}
 	if e.bright != nil {
-		c.Panel.Brightness = e.pcfg.Brightness
+		p.Panel.Brightness = e.pcfg.Brightness
 	}
-	was, is := e.pcfg, c.Panel
-	format := was.ImageSize != is.ImageSize || !samePtr(was.Rotate, is.Rotate) || was.Fill != is.Fill || was.IconSize != is.IconSize || was.ShiftX != is.ShiftX || was.ShiftY != is.ShiftY || was.KeyFit != is.KeyFit
-	e.layout, e.pcfg, e.names, e.loc, e.page = c.Layout, c.Panel, c.Names, loc, 0
+	was, is := e.pcfg, *p.Panel
+	format := was.ImageSize != is.ImageSize || !samePtr(was.Rotate, is.Rotate) || was.Fill != is.Fill || was.IconSize != is.IconSize || was.ShiftX != is.ShiftX || was.ShiftY != is.ShiftY || was.KeyFit != is.KeyFit || e.shape != p.Shape
+	if !maps.Equal(e.names, c.Names) { // pozostałe panele w domu też mają zobaczyć nową nazwę
+		for _, r := range e.raw {
+			r.rev++
+		}
+	}
+	e.layout, e.pcfg, e.names, e.loc, e.page, e.shape = *p.Layout, is, c.Names, loc, 0, p.Shape
 	for i, p := range e.layout.Pages {
 		if p.ID == id {
 			e.page = i
@@ -173,7 +203,19 @@ func (e *Engine) touch() {
 	case e.dirty <- struct{}{}:
 	default:
 	}
-	for ch := range e.subs {
+	e.subs.ring()
+}
+
+// listeners to otwarte strony konfiguratora i dołączone panele; wszystkie ekrany mają ich wspólną listę.
+type listeners struct {
+	mu sync.Mutex
+	m  map[chan struct{}]bool
+}
+
+func (l *listeners) ring() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for ch := range l.m {
 		select {
 		case ch <- struct{}{}:
 		default:
@@ -184,10 +226,11 @@ func (e *Engine) touch() {
 // Subscribe zwraca kanał, który dostaje sygnał po każdej zmianie stanu.
 func (e *Engine) Subscribe() (<-chan struct{}, func()) {
 	ch := make(chan struct{}, 1)
-	e.mu.Lock()
-	e.subs[ch] = true
-	e.mu.Unlock()
-	return ch, func() { e.mu.Lock(); delete(e.subs, ch); e.mu.Unlock() }
+	l := e.subs
+	l.mu.Lock()
+	l.m[ch] = true
+	l.mu.Unlock()
+	return ch, func() { l.mu.Lock(); delete(l.m, ch); l.mu.Unlock() }
 }
 
 // refreshCore odświeża wbudowane elementy: strony, sceny, zegar i sam panel.
@@ -228,27 +271,6 @@ func (e *Engine) refreshCore() {
 	}
 	for _, s := range e.layout.Scenes {
 		add(Entity{ID: "scene." + s.ID, Name: s.Name, Kind: "scene", State: "info", Icon: "scene", Actions: []Choice{{ID: "run", Label: lang.T("Uruchom scenę")}}})
-	}
-}
-
-// SetProvider rejestruje moduł; nil usuwa go razem z jego urządzeniami.
-func (e *Engine) SetProvider(module string, p Provider) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if p == nil {
-		delete(e.providers, module)
-		e.replace(module, nil)
-		return
-	}
-	e.providers[module] = p
-}
-
-// SetEntities zastępuje listę urządzeń modułu.
-func (e *Engine) SetEntities(module string, list []Entity) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if e.providers[module] != nil {
-		e.replace(module, list)
 	}
 }
 
@@ -357,6 +379,13 @@ func (e *Engine) resolve(k *config.Key, state string) render.Look {
 	if l.Label == "" {
 		l.Label = x.Name
 	}
+	if k.Entity == "core:nav" && k.Press != nil {
+		l.Icon = map[string]string{"prev": "prev", "subprev": "prev", "home": "home", "up": "home"}[k.Press.Do]
+		if l.Icon == "" {
+			l.Icon = "next"
+		}
+		l.Label = navLabel(k.Press.Do)
+	}
 	step := l.State != "offline" && e.turnLook(k, &l) // klawisz „głośniej” ma wyglądać jak „głośniej”, a nie jak głośnik
 	if k.Label != nil {
 		l.Label = *k.Label
@@ -405,10 +434,23 @@ func (e *Engine) resolve(k *config.Key, state string) render.Look {
 	return l
 }
 
-// current wylicza, co powinno być teraz na klawiszach.
-func (e *Engine) current(now time.Time) Looks {
+// navLabel to krótki napis na klawiszu, który zmienia stronę.
+func navLabel(do string) string {
+	switch do {
+	case "prev", "subprev":
+		return lang.T("Poprzednia")
+	case "home":
+		return lang.T("Pierwsza")
+	case "up":
+		return lang.T("Wróć")
+	}
+	return lang.T("Następna")
+}
+
+// current wylicza, co powinno być teraz na klawiszach; wymaga trzymania mu.
+func (e *Engine) current(now time.Time) []render.Look {
 	if e.takeover != nil {
-		return *e.takeover
+		return e.near(*e.takeover)
 	}
 	if e.alert != nil {
 		l := *e.alert
@@ -418,7 +460,7 @@ func (e *Engine) current(now time.Time) Looks {
 				l[i].State = "off"
 			}
 		}
-		return l
+		return e.near(l)
 	}
 	if e.calib != nil {
 		return e.calibLooks()
@@ -436,7 +478,7 @@ func (e *Engine) current(now time.Time) Looks {
 		if e.card != nil {
 			return e.cardLooks()
 		}
-		return *e.overlay
+		return e.near(*e.overlay)
 	}
 	e.overlay = nil
 	if e.control != nil {
@@ -445,12 +487,12 @@ func (e *Engine) current(now time.Time) Looks {
 	}
 	if e.saver {
 		l := e.saverLooks()
-		l[2].Lock = e.locked
+		l[e.shape.Cols-1].Lock = e.locked
 		return l
 	}
-	var out Looks
-	for i, k := range e.layout.Pages[e.page].Keys {
-		out[i] = e.resolve(k, "")
+	out := make([]render.Look, e.shape.Keys())
+	for i := range out {
+		out[i] = e.resolve(e.keyAt(i), "")
 		if now.Before(e.failed[i]) {
 			out[i] = render.Look{State: "offline", Icon: "alert", Label: lang.T("Błąd"), Theme: e.pcfg.Theme}
 		}
@@ -460,18 +502,18 @@ func (e *Engine) current(now time.Time) Looks {
 
 // View to stan potrzebny konfiguratorowi.
 type View struct {
-	Version  int    `json:"version"`
-	Page     string `json:"page"`
-	Looks    Looks  `json:"looks"`
-	Panel    string `json:"panel"` // nazwa rewizji albo puste, gdy panelu nie ma
-	Hold     bool   `json:"hold"`  // panel wykrywa przytrzymanie
-	Asleep   bool   `json:"asleep"`
-	Takeover bool   `json:"takeover"`
-	Saver    bool   `json:"saver,omitempty"`
-	Locked   bool   `json:"locked,omitempty"`
-	Editing  bool   `json:"editing,omitempty"` // trwa ustawianie na panelu
-	Layout   int    `json:"layout"`            // zmienia się, gdy układ zapisano na panelu
-	Calib    *Calib `json:"calib,omitempty"`
+	Version  int           `json:"version"`
+	Page     string        `json:"page"`
+	Looks    []render.Look `json:"looks"`
+	Panel    string        `json:"panel"` // nazwa rewizji albo puste, gdy panelu nie ma
+	Hold     bool          `json:"hold"`  // panel wykrywa przytrzymanie
+	Asleep   bool          `json:"asleep"`
+	Takeover bool          `json:"takeover"`
+	Saver    bool          `json:"saver,omitempty"`
+	Locked   bool          `json:"locked,omitempty"`
+	Editing  bool          `json:"editing,omitempty"` // trwa ustawianie na panelu
+	Layout   int           `json:"layout"`            // zmienia się, gdy układ zapisano na panelu
+	Calib    *Calib        `json:"calib,omitempty"`
 }
 
 func (e *Engine) View() View {
@@ -479,7 +521,7 @@ func (e *Engine) View() View {
 	defer e.mu.Unlock()
 	v := View{Version: e.version, Page: e.layout.Pages[e.page].ID, Looks: e.current(time.Now()), Asleep: e.asleep, Takeover: e.takeover != nil, Saver: e.saver, Locked: e.locked, Editing: e.edit != nil, Layout: e.layoutRev}
 	if v.Takeover {
-		v.Looks = Looks{} // kod dostępu nie może trafić do przeglądarki
+		v.Looks = make([]render.Look, e.shape.Keys()) // kod dostępu nie może trafić do przeglądarki
 	}
 	if e.calib != nil {
 		c := *e.calib
@@ -489,13 +531,20 @@ func (e *Engine) View() View {
 		v.Calib = &c
 	}
 	if e.dev != nil {
-		v.Panel, v.Hold = e.dev.Rev.Name, e.dev.Rev.SendsRelease
+		v.Panel, v.Hold = e.dev.Name(), e.dev.SendsRelease()
 	}
 	return v
 }
 
-// Takeover zajmuje cały panel, np. kodem dostępu. nil oddaje go stronom.
+// Takeover zajmuje wszystkie ekrany, np. kodem dostępu. nil oddaje je stronom.
 func (e *Engine) Takeover(l *Looks) {
+	e.take(l)
+	for _, x := range e.others() {
+		x.take(l)
+	}
+}
+
+func (e *Engine) take(l *Looks) {
 	e.mu.Lock()
 	e.takeover = l
 	wake := l != nil && e.asleep
@@ -515,6 +564,9 @@ type Alert struct {
 
 // Alert budzi panel i miga komunikatem przez minutę albo do naciśnięcia czegokolwiek.
 func (e *Engine) Alert(a Alert) {
+	if e.Relay != nil {
+		e.Relay(&a)
+	}
 	l := Looks{{Icon: a.Icon}, {Big: a.Big}}
 	row := 3
 	words := strings.Fields(a.Text)
@@ -535,14 +587,17 @@ func (e *Engine) Alert(a Alert) {
 			l[row].Big = w
 		}
 	}
-	e.mu.Lock()
-	for i := range l {
-		l[i].Theme = e.pcfg.Theme
+	for _, x := range append(e.others(), e) {
+		x.mu.Lock()
+		o := l
+		for i := range o {
+			o[i].Theme = x.pcfg.Theme
+		}
+		x.alert, x.alertEnd = &o, time.Now().Add(time.Minute)
+		x.touch()
+		x.mu.Unlock()
+		x.Wake()
 	}
-	e.alert, e.alertEnd = &l, time.Now().Add(time.Minute)
-	e.touch()
-	e.mu.Unlock()
-	e.Wake()
 }
 
 // Wake włącza wygaszone ekrany.
@@ -658,12 +713,26 @@ func (e *Engine) draw() {
 	light := had == nil || bright != e.lit
 	e.lit = bright
 	if asleep {
-		want = Looks{}
-		for i := range want {
-			want[i].State = "empty"
-		}
+		want = e.fill(nil)
 	}
-	f := dev.Rev.Format
+	if c, ok := dev.(panel.Canvas); ok {
+		fresh := light // ten ekran ściemnia się w obrazie, więc po zmianie trzeba go wysłać całego
+		shape, pcfg := e.shape, e.pcfg
+		e.shown, e.wipe = want, false
+		e.mu.Unlock()
+		var err error
+		if light {
+			err = dev.SetBrightness(bright)
+		}
+		if err = errors.Join(err, e.spread(c, shape, pcfg, want, had, fresh)); err != nil {
+			log.Printf("panel: %v", err)
+			dev.Close()
+		}
+		return
+	}
+	usb := dev.(*panel.Panel)
+	rev := &usb.Rev
+	f := rev.Format
 	if e.pcfg.ImageSize > 0 {
 		f.Size = e.pcfg.ImageSize
 	}
@@ -674,7 +743,7 @@ func (e *Engine) draw() {
 	if e.calib != nil {
 		pcfg.ShiftX, pcfg.ShiftY, pcfg.KeyFit = 0, 0, e.calib.Fit
 	}
-	e.shown, e.wipe = &want, false
+	e.shown, e.wipe = want, false
 	e.mu.Unlock()
 
 	var changed []int
@@ -685,12 +754,16 @@ func (e *Engine) draw() {
 	}
 	var steps []map[int][]byte
 	var err error
-	if s := dev.Rev.Screen; s != nil && pcfg.Fill != config.FillOld && f.Rotate == dev.Rev.Format.Rotate {
+	if s := rev.Screen; s != nil && pcfg.Fill != config.FillOld && f.Rotate == rev.Format.Rotate {
 		steps, err = e.paint(s, pcfg, want, changed, had == nil)
 	} else if len(changed) > 0 {
 		images := map[int][]byte{}
 		for _, i := range changed {
-			jpg, bad := f.Encode(render.Key(want[i], f.Size))
+			one := f
+			if e.ImageAuto(pcfg) {
+				one.Size = rev.SizeOf(i)
+			}
+			jpg, bad := one.Encode(render.Key(want[i], one.Size))
 			err = errors.Join(err, bad)
 			images[i] = jpg
 		}
@@ -701,10 +774,10 @@ func (e *Engine) draw() {
 		return
 	}
 	if wipe {
-		err = dev.Clear()
+		err = usb.Clear()
 	}
 	for _, images := range steps {
-		err = errors.Join(err, dev.Show(images))
+		err = errors.Join(err, usb.Show(images))
 	}
 	if light {
 		err = errors.Join(err, dev.SetBrightness(bright))
@@ -718,7 +791,7 @@ func (e *Engine) draw() {
 // paint rysuje zmienione klawisze na wspólnym ekranie i zwraca obrazki do pokazania po kolei: same klawisze, gdy wystarczą,
 // a gdy zmienia się brzeg, którego nie obejmują, albo większość klawiszy, jeden na cały ekran. Gdy po zmieszczeniu się
 // w buforze panelu traci on ostrość, np. przy okładkach, po nim idą jeszcze klawisze.
-func (e *Engine) paint(s *panel.Screen, p config.Panel, want Looks, changed []int, fresh bool) ([]map[int][]byte, error) {
+func (e *Engine) paint(s *panel.Screen, p config.Panel, want []render.Look, changed []int, fresh bool) ([]map[int][]byte, error) {
 	all := image.Rectangle{Max: s.Size}
 	if e.canvas == nil || fresh {
 		e.canvas = image.NewRGBA(all)
@@ -812,7 +885,7 @@ func sameLook(a, b render.Look) bool {
 }
 
 // Attach przejmuje panel i obsługuje jego zdarzenia, dopóki jest podłączony.
-func (e *Engine) Attach(p *panel.Panel) {
+func (e *Engine) Attach(p panel.Device) {
 	e.mu.Lock()
 	e.dev, e.shown, e.asleep, e.lastInput = p, nil, false, time.Now()
 	e.touch()
@@ -838,11 +911,16 @@ func (e *Engine) Input(ev panel.Event) {
 		return
 	}
 	id := fmt.Sprint(ev.Kind, ".", ev.Index)
-	down := ev.Kind == panel.Turn || ev.Down
+	moves := ev.Kind == panel.Turn || ev.Kind == panel.Swipe // ruch nie ma puszczenia
+	down := moves || ev.Down
 	e.mu.Lock()
+	if ev.Kind == panel.Key && ev.Index >= e.shape.Main() { // małe ekraniki tylko pokazują
+		e.mu.Unlock()
+		return
+	}
 	e.lastInput = time.Now()
 	var held *hold
-	if ev.Kind != panel.Turn {
+	if !moves {
 		if held = e.holds[id]; held != nil {
 			held.timer.Stop()
 			delete(e.holds, id)
@@ -850,7 +928,7 @@ func (e *Engine) Input(ev panel.Event) {
 	}
 	if e.takeover != nil {
 		dismiss := e.Dismiss
-		if down && ev.Kind != panel.Turn {
+		if down && !moves {
 			e.swallow[id] = true
 		} else {
 			dismiss = nil
@@ -869,13 +947,14 @@ func (e *Engine) Input(ev panel.Event) {
 	}
 	if e.alert != nil && down {
 		e.alert = nil
-		e.swallow[id] = ev.Kind != panel.Turn
+		go e.hush()
+		e.swallow[id] = !moves
 		e.touch()
 		e.mu.Unlock()
 		return
 	}
 	if e.locked {
-		if down && (ev.Kind != panel.Turn || ev.Delta != 0) {
+		if down && (!moves || ev.Delta != 0) {
 			e.lockInput(ev)
 		}
 		e.mu.Unlock()
@@ -885,14 +964,14 @@ func (e *Engine) Input(ev panel.Event) {
 		e.saver = false // obrót od razu działa, np. zmienia głośność, a naciśnięcie tylko odsłania stronę
 		e.touch()
 		if ev.Kind != panel.Turn {
-			e.swallow[id] = true
+			e.swallow[id] = !moves
 			e.mu.Unlock()
 			return
 		}
 	}
 	if e.asleep && down {
 		acts := e.pcfg.WakeActs
-		if !acts && ev.Kind != panel.Turn {
+		if !acts && !moves {
 			e.swallow[id] = true
 		}
 		e.mu.Unlock()
@@ -913,11 +992,11 @@ func (e *Engine) Input(ev panel.Event) {
 		e.mu.Unlock()
 		return
 	}
-	release := e.dev != nil && e.dev.Rev.SendsRelease
+	release := e.dev != nil && e.dev.SendsRelease()
 	if !release {
 		clear(e.swallow) // puszczenie i tak nie nadejdzie
 	}
-	if ev.Kind == panel.Turn && ev.Delta == 0 {
+	if moves && ev.Delta == 0 {
 		e.mu.Unlock()
 		return
 	}
@@ -938,6 +1017,16 @@ func (e *Engine) Input(ev panel.Event) {
 	}
 	if e.control != nil {
 		e.controlInput(ev)
+		e.mu.Unlock()
+		return
+	}
+	if ev.Kind == panel.Swipe {
+		e.overlay = nil
+		if ev.Index == 0 {
+			e.turnPage(ev.Delta)
+		} else {
+			e.turnSub(ev.Delta)
+		}
 		e.mu.Unlock()
 		return
 	}
@@ -984,7 +1073,8 @@ func (e *Engine) Input(ev panel.Event) {
 		}
 	}
 	// Długie przytrzymanie środkowego przycisku otwiera ustawianie, o ile użytkownik nie dał mu innego zadania.
-	setup := long == nil && ev.Kind == panel.Round && ev.Index == big
+	// Na ekranie bez tych przycisków robi to pusty klawisz.
+	setup := long == nil && (ev.Kind == panel.Round && ev.Index == big || ev.Kind == panel.Key && key < 0 && e.shape.Rounds == 0)
 	if !release || long == nil && !setup {
 		run(press)
 	} else {
@@ -1087,7 +1177,7 @@ func (e *Engine) goTo(i int) {
 	e.page = ((i % n) + n) % n
 	e.overlay, e.dial, e.control = nil, nil, nil
 	e.dropBrowse()
-	e.failed = [config.Keys]time.Time{}
+	clear(e.failed)
 	e.touch()
 }
 
@@ -1505,7 +1595,7 @@ func (e *Engine) saveBrightness(v int) {
 	}
 	var t *time.Timer
 	t = time.AfterFunc(5*time.Second, func() {
-		if err := e.Cfg.Update(func(c *config.Config) error { c.Panel.Brightness = v; return nil }); err != nil {
+		if err := e.update(func(p config.Part) error { p.Panel.Brightness = v; return nil }); err != nil {
 			log.Printf(lang.T("zapis jasności: %v"), err)
 		}
 		e.mu.Lock()

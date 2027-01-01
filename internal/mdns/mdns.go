@@ -28,8 +28,11 @@ type Service struct {
 
 type Server struct {
 	mu     sync.Mutex
-	host   []string // „klikaros.local.”, dalej nazwy zastępcze
+	host   []string // „klikaros-salon.local.”, dalej nazwy zastępcze
 	port   uint16
+	typ    string // usługa, po której znajdują się panele, i jej opis
+	inst   string
+	txt    []string
 	browse map[*browser]bool
 	found  map[string]map[string]*Service // typ → nazwa → usługa; zostaje po zatrzymaniu modułu
 	conn   *ipv4.PacketConn
@@ -44,13 +47,50 @@ type browser struct {
 
 // New uruchamia serwer, który ogłasza konfigurator na podanym porcie. Odpowiada na każdą z nazw hosta, a pierwsza jest główna.
 func New(ctx context.Context, port int, hosts ...string) *Server {
-	for i, h := range hosts {
-		hosts[i] = strings.ToLower(h) + ".local."
-	}
-	s := &Server{host: hosts, port: uint16(port), browse: map[*browser]bool{},
+	s := &Server{port: uint16(port), browse: map[*browser]bool{},
 		ifaces: map[int]net.Interface{}, hosts: map[string]string{}, found: map[string]map[string]*Service{}}
+	s.SetHosts(hosts...)
 	go s.run(ctx)
 	return s
+}
+
+// SetHosts zmienia nazwy, na które serwer odpowiada.
+func (s *Server) SetHosts(hosts ...string) {
+	list := make([]string, len(hosts))
+	for i, h := range hosts {
+		list[i] = strings.ToLower(h) + ".local."
+	}
+	s.mu.Lock()
+	s.host = list
+	s.mu.Unlock()
+}
+
+// Port to port konfiguratora.
+func (s *Server) Port() int { return int(s.port) }
+
+// Announce ogłasza usługę typu „_nazwa._tcp” z opisem i od razu rozsyła ją po sieci.
+func (s *Server) Announce(typ, name string, txt ...string) {
+	s.mu.Lock()
+	s.typ = typ + ".local."
+	s.inst, s.txt = name+"."+s.typ, txt
+	s.mu.Unlock()
+	s.announce()
+}
+
+func (s *Server) announce() {
+	s.mu.Lock()
+	typ, list := s.typ, make([]int, 0, len(s.ifaces))
+	for i := range s.ifaces {
+		list = append(list, i)
+	}
+	s.mu.Unlock()
+	if typ == "" {
+		return
+	}
+	q := dnsmessage.Message{Questions: []dnsmessage.Question{{Name: dnsmessage.MustNewName(typ), Type: dnsmessage.TypePTR, Class: dnsmessage.ClassINET}}}
+	for _, i := range list {
+		s.answer(&q, i, nil)
+	}
 }
 
 func (s *Server) run(ctx context.Context) {
@@ -89,6 +129,9 @@ func (s *Server) run(ctx context.Context) {
 			fresh := s.join()
 			if fresh || i%6 == 0 {
 				s.query()
+			}
+			if fresh {
+				s.announce()
 			}
 			select {
 			case <-ctx.Done():
@@ -296,27 +339,38 @@ func (s *Server) answer(m *dnsmessage.Message, ifi int, src net.Addr) {
 	if ip == nil {
 		return
 	}
-	host := dnsmessage.MustNewName(s.host[0])
-	const typ = "_http._tcp.local."
-	inst := "KlikarOS." + typ
+	s.mu.Lock()
+	hosts, own, ownInst, ownTXT := s.host, s.typ, s.inst, s.txt
+	s.mu.Unlock()
+	if len(hosts) == 0 { // pytanie przyszło, zanim panel ustalił swój adres
+		return
+	}
+	host := dnsmessage.MustNewName(hosts[0])
+	const web = "_http._tcp.local."
 	var out dnsmessage.Message
 	out.Response, out.Authoritative = true, true
 	hdr := func(n string, ttl uint32) dnsmessage.ResourceHeader {
 		return dnsmessage.ResourceHeader{Name: dnsmessage.MustNewName(n), Class: dnsmessage.ClassINET, TTL: ttl}
 	}
-	a := dnsmessage.Resource{Header: hdr(s.host[0], 120), Body: &dnsmessage.AResource{A: [4]byte(ip)}}
+	a := dnsmessage.Resource{Header: hdr(hosts[0], 120), Body: &dnsmessage.AResource{A: [4]byte(ip)}}
 	for _, q := range m.Questions {
 		name := strings.ToLower(q.Name.String())
 		switch {
-		case slices.Contains(s.host, name) && (q.Type == dnsmessage.TypeA || q.Type == dnsmessage.TypeALL):
+		case slices.Contains(hosts, name) && (q.Type == dnsmessage.TypeA || q.Type == dnsmessage.TypeALL):
 			r := a
 			r.Header = hdr(name, 120)
 			out.Answers = append(out.Answers, r)
-		case name == typ && (q.Type == dnsmessage.TypePTR || q.Type == dnsmessage.TypeALL):
+		case (name == web || own != "" && name == own) && (q.Type == dnsmessage.TypePTR || q.Type == dnsmessage.TypeALL):
+			typ, inst, txt := web, "KlikarOS."+web, []string{"path=/"}
+			if name == own {
+				typ, inst, txt = own, ownInst, ownTXT
+			} else if label, _, _ := strings.Cut(hosts[0], "."); label != "klikaros" { // nazwa usługi musi być jedna w sieci
+				inst = "KlikarOS " + strings.TrimPrefix(label, "klikaros-") + "." + web
+			}
 			out.Answers = append(out.Answers, dnsmessage.Resource{Header: hdr(typ, 4500), Body: &dnsmessage.PTRResource{PTR: dnsmessage.MustNewName(inst)}})
 			out.Additionals = append(out.Additionals,
 				dnsmessage.Resource{Header: hdr(inst, 120), Body: &dnsmessage.SRVResource{Port: s.port, Target: host}},
-				dnsmessage.Resource{Header: hdr(inst, 4500), Body: &dnsmessage.TXTResource{TXT: []string{"path=/"}}}, a)
+				dnsmessage.Resource{Header: hdr(inst, 4500), Body: &dnsmessage.TXTResource{TXT: txt}}, a)
 		}
 	}
 	if len(out.Answers) == 0 {

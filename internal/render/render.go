@@ -222,9 +222,8 @@ func marks(im *image.RGBA, l Look, w image.Rectangle, out int) {
 		for py := int(y - r - 1); py <= int(y+r+1); py++ {
 			for px := int(x - r - 1); px <= int(x+r+1); px++ {
 				k := min(max(r+0.5-math.Hypot(float64(px)+0.5-x, float64(py)+0.5-y), 0), 1)
-				if c := im.RGBAAt(px, py); k > 0 && image.Pt(px, py).In(im.Rect) {
-					mix := func(a, b uint8) uint8 { return uint8(float64(a)*(1-k) + float64(b)*k) }
-					im.SetRGBA(px, py, color.RGBA{mix(c.R, dark.R), mix(c.G, dark.G), mix(c.B, dark.B), 255})
+				if k > 0 && image.Pt(px, py).In(im.Rect) {
+					im.SetRGBA(px, py, mix(im.RGBAAt(px, py), dark, k))
 				}
 			}
 		}
@@ -251,6 +250,60 @@ const bleed = 6 // tyle pikseli wokół okienka dostaje tło klawisza, bo pod k�
 func Paint(dst *image.RGBA, win, can image.Rectangle, l Look, size int) {
 	mu.Lock()
 	defer mu.Unlock()
+	paint(dst, win, can, l, size, bleed)
+}
+
+// Tile rysuje klawisz na ekranie dotykowym: w całym polu at, z małym odstępem od sąsiadów i zaokrąglonymi rogami.
+// size to wielkość rysunku w procentach, tak jak przy klawiszach panelu; 0 to domyślna.
+func Tile(dst *image.RGBA, at image.Rectangle, l Look, size int) {
+	mu.Lock()
+	defer mu.Unlock()
+	fill(dst, at, color.Black)
+	win := at
+	if l.Part == 0 { // okładka na czterech polach nie ma odstępów
+		win = at.Inset(max(1, at.Dx()/60))
+	}
+	side := min(win.Dx(), win.Dy())
+	if size >= 40 {
+		side = side * min(size, 80) / 80
+	}
+	part := dst.SubImage(at).(*image.RGBA)
+	paint(part, win, win, l, side, 0)
+	if l.Part > 0 || l.Bar != nil && l.Big == "" {
+		return
+	}
+	edge, _ := Color("#333B41")
+	corners(part, win, float64(side)*0.1, edge, l.State != "empty" || l.Big != "" || l.Icon != "")
+}
+
+// corners zaokrągla rogi pola i obrysowuje je cienką linią, bo na czarnym tle nie byłoby widać, gdzie kończy się klawisz.
+func corners(im *image.RGBA, w image.Rectangle, r float64, edge color.RGBA, line bool) {
+	for y := w.Min.Y; y < w.Max.Y; y++ {
+		for x := w.Min.X; x < w.Max.X; x++ {
+			if x == w.Min.X+int(r)+1 && y > w.Min.Y+int(r) && y < w.Max.Y-int(r)-1 {
+				x = w.Max.X - int(r) - 1 // środek bez zmian
+			}
+			dx := max(float64(w.Min.X)+r-float64(x)-0.5, float64(x)+0.5-float64(w.Max.X)+r, 0)
+			dy := max(float64(w.Min.Y)+r-float64(y)-0.5, float64(y)+0.5-float64(w.Max.Y)+r, 0)
+			d := r - math.Hypot(dx, dy) // odległość od brzegu, ujemna na zewnątrz
+			if d >= 1.5 {
+				continue
+			}
+			c := im.RGBAAt(x, y)
+			if k := min(max(1.5-d, 0), 1); line && d > 0 && uint(c.R)+uint(c.G)+uint(c.B) < 90 {
+				c = mix(c, edge, k)
+			}
+			im.SetRGBA(x, y, mix(c, color.RGBA{A: 255}, min(max(0.5-d, 0), 1)))
+		}
+	}
+}
+
+func mix(a, b color.RGBA, k float64) color.RGBA {
+	f := func(a, b uint8) uint8 { return uint8(float64(a)*(1-k) + float64(b)*k) }
+	return color.RGBA{f(a.R, b.R), f(a.G, b.G), f(a.B, b.B), 255}
+}
+
+func paint(dst *image.RGBA, win, can image.Rectangle, l Look, size, bleed int) {
 	area := win.Inset(-bleed).Intersect(dst.Bounds())
 	put := func(src *image.RGBA, at image.Point) {
 		r := src.Bounds().Add(at).Intersect(area)

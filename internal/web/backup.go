@@ -28,7 +28,7 @@ type backupFile struct {
 
 func (b *Backup) Export() ([]byte, error) {
 	f := backupFile{Format: 1, Config: b.Cfg.Get(), Data: map[string]json.RawMessage{}, Package: map[string]json.RawMessage{}}
-	f.Config.Password = ""
+	f.Config.Password, f.Config.Home = "", config.Home{}
 	for id := range b.Modules.Versions() {
 		for name, dst := range map[string]map[string]json.RawMessage{"data.json": f.Data, "package.json": f.Package} {
 			if x, err := os.ReadFile(filepath.Join(b.Modules.Dir, id, name)); err == nil && json.Valid(x) {
@@ -99,9 +99,9 @@ func (b *Backup) Import(raw []byte) (stopped bool, err error) {
 	}
 	b.Modules.StopAll()
 	if err := b.Cfg.Update(func(c *config.Config) error {
-		pass := c.Password
+		pass, home := c.Password, c.Home
 		*c = f.Config
-		c.Password = pass
+		c.Password, c.Home = pass, home // kopia może pochodzić z innego panelu
 		return nil
 	}); err != nil {
 		return true, err

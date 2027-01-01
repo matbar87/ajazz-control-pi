@@ -8,6 +8,7 @@ import (
 	"github.com/matbar87/klikaros/internal/config"
 	"github.com/matbar87/klikaros/internal/lang"
 	"github.com/matbar87/klikaros/internal/panel"
+	"github.com/matbar87/klikaros/internal/render"
 )
 
 // Ustawianie czasu, np. minutnika: zajmuje cały ekran i wszystkie pokrętła, dopóki ktoś nie zatwierdzi albo nie zrezygnuje.
@@ -47,6 +48,23 @@ func (e *Engine) openDial(entity string) error {
 	return nil
 }
 
+// nudge zmienia czas klawiszem: im dłuższy czas, tym większy krok.
+func (d *dial) nudge(up bool) {
+	step, delta := 1, -1
+	if up {
+		delta = 1
+	}
+	switch {
+	case d.secs:
+		step = 10
+	case d.min > 30 || d.min == 30 && up:
+		step = 10
+	case d.min > 10 || d.min == 10 && up:
+		step = 5
+	}
+	d.turn(step * delta)
+}
+
 func (d *dial) turn(delta int) {
 	if d.secs {
 		d.sec = wrap(d.sec, delta, 60)
@@ -71,9 +89,13 @@ func (e *Engine) dialInput(ev panel.Event) {
 	case panel.Round:
 		e.dial = nil
 	case panel.Key:
-		switch ev.Index {
+		switch slot := e.shape.Slot(ev.Index); slot {
 		case 1, 2:
-			d.secs = ev.Index == 2
+			d.secs = slot == 2
+		case 0, 4:
+			if e.plain() {
+				d.nudge(slot == 4)
+			}
 		case backKey:
 			e.dial = nil
 		case 5:
@@ -93,7 +115,7 @@ func (e *Engine) startDial() {
 	d.run(n)
 }
 
-func (e *Engine) dialLooks() Looks {
+func (e *Engine) dialLooks() []render.Look {
 	d := e.dial
 	sec := strconv.Itoa(d.sec)
 	if d.sec < 10 {
@@ -101,8 +123,16 @@ func (e *Engine) dialLooks() Looks {
 	}
 	o := Looks{{State: "info", Icon: d.icon, Label: d.name}, {State: "info", Big: strconv.Itoa(d.min), Label: lang.T("minuty"), Frame: !d.secs}, {State: "info", Big: sec, Label: lang.T("sekundy"), Frame: d.secs},
 		back(lang.T("Anuluj")), {State: "info", Text: lang.T("kręć i naciśnij"), Label: lang.T("Pokrętło")}, {State: "info", Icon: "play", Label: "Start", Bg: "#1E7B34", Fg: "#FFFFFF"}}
+	m := map[int]render.Look{}
+	if e.plain() {
+		if free := 3; e.shape.Cols > free {
+			m[free] = o[0]
+		}
+		o[0], o[4] = render.Look{State: "info", Icon: "minus", Label: lang.T("mniej")}, render.Look{State: "info", Icon: "plus", Label: lang.T("więcej")}
+	}
 	for i := range o {
 		o[i].Theme = e.pcfg.Theme
+		m[e.shape.Corner(i)] = o[i]
 	}
-	return o
+	return e.fill(m)
 }

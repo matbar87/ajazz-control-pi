@@ -1,0 +1,243 @@
+package core
+
+import (
+	"image"
+	"slices"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/matbar87/klikaros/internal/config"
+	"github.com/matbar87/klikaros/internal/panel"
+	"github.com/matbar87/klikaros/internal/render"
+)
+
+// glass udaje ekran dotykowy.
+type glass struct {
+	mu    sync.Mutex
+	parts [][]image.Rectangle
+	light int
+	ev    chan panel.Event
+	once  sync.Once
+}
+
+func (l *glass) Name() string               { return "ekran" }
+func (l *glass) SendsRelease() bool         { return true }
+func (l *glass) Events() <-chan panel.Event { return l.ev }
+func (l *glass) SetBrightness(v int) error  { l.mu.Lock(); l.light = v; l.mu.Unlock(); return nil }
+func (l *glass) Close() error               { l.once.Do(func() { close(l.ev) }); return nil }
+func (l *glass) Size() image.Point          { return image.Pt(480, 320) }
+func (l *glass) Draw(_ *image.RGBA, p []image.Rectangle) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.parts = append(l.parts, slices.Clone(p))
+	return nil
+}
+func (l *glass) last() []image.Rectangle {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if len(l.parts) == 0 {
+		return nil
+	}
+	return l.parts[len(l.parts)-1]
+}
+
+// second dodaje drugi ekran.
+func second(t *testing.T, e *Engine, s config.Screen) (*Engine, *glass) {
+	t.Helper()
+	s.ID, s.Name, s.Panel, s.Layout = "drugi", "Drugi", config.Panel{Brightness: 60}, config.NewLayout(s.Shape())
+	if err := e.Cfg.Update(func(c *config.Config) error { c.Screens = append(c.Screens, s); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	x, l := e.Open("drugi"), &glass{ev: make(chan panel.Event)}
+	go x.Attach(l)
+	t.Cleanup(func() { e.Drop("drugi") })
+	until(t, "drugi ekran", func() bool { return x.View().Panel == "ekran" && l.last() != nil })
+	return x, l
+}
+
+func see(t *testing.T, e *Engine, what string, ok func(render.Look) bool) int {
+	t.Helper()
+	at := -1
+	until(t, what, func() bool { at = slices.IndexFunc(e.View().Looks, ok); return at >= 0 })
+	return at
+}
+
+func label(s string) func(render.Look) bool {
+	return func(l render.Look) bool { return l.Label == s || l.Text == s }
+}
+
+// Dwa ekrany dzielą urządzenia, ale każdy ma własne strony i wygaszacz.
+func TestSecondScreen(t *testing.T) {
+	e, m, _ := setup(t, true)
+	x, l := second(t, e, config.Screen{Kind: config.GPIO, Model: "ws35a", Grid: "4x3"})
+	if n := len(x.View().Looks); n != 12 {
+		t.Fatalf("klawiszy: %d", n)
+	}
+	if r := l.last(); len(r) != 1 || r[0] != image.Rect(0, 0, 480, 320) {
+		t.Errorf("pierwszy obraz ma być cały: %v", r)
+	}
+	lay := x.layout
+	lay.Pages[0].Keys[7] = &config.Key{Entity: "m:lampa", Press: &config.Action{Entity: "m:lampa", Do: "toggle"}}
+	lay.Pages = append(lay.Pages, config.Page{ID: "b", Name: "B"})
+	if err := e.Cfg.Update(func(c *config.Config) error { c.Screens[0].Layout = lay; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	e.Reload()
+	until(t, "lampa na drugim ekranie", func() bool { return x.View().Looks[7].Big == "40%" })
+	m.take()
+	until(t, "tylko jedno pole", func() bool { r := l.last(); return len(r) == 1 && r[0] == image.Rect(360, 106, 480, 213) })
+	l.ev <- panel.Event{Kind: panel.Key, Index: 7, Down: true}
+	l.ev <- panel.Event{Kind: panel.Key, Index: 7}
+	until(t, "polecenie", func() bool { return slices.Contains(m.take(), "lampa toggle") })
+
+	l.ev <- panel.Event{Kind: panel.Swipe, Delta: 1}
+	until(t, "druga strona", func() bool { return x.View().Page == "b" })
+	if e.View().Page != "dom" {
+		t.Error("strona zmieniła się też na pierwszym ekranie")
+	}
+	// Moduł, który zgłasza się później, widać na obu, a po wyłączeniu na żadnym.
+	n := &module{}
+	e.SetProvider("n", n)
+	e.SetEntities("n", []Entity{{ID: "a", Name: "Nowe", State: "on"}})
+	if _, ok := x.entity("n:a"); !ok {
+		t.Error("drugi ekran nie dostał urządzenia")
+	}
+	e.SetProvider("n", nil)
+	if _, ok := x.entity("n:a"); ok {
+		t.Error("urządzenie zostało na drugim ekranie")
+	}
+	// Przypomnienie jest na obu i znika z obu.
+	e.Alert(Alert{Text: "Minutnik", Big: "Koniec"})
+	on := func(x *Engine) bool { return x.View().Looks[1].Big == "Minutnik" }
+	until(t, "alarm na obu", func() bool { return on(e) && on(x) })
+	l.ev <- panel.Event{Kind: panel.Swipe, Delta: 1}
+	until(t, "alarm zdjęty", func() bool { return !on(e) && !on(x) })
+	// Blokada dotyczy jednego ekranu.
+	if err := x.Do(config.Action{Entity: "core:lock", Do: "lock"}); err != nil {
+		t.Fatal(err)
+	}
+	until(t, "zapis blokady", func() bool { return e.Cfg.Get().Screens[0].Locked })
+	if c := e.Cfg.Get(); c.Locked || e.View().Locked || !x.View().Locked {
+		t.Error("blokada objęła zły ekran")
+	}
+}
+
+// Na ekranie z samymi klawiszami da się zrobić wszystko to co z pokrętłami.
+func TestKeysOnly(t *testing.T) {
+	for _, s := range []config.Screen{{Kind: config.AKP153}, {Kind: config.GPIO, Model: "ws35a", Grid: "3x2"}, {Kind: config.GPIO, Model: "ws35a", Grid: "4x3"}, {Kind: config.GPIO, Model: "ws35b", Grid: "5x3", Turn: 90}} {
+		t.Run(s.Kind+s.Grid, func(t *testing.T) {
+			e, m, _ := setup(t, true)
+			x, _ := second(t, e, s)
+			sh := s.Shape()
+			press := func(i int) {
+				x.Input(panel.Event{Kind: panel.Key, Index: i, Down: true})
+				x.Input(panel.Event{Kind: panel.Key, Index: i})
+			}
+			tap := func(what string) { t.Helper(); press(see(t, x, what, label(what))) }
+
+			// Ekran sterowania ma plus i minus zamiast pokręteł.
+			if err := x.Do(config.Action{Entity: "m:klima", Do: controlDo}); err != nil {
+				t.Fatal(err)
+			}
+			m.take()
+			press(see(t, x, "cieplej", func(l render.Look) bool { return l.Icon == "temp-up" }))
+			until(t, "temperatura", func() bool { return slices.Contains(m.take(), "klima temp=23") })
+			if x.View().Looks[sh.Back()].Label != "Wstecz" {
+				t.Error("nie ma „Wstecz” w rogu")
+			}
+			press(sh.Back())
+
+			// Minutnik.
+			x.mu.Lock()
+			got := 0
+			x.dial = newDial("Próba", "timer", 120, func(n int) { got = n })
+			x.touch()
+			x.mu.Unlock()
+			tap("więcej")
+			tap("minuty")
+			tap("sekundy")
+			tap("więcej")
+			tap("mniej")
+			tap("więcej")
+			tap("Start")
+			x.mu.Lock()
+			if got != 190 {
+				t.Errorf("minutnik: %d", got)
+			}
+			x.mu.Unlock()
+
+			// Ustawianie klawisza od przytrzymania pustego pola.
+			empty := sh.Main() - 1
+			x.Input(panel.Event{Kind: panel.Key, Index: empty, Down: true})
+			until(t, "ustawianie", func() bool { return x.View().Editing })
+			x.Input(panel.Event{Kind: panel.Key, Index: empty})
+			press(0) // zdejmuje planszę
+			press(1)
+			tap("m")
+			tap("Lampa")
+			if k := x.editPage().Keys[1]; k == nil || k.Entity != "m:lampa" {
+				t.Fatalf("klawisz: %+v", k)
+			}
+			if x.edit.menu { // strona i koniec tylko z planszy
+				if sh.Touch {
+					t.Error("plansza na ekranie dotykowym")
+				}
+				tap("Strona")
+				see(t, x, "wygaszacz", label("Wygaszacz"))
+				tap("Zakończ")
+			} else {
+				x.Input(panel.Event{Kind: panel.Swipe, Delta: 1})
+				see(t, x, "wygaszacz", label("Wygaszacz"))
+				tap("Zakończ")
+			}
+			until(t, "koniec", func() bool { return !x.View().Editing })
+
+			// Własny kod i kod losowy.
+			x.mu.Lock()
+			x.pcfg.LockCode = "1564"
+			_ = x.lock()
+			x.mu.Unlock()
+			press(0)
+			tap("Odblokuj")
+			for _, d := range []string{"1", "5", "6", "4"} {
+				press(see(t, x, "cyfra "+d, func(l render.Look) bool { return l.Big == d }))
+			}
+			if x.View().Locked {
+				t.Error("kod nie zadziałał")
+			}
+			x.mu.Lock()
+			x.pcfg.LockCode = ""
+			_ = x.lock()
+			x.mu.Unlock()
+			press(0)
+			tap("Odblokuj")
+			for _, d := range []string{"1", "2", "3", "4"} {
+				press(see(t, x, "numer "+d, func(l render.Look) bool { return l.Big == d }))
+			}
+			if x.View().Locked {
+				t.Error("numery nie zadziałały")
+			}
+			time.Sleep(20 * time.Millisecond) // zapisy blokady czekają w kolejce
+			x.saveLocked()
+		})
+	}
+}
+
+// Małe ekraniki AKP153E na każdej stronie pokazują to samo, dopóki strona nie ma własnych, i nie da się ich nacisnąć.
+func TestSideScreens(t *testing.T) {
+	e, _, _ := setup(t, true)
+	x, _ := second(t, e, config.Screen{Kind: config.AKP153})
+	if l := x.View().Looks; len(l) != 18 || l[15].Big != time.Now().In(x.loc).Format("15:04") {
+		t.Errorf("zegar z boku: %+v", l[15:])
+	}
+	x.Input(panel.Event{Kind: panel.Key, Index: 15, Down: true})
+	x.Input(panel.Event{Kind: panel.Key, Index: 40, Down: true})
+	x.mu.Lock()
+	x.layout.Pages = append(x.layout.Pages, config.Page{ID: "b", Keys: make([]*config.Key, 18)})
+	x.goTo(1)
+	x.mu.Unlock()
+	if l := x.View().Looks; l[15].Big == "" {
+		t.Error("na drugiej stronie nie ma zegara")
+	}
+}

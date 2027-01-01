@@ -29,6 +29,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/matbar87/klikaros/internal/home"
 	"github.com/matbar87/klikaros/internal/lang"
 	"github.com/matbar87/klikaros/internal/render"
 
@@ -37,6 +38,7 @@ import (
 	"github.com/matbar87/klikaros/internal/mdns"
 	"github.com/matbar87/klikaros/internal/modules"
 	"github.com/matbar87/klikaros/internal/panel"
+	"github.com/matbar87/klikaros/internal/screens"
 	"github.com/matbar87/klikaros/internal/update"
 	builtin "github.com/matbar87/klikaros/modules"
 )
@@ -98,13 +100,17 @@ func newRig(t *testing.T, addr string) *rig {
 	e := core.New(cfg)
 	go e.Run(ctx)
 	boards := modules.NewBoards(18081)
-	m := &modules.Manager{Cfg: cfg, Engine: e, Dir: r.dir + "/moduly", Host: &modules.Host{Client: client, MDNS: mdns.New(ctx, 80, "ajazz-www"), Boards: boards}}
+	dns := mdns.New(ctx, 80)
+	h := &home.Home{Cfg: cfg, Engine: e, MDNS: dns, Client: client, Version: "1.0.0", File: r.dir + "/dom.json"}
+	h.Init()
+	go h.Run(ctx)
+	m := &modules.Manager{Cfg: cfg, Engine: e, Dir: r.dir + "/moduly", Host: &modules.Host{Client: client, MDNS: dns, Boards: boards}}
 	pkgs, err := modules.LoadDir(builtin.FS)
 	if err != nil {
 		t.Fatal(err)
 	}
 	m.Init(pkgs)
-	r.s = &Server{Version: "1.0.0", Hostname: "ajazz", Cfg: cfg, Engine: e, Modules: m, Boards: boards, Boot: boot,
+	r.s = &Server{Version: "1.0.0", Home: h, Screens: screens.New(cfg, e), Cfg: cfg, Engine: e, Modules: m, Boards: boards, Boot: boot,
 		Client: &update.Client{HTTP: http.DefaultClient, API: gh.URL, Web: gh.URL, Key: pub},
 		Backup: &Backup{Cfg: cfg, Modules: m}, Log: func() string { return "dziennik" }, Console: func(string) {}, Prepare: func() {}, Restart: func() { r.reboots <- "restart" },
 		Takeover: func(who string, l *core.Looks) {
@@ -120,6 +126,7 @@ func newRig(t *testing.T, addr string) *rig {
 			}
 			e.Takeover(l)
 		}}
+	h.Picture, h.Check, h.Update, h.Lang, h.Copy, h.Restart = m.Picture, r.s.Secret, r.s.UpdateNow, r.s.SetLang, r.s.Accept, r.s.Restart
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		t.Fatal(err)

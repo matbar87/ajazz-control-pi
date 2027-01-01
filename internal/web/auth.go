@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/matbar87/klikaros/internal/config"
 	"github.com/matbar87/klikaros/internal/core"
+	"github.com/matbar87/klikaros/internal/home"
 	"github.com/matbar87/klikaros/internal/lang"
 	"github.com/matbar87/klikaros/internal/netcfg"
 	"github.com/matbar87/klikaros/internal/render"
@@ -161,17 +163,24 @@ func (s *Server) Dismiss() {
 }
 
 func (s *Server) checkCode(v string) bool {
-	first, blind := s.password() == "", s.Engine.View().Panel == ""
+	first, blind := s.password() == "", !s.Engine.Visible()
 	// Tuż po starcie panel mógł się jeszcze nie zgłosić, a wtedy jawne hasło nie może działać.
 	if first && blind && s.CardPass != "" && time.Since(s.started) > 12*time.Second && v == netcfg.DefaultPass {
 		return true
 	}
-	if s.CardPass != "" && (first || blind) && subtle.ConstantTimeCompare([]byte(v), []byte(s.CardPass)) == 1 {
+	// Ekran na GPIO mógł się zepsuć albo odłączyć i nikt się o tym nie dowie, więc wtedy hasło z karty działa zawsze.
+	if s.CardPass != "" && (first || s.Engine.USB() == "") && subtle.ConstantTimeCompare([]byte(v), []byte(s.CardPass)) == 1 {
 		return true
 	}
 	s.code.mu.Lock()
 	defer s.code.mu.Unlock()
 	return s.code.value != "" && time.Now().Before(s.code.end) && subtle.ConstantTimeCompare([]byte(v), []byte(s.code.value)) == 1
+}
+
+// Secret sprawdza kod z ekranu albo hasło, które podano na innym panelu.
+func (s *Server) Secret(v string) error {
+	h := s.password()
+	return s.guard.try(func() bool { return s.checkCode(v) || checkPassword(h, v) })
 }
 
 func (s *Server) authed(r *http.Request) bool {
@@ -192,6 +201,9 @@ func (s *Server) setPassword(p, zone string) (string, error) {
 	}
 	h := hashPassword(p)
 	return h, s.Cfg.Update(func(c *config.Config) error {
+		if c.Password == "" {
+			c.Home.Born = time.Now().Unix()
+		}
 		c.Password = h
 		if _, err := time.LoadLocation(zone); err == nil && zone != "" {
 			c.TimeZone = zone
@@ -207,7 +219,8 @@ func (s *Server) hostOK(host string) bool {
 		h = host
 	}
 	h = strings.ToLower(strings.TrimSuffix(h, "."))
-	if n := strings.TrimSuffix(h, ".local"); h == "localhost" || n == s.Hostname || s.Alias != "" && n == s.Alias {
+	// Wspólny adres może właśnie przechodzić na inny panel, więc działa zawsze.
+	if name := strings.TrimSuffix(h, ".local"); h == "localhost" || name == home.Plain || name == home.Old || slices.Contains(s.Home.Hosts(), name) {
 		return true
 	}
 	_, err = netip.ParseAddr(strings.Trim(h, "[]"))

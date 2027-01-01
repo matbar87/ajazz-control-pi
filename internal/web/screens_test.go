@@ -1,0 +1,119 @@
+package web
+
+import (
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/matbar87/klikaros/internal/config"
+)
+
+// Ekran na GPIO dodaje się, zmienia i usuwa w konfiguratorze, a układ ma własny.
+func TestScreensAPI(t *testing.T) {
+	r := newRig(t, "127.0.0.1:0")
+	c := r.enter()
+	if err := r.s.Cfg.Update(func(c *config.Config) error { c.Pages[0].Keys[5] = &config.Key{Entity: "core:date"}; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	r.s.Engine.Reload()
+	list := r.call(c, "GET", "/api/screens", nil, 200)
+	if len(list["models"].([]any)) < 5 || len(list["screens"].([]any)) != 1 {
+		t.Fatalf("lista: %v", list)
+	}
+	r.call(c, "POST", "/api/screens", map[string]any{"model": "ws99"}, 400)
+	r.call(c, "POST", "/api/screens", map[string]any{"model": "ws32b", "grid": "9x9"}, 400)
+	id, _ := r.call(c, "POST", "/api/screens", map[string]any{"model": "ws32b", "grid": "4x3", "from": ""}, 200)["id"].(string)
+	r.call(c, "POST", "/api/screens", map[string]any{"model": "ws35a"}, 400) // złącze jest jedno
+	conf := r.call(c, "GET", "/api/config?screen="+id, nil, 200)
+	shape := conf["shape"].(map[string]any)
+	if shape["cols"] != 4.0 || shape["rounds"] != 3.0 || shape["touch"] != true || len(conf["screens"].([]any)) != 2 {
+		t.Fatalf("%v", conf["shape"])
+	}
+	at := func(screen string, key int) string {
+		p, _ := r.s.Cfg.Get(), 0
+		part, _ := p.Of(screen)
+		if k := part.Layout.Pages[0].Keys[key]; k != nil {
+			return k.Entity
+		}
+		return ""
+	}
+	if at(id, 6) != "core:date" {
+		t.Errorf("układ nie został dopasowany: %v", at(id, 6))
+	}
+	screen := "/api/screen?screen=" + id
+	r.call(c, "PUT", screen, map[string]any{"grid": "3x2", "turn": 180, "name": "Biurko", "seen": true}, 200)
+	r.call(c, "PUT", screen, map[string]any{"turn": 45}, 400)
+	r.call(c, "PUT", screen, map[string]any{"grid": "x"}, 400)
+	r.call(c, "PUT", "/api/screen?screen=", map[string]any{"name": "x"}, 400)
+	r.call(c, "PUT", "/api/screen?screen=zly", map[string]any{"name": "x"}, 400)
+	s := r.s.Cfg.Get().Screens[0]
+	if s.Grid != "3x2" || s.Turn != 180 || s.Name != "Biurko" || !s.Seen || at(id, 5) != "core:date" {
+		t.Errorf("po zmianie: %+v", s)
+	}
+	r.call(c, "PUT", screen, map[string]any{"model": "ws35a"}, 200)
+	if s := r.s.Cfg.Get().Screens[0]; s.Seen {
+		t.Error("po zmianie modelu znowu nie wiadomo, czy coś widać")
+	}
+
+	// Układ zapisuje się dla właściwego ekranu.
+	l := conf["layout"].(map[string]any)
+	r.call(c, "PUT", "/api/layout?screen="+id, l, 400) // dwanaście klawiszy na ekranie z sześcioma
+	l = r.call(c, "GET", "/api/config?screen="+id, nil, 200)["layout"].(map[string]any)
+	l["pages"].([]any)[0].(map[string]any)["name"] = "Biurko"
+	r.call(c, "PUT", "/api/layout?screen="+id, l, 200)
+	if g := r.s.Cfg.Get(); g.Screens[0].Layout.Pages[0].Name != "Biurko" || g.Pages[0].Name == "Biurko" {
+		t.Error("układ trafił na zły ekran")
+	}
+	r.call(c, "POST", "/api/screen/copy?screen=", map[string]any{"from": id}, 200)
+	if r.s.Cfg.Get().Pages[0].Name != "Biurko" {
+		t.Error("układ nie został skopiowany")
+	}
+	r.call(c, "POST", "/api/screen/copy?screen=", map[string]any{"main": true}, 400)
+	r.call(c, "POST", "/api/screen/touch?screen="+id, map[string]any{}, 400) // ekran nie działa
+	r.call(c, "DELETE", screen, nil, 200)
+	r.call(c, "GET", "/api/config?screen="+id, nil, 400)
+	r.call(browser(), "GET", "/api/screens", nil, 401)
+}
+
+// Nowy panel dołącza do panelu, który już działa, a potem wszystko idzie przez niego.
+func TestJoinAPI(t *testing.T) {
+	a, b := newRig(t, "127.0.0.1:0"), newRig(t, "127.0.0.1:0")
+	ca, cb := a.enter(), browser()
+	a.call(ca, "PUT", "/api/home", map[string]string{"name": "Salon"}, 200)
+	a.call(ca, "PUT", "/api/home", map[string]string{"name": strings.Repeat("x", 31)}, 400)
+	join := func(code, pass string, want int) map[string]any {
+		t.Helper()
+		return b.call(cb, "POST", "/api/join", map[string]string{"code": code, "password": pass, "addr": strings.TrimPrefix(a.url, "http://"), "name": "Biuro"}, want)
+	}
+	b.call(cb, "POST", "/api/code", nil, 200)
+	join("000000", "długiehasło", 400)
+	if e := join(b.shown(), "złe hasło", 400)["error"].(string); !strings.Contains(e, "tamten panel") {
+		t.Errorf("nie wiadomo, które hasło jest złe: %s", e)
+	}
+	if b.s.Home.Joined() || b.s.Cfg.Get().Password != "" {
+		t.Fatal("dołączony ze złym hasłem")
+	}
+	join(b.shown(), "długiehasło", 200)
+	if g := b.s.Cfg.Get(); g.Home.Main == nil || g.Home.Main.Name != "Salon" || g.Home.Name != "Biuro" || g.Password == "" {
+		t.Fatalf("%+v", g.Home)
+	}
+	b.call(cb, "GET", "/api/home", nil, 200)                                                   // od razu zalogowany
+	b.call(browser(), "POST", "/api/login", map[string]string{"password": "długiehasło"}, 200) // to samo hasło
+	b.call(browser(), "POST", "/api/join", map[string]string{"code": "123456", "password": "długiehasło"}, 401)
+	b.call(cb, "POST", "/api/home/join", map[string]string{"addr": strings.TrimPrefix(a.url, "http://"), "secret": "długiehasło"}, 400)
+	m := a.call(ca, "GET", "/api/home", nil, 200)["members"].([]any)
+	if len(m) != 1 || m[0].(map[string]any)["name"] != "Biuro" {
+		t.Fatalf("%v", m)
+	}
+	id := m[0].(map[string]any)["id"].(string)
+	a.call(ca, "POST", "/api/home/members/"+id+"/copy", map[string]any{}, 400) // jeszcze się nie połączył
+	a.call(ca, "DELETE", "/api/home/members/"+id, nil, 200)
+	b.call(cb, "POST", "/api/home/leave", map[string]any{}, 200)
+	if b.s.Home.Joined() {
+		t.Error("nadal dołączony")
+	}
+	for _, p := range []string{"home", "home/layouts"} {
+		b.call(browser(), "GET", "/api/"+p, nil, 401)
+	}
+	b.call(browser(), "POST", "/api/home/update", nil, http.StatusUnauthorized)
+}

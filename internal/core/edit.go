@@ -57,6 +57,7 @@ type editor struct {
 	group string    // wybrany moduł
 	from  string    // strona, z której klawisz się przenosi
 	bad   bool      // zapis się nie udał
+	menu  bool      // ekran ma same klawisze, więc po każdej zmianie wraca plansza z nazwą strony
 }
 
 // colors to te same tła, które proponuje konfigurator w przeglądarce.
@@ -71,7 +72,7 @@ func (e *Engine) startEdit() {
 	e.dropBrowse()
 	e.wake()
 	e.overlay, e.follow, e.dial, e.control, e.saver = nil, nil, nil, nil, false
-	e.edit = &editor{title: time.Now().Add(editIdle)}
+	e.edit = &editor{title: time.Now().Add(editIdle), menu: e.shape.Rounds == 0 && !e.shape.Touch}
 	e.touch()
 }
 
@@ -94,7 +95,7 @@ func pageOf(l *config.Layout, id string) *config.Page {
 
 // saveLayout zapisuje zmianę układu na karcie i od razu ją pokazuje; wymaga trzymania mu.
 func (e *Engine) saveLayout(change func(*config.Layout) error) {
-	err := e.Cfg.Update(func(c *config.Config) error { return change(&c.Layout) })
+	err := e.update(func(p config.Part) error { return change(p.Layout) })
 	if err == nil {
 		err = change(&e.layout)
 	}
@@ -156,7 +157,12 @@ func (e *Engine) relayout(page string) {
 	}
 }
 
-func (ed *editor) show(v view) { ed.view, ed.page = v, 0 }
+func (ed *editor) show(v view) {
+	ed.view, ed.page = v, 0
+	if ed.menu && (v == viewHome || v == viewMove) { // tylko stąd da się zmienić stronę i zakończyć
+		ed.title = time.Now().Add(editIdle)
+	}
+}
 
 // editBack cofa o jeden ekran.
 func (e *Engine) editBack() {
@@ -212,11 +218,18 @@ func (e *Engine) flip(delta int) {
 func (e *Engine) editInput(ev panel.Event) {
 	ed := e.edit
 	defer e.touch()
+	now := time.Now()
 	home := ed.view == viewHome || ed.view == viewMove
-	if ed.bad || home && time.Now().Before(ed.title) && ev.Kind == panel.Key { // klawiszy jeszcze nie widać
+	if ed.bad || home && now.Before(ed.title) && ev.Kind == panel.Key { // klawiszy jeszcze nie widać
 		ed.title, ed.bad = time.Time{}, false
-		if home && ev.Kind == panel.Key && ev.Index == backKey {
-			e.editBack()
+		if home && ev.Kind == panel.Key {
+			switch slot := e.shape.Slot(ev.Index); {
+			case slot == backKey:
+				e.editBack()
+			case slot == nextKey && e.shape.Rounds == 0: // bez okrągłych przycisków strony zmienia się stąd
+				e.flip(1)
+				ed.title = now.Add(editIdle)
+			}
 		}
 		return
 	}
@@ -225,7 +238,7 @@ func (e *Engine) editInput(ev panel.Event) {
 		e.editBack()
 	case ev.Kind == panel.Round && ev.Index == big:
 		e.stopEdit()
-	case home && ev.Kind == panel.Turn:
+	case home && (ev.Kind == panel.Turn || ev.Kind == panel.Swipe):
 		e.flip(ev.Delta)
 	case home && ev.Kind == panel.Round:
 		e.flip(1)
@@ -243,18 +256,18 @@ func (e *Engine) editInput(ev panel.Event) {
 	default:
 		tiles, pages := e.editGrid()
 		switch {
-		case ev.Kind == panel.Turn:
+		case ev.Kind == panel.Turn || ev.Kind == panel.Swipe:
 			ed.page = min(max(ed.page+ev.Delta, 0), pages-1)
-		case ev.Kind != panel.Key, ev.Index == nextKey && pages > 1:
+		case ev.Kind != panel.Key, ev.Index == e.shape.Next() && pages > 1:
 			ed.page = wrap(ed.page, 1, pages)
-		case tiles[ev.Index].do != nil:
+		case ev.Index < len(tiles) && tiles[ev.Index].do != nil:
 			tiles[ev.Index].do()
 		}
 	}
 }
 
-func (e *Engine) editGrid() (out [config.Keys]tile, pages int) {
-	out, e.edit.page, pages = grid(e.editTiles(), [config.Keys]bool{}, e.edit.page, e.editBack)
+func (e *Engine) editGrid() (out []tile, pages int) {
+	out, e.edit.page, pages = grid(e.shape, e.editTiles(), [config.Knobs]bool{}, e.edit.page, e.editBack)
 	return
 }
 
@@ -307,23 +320,23 @@ func (e *Engine) editTiles() []tile {
 	switch ed.view {
 	case viewKey:
 		now.Label, now.Text = lang.T("Zmień"), ""
-		out := []tile{{now, open(viewGroups)}}
+		out := []tile{{look: now, do: open(viewGroups)}}
 		if !ed.saver { // wygaszacz tylko pokazuje
-			out = append(out, tile{render.Look{State: "info", Icon: "send", Label: lang.T("Działanie")}, open(viewDoing)})
+			out = append(out, tile{look: render.Look{State: "info", Icon: "send", Label: lang.T("Działanie")}, do: open(viewDoing)})
 		}
-		return append(out, tile{render.Look{State: "info", Icon: "sun", Label: lang.T("Wygląd")}, open(viewLook)},
-			tile{render.Look{State: "info", Icon: "gate", Label: lang.T("Przenieś")}, func() { ed.from = e.editPage().ID; ed.show(viewMove) }},
-			tile{render.Look{State: "info", Icon: "trash", Label: lang.T("Usuń")}, open(viewRemove)})
+		return append(out, tile{look: render.Look{State: "info", Icon: "sun", Label: lang.T("Wygląd")}, do: open(viewLook)},
+			tile{look: render.Look{State: "info", Icon: "gate", Label: lang.T("Przenieś")}, do: func() { ed.from = e.editPage().ID; ed.show(viewMove) }},
+			tile{look: render.Look{State: "info", Icon: "trash", Label: lang.T("Usuń")}, do: open(viewRemove)})
 	case viewDoing:
-		return []tile{{render.Look{State: "info", Text: e.actionName(k, k.Press, lang.T("Nic")), Label: lang.T("Naciśnięcie")}, open(viewPress)},
-			{render.Look{State: "info", Text: e.actionName(k, k.Hold, e.heldName(k)), Label: lang.T("Trzymanie")}, open(viewHold)}}
+		return []tile{{look: render.Look{State: "info", Text: e.actionName(k, k.Press, lang.T("Nic")), Label: lang.T("Naciśnięcie")}, do: open(viewPress)},
+			{look: render.Look{State: "info", Text: e.actionName(k, k.Hold, e.heldName(k)), Label: lang.T("Trzymanie")}, do: open(viewHold)}}
 	case viewPress:
 		return e.editActions(k, k.Press, lang.T("Nic"), func(k *config.Key, a *config.Action) { k.Press = a })
 	case viewHold:
 		return e.editActions(k, k.Hold, e.heldName(k), func(k *config.Key, a *config.Action) { k.Hold = a })
 	case viewLook:
 		now.Label, now.Text = lang.T("Kolor tła"), ""
-		return []tile{{now, open(viewColor)}, {render.Look{State: "info", Icon: cmp.Or(now.Icon, x.Icon, "puzzle"), Label: lang.T("Ikona")}, open(viewIcon)}}
+		return []tile{{look: now, do: open(viewColor)}, {look: render.Look{State: "info", Icon: cmp.Or(now.Icon, x.Icon, "puzzle"), Label: lang.T("Ikona")}, do: open(viewIcon)}}
 	case viewColor:
 		var out []tile
 		for _, c := range colors {
@@ -337,7 +350,7 @@ func (e *Engine) editTiles() []tile {
 			y := altered(k, set)
 			l := e.resolve(&y, e.editState(k))
 			l.Label, l.Frame = lang.T(c.name), k.Looks[e.editState(k)].Bg == c.bg
-			out = append(out, tile{l, e.change(set)})
+			out = append(out, tile{look: l, do: e.change(set)})
 		}
 		return out
 	case viewIcon:
@@ -350,7 +363,7 @@ func (e *Engine) editTiles() []tile {
 					l.Label, l.Text = "", lang.T("bez ikony")
 				}
 			}
-			out = append(out, tile{l, e.change(func(k *config.Key) {
+			out = append(out, tile{look: l, do: e.change(func(k *config.Key) {
 				for _, s := range e.editStates(k) {
 					o := k.Looks[s]
 					o.Icon, o.Big, o.Full = n, "", false
@@ -361,7 +374,7 @@ func (e *Engine) editTiles() []tile {
 		return out
 	case viewRemove:
 		return []tile{{look: now}, {look: render.Look{State: "info", Text: lang.T("Usunąć ten klawisz?")}}, {},
-			{render.Look{State: "info", Icon: "trash", Label: lang.T("Usuń"), Bg: "#A3211B", Fg: "#FFFFFF"}, func() { e.setKey(nil); ed.show(viewHome) }}}
+			{look: render.Look{State: "info", Icon: "trash", Label: lang.T("Usuń"), Bg: "#A3211B", Fg: "#FFFFFF"}, do: func() { e.setKey(nil); ed.show(viewHome) }}}
 	}
 	return nil
 }
@@ -411,7 +424,7 @@ func (e *Engine) editGroups() []tile {
 		}
 		l := named(icons[g], g)
 		l.Frame = g == now
-		out = append(out, tile{l, func() { e.edit.group = g; e.edit.show(viewDevices) }})
+		out = append(out, tile{look: l, do: func() { e.edit.group = g; e.edit.show(viewDevices) }})
 	}
 	return out
 }
@@ -420,7 +433,7 @@ func (e *Engine) editGroups() []tile {
 func (e *Engine) sorted() []Entity {
 	var out []Entity
 	for id := range e.entities {
-		if id != "core:nav" && id != "core:panel" {
+		if id != "core:panel" && (id != "core:nav" || e.shape.Rounds == 0 && !e.shape.Touch) {
 			x, _ := e.entity(id)
 			out = append(out, x)
 		}
@@ -441,7 +454,7 @@ func (e *Engine) editDevices() []tile {
 		l := named(x.Icon, x.Name)
 		same := k != nil && k.Entity == x.ID
 		l.Frame = same
-		out = append(out, tile{l, func() {
+		out = append(out, tile{look: l, do: func() {
 			if same {
 				e.edit.show(viewKey)
 				return
@@ -489,7 +502,7 @@ func (e *Engine) actionName(k *config.Key, a *config.Action, none string) string
 // editActions to polecenia do wyboru: żadne, polecenia urządzenia i dotychczasowe, jeśli jest inne.
 func (e *Engine) editActions(k *config.Key, now *config.Action, none string, set func(*config.Key, *config.Action)) []tile {
 	add := func(a *config.Action, name string) tile {
-		return tile{render.Look{State: "info", Text: name, Frame: sameAction(a, now)}, e.change(func(k *config.Key) { set(k, a) })}
+		return tile{look: render.Look{State: "info", Text: name, Frame: sameAction(a, now)}, do: e.change(func(k *config.Key) { set(k, a) })}
 	}
 	out, known := []tile{add(nil, none)}, now == nil
 	for _, c := range e.entities[k.Entity].Actions {
@@ -543,11 +556,18 @@ func (e *Engine) editTitle() Looks {
 	if e.edit.view == viewMove {
 		what = lang.T("naciśnij nowe miejsce")
 	}
+	how := lang.T("kręć: inna strona")
+	switch {
+	case e.shape.Touch:
+		how = lang.T("przesuń: inna strona")
+	case e.plain():
+		how = lang.T("naciśnij obok: inna strona")
+	}
 	return Looks{{State: "nav", Icon: "key", Label: lang.T("Ustawianie")}, {State: "info", Text: name, Label: fmt.Sprintf("%d z %d", at, n)}, {State: "info", Text: what},
-		back(lang.T("Zakończ")), {State: "info", Text: lang.T("kręć: inna strona")}, {State: "nav", Icon: "next", Label: lang.T("Strona")}}
+		back(lang.T("Zakończ")), {State: "info", Text: how}, {State: "nav", Icon: "next", Label: lang.T("Strona")}}
 }
 
-func (e *Engine) editLooks(now time.Time) Looks {
+func (e *Engine) editLooks(now time.Time) []render.Look {
 	ed := e.edit
 	var o Looks
 	switch home := ed.view == viewHome || ed.view == viewMove; {
@@ -559,13 +579,18 @@ func (e *Engine) editLooks(now time.Time) Looks {
 		}
 	case home:
 		pg := e.editPage()
+		out := e.fill(nil)
 		for i, k := range pg.Keys {
-			if o[i] = e.resolve(k, ""); k == nil {
-				o[i] = render.Look{State: "empty", Big: "+"}
+			if i >= len(out) {
+				break
+			}
+			if out[i] = e.resolve(k, ""); k == nil {
+				out[i] = render.Look{State: "empty", Big: "+", Theme: e.pcfg.Theme}
 			}
 			// Ramki odróżniają ustawianie od zwykłej strony, a przy przenoszeniu wskazują klawisz, który się rusza.
-			o[i].Frame = ed.view == viewHome || i == ed.key && pg.ID == ed.from
+			out[i].Frame = ed.view == viewHome || i == ed.key && pg.ID == ed.from
 		}
+		return out
 	default:
 		tiles, _ := e.editGrid()
 		return e.gridLooks(tiles)
@@ -574,5 +599,5 @@ func (e *Engine) editLooks(now time.Time) Looks {
 		o[i].State = cmp.Or(o[i].State, "empty")
 		o[i].Theme = e.pcfg.Theme
 	}
-	return o
+	return e.corner(o)
 }

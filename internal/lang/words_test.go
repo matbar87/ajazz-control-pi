@@ -20,7 +20,7 @@ var polishLetter = regexp.MustCompile(`[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]`)
 
 // Każdy polski napis w programie musi mieć angielski odpowiednik albo być na liście wyjątków.
 func TestGoWords(t *testing.T) {
-	fine := map[string]bool{"tło": true, "sieć": true} // nazwy rysunku i kabla w środku programu
+	fine := map[string]bool{"ąćęłńóśźżäöüéè": true, "tło": true, "sieć": true} // nazwy rysunku i kabla w środku programu
 	for _, dir := range []string{"cmd/ajazz", "internal"} {
 		_ = filepath.WalkDir(root+dir, func(path string, d fs.DirEntry, err error) error {
 			if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
@@ -220,7 +220,7 @@ func TestPageWords(t *testing.T) {
 	if err := json.Unmarshal([]byte(src), &dict); err != nil {
 		t.Fatal(err)
 	}
-	check(t, "internal/web/ui/app.js", "en.js", dict, "Language / Język")
+	check(t, "internal/web/ui/app.js", "en.js", dict, "Language / Język", "ąćęłńóśźżäöüéè")
 }
 
 func TestModuleWords(t *testing.T) {

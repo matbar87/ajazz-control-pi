@@ -26,11 +26,13 @@ import (
 
 	"github.com/matbar87/klikaros/internal/config"
 	"github.com/matbar87/klikaros/internal/core"
+	"github.com/matbar87/klikaros/internal/home"
 	"github.com/matbar87/klikaros/internal/lang"
 	"github.com/matbar87/klikaros/internal/modules"
 	"github.com/matbar87/klikaros/internal/netcfg"
 	"github.com/matbar87/klikaros/internal/panel"
 	"github.com/matbar87/klikaros/internal/render"
+	"github.com/matbar87/klikaros/internal/screens"
 	"github.com/matbar87/klikaros/internal/update"
 )
 
@@ -39,8 +41,8 @@ var ui embed.FS
 
 type Server struct {
 	Version   string
-	Hostname  string
-	Alias     string // dawna nazwa, pod którą strona też się otwiera
+	Home      *home.Home
+	Screens   *screens.Manager
 	Cfg       *config.Store
 	Engine    *core.Engine
 	Modules   *modules.Manager
@@ -167,9 +169,13 @@ func (s *Server) Handler() http.Handler {
 		static.ServeHTTP(w, r)
 	})
 	pub.HandleFunc("GET /api/session", s.json(func(r *http.Request) (any, error) {
-		v := map[string]any{"lang": lang.Get(), "first": s.password() == "", "auth": s.authed(r), "panel": s.Engine.View().Panel != "", "wifiSetup": s.viaSetup(r)}
-		if (s.password() == "" || s.viaSetup(r)) && s.Diagnosis != nil && s.Engine.View().Panel == "" {
+		first, visible := s.password() == "", s.Engine.Visible()
+		v := map[string]any{"lang": lang.Get(), "first": first, "auth": s.authed(r), "panel": visible, "wifiSetup": s.viaSetup(r)}
+		if (first || s.viaSetup(r)) && s.Diagnosis != nil && !visible {
 			v["why"], v["report"] = s.Diagnosis()
+		}
+		if first {
+			v["homes"] = s.mains()
 		}
 		if s.viaSetup(r) {
 			n := s.Net.Status()
@@ -186,7 +192,7 @@ func (s *Server) Handler() http.Handler {
 		if err := body(r, &q); err != nil {
 			return nil, err
 		}
-		return nil, s.setLang(q.Lang)
+		return nil, s.SetLang(q.Lang)
 	}))
 	pub.HandleFunc("POST /api/code", s.json(func(*http.Request) (any, error) { return nil, s.showCode() }))
 	pub.HandleFunc("POST /api/password", func(w http.ResponseWriter, r *http.Request) {
@@ -207,10 +213,43 @@ func (s *Server) Handler() http.Handler {
 			s.code.quiet = 0
 			s.code.mu.Unlock()
 			s.Engine.Reload()
+			s.Home.Kick()
 			s.login(w, h)
 			return nil, nil
 		})(w, r)
 	})
+	pub.HandleFunc("POST /api/join", func(w http.ResponseWriter, r *http.Request) {
+		s.json(func(r *http.Request) (any, error) {
+			var q struct{ Code, ID, Addr, Password, Name, TimeZone string }
+			if err := body(r, &q); err != nil {
+				return nil, err
+			}
+			if s.password() != "" {
+				return nil, httpError{401, lang.T("zaloguj się")}
+			}
+			if len([]rune(q.Password)) < 8 { // hasło tamtego panelu będzie też hasłem tego
+				return nil, errBad
+			}
+			if err := s.guard.try(func() bool { return s.checkCode(q.Code) }); err != nil {
+				return nil, err
+			}
+			if err := s.Home.SetName(q.Name); err != nil {
+				return nil, err
+			}
+			if err := s.Home.Join(r.Context(), q.ID, q.Addr, q.Password); err != nil {
+				return nil, err
+			}
+			h, err := s.setPassword(q.Password, "")
+			if err != nil {
+				return nil, err
+			}
+			s.hideCode()
+			s.login(w, h)
+			time.AfterFunc(time.Second, s.Restart)
+			return nil, nil
+		})(w, r)
+	})
+	pub.Handle("/api/link/", s.Home.Handler())
 	pub.HandleFunc("POST /api/login", func(w http.ResponseWriter, r *http.Request) {
 		s.json(func(r *http.Request) (any, error) {
 			var q struct{ Password string }
@@ -263,7 +302,7 @@ func (s *Server) Handler() http.Handler {
 				http.Redirect(w, r, "http://"+netcfg.APIP+"/", http.StatusFound)
 				return
 			}
-			http.Error(w, lang.T("Otwórz http://")+s.Hostname+".local", http.StatusMisdirectedRequest)
+			http.Error(w, lang.T("Otwórz http://")+s.Home.Host()+".local", http.StatusMisdirectedRequest)
 			return
 		}
 		// Obca strona nie doda tego nagłówka bez zgody CORS, której nie dajemy.
@@ -283,16 +322,25 @@ func (s *Server) private(m *http.ServeMux) {
 		http.SetCookie(w, &http.Cookie{Name: cookieName, Path: "/", MaxAge: -1})
 		s.json(func(*http.Request) (any, error) { return nil, nil })(w, r)
 	})
-	get("/api/state", func(*http.Request) (any, error) {
-		return map[string]any{"view": s.Engine.View(), "entities": s.Engine.Entities(), "modules": s.Modules.States()}, nil
+	get("/api/state", func(r *http.Request) (any, error) {
+		e, err := s.screen(r)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"view": e.View(), "entities": e.Entities(), "modules": s.Modules.States()}, nil
 	})
-	get("/api/config", func(*http.Request) (any, error) {
+	get("/api/config", func(r *http.Request) (any, error) {
 		c := s.Cfg.Get()
+		p, ok := c.Of(r.URL.Query().Get("screen"))
+		if !ok {
+			return nil, errScreen
+		}
 		icons := make([]string, 0, len(render.Icons))
 		for n := range render.Icons {
 			icons = append(icons, n)
 		}
-		return map[string]any{"layout": c.Layout, "panel": c.Panel, "updates": c.Updates, "icons": icons, "custom": render.Custom.List(), "themes": render.ThemeList(), "lang": lang.Get(), "version": s.Version, "source": "https://github.com/" + update.OldRepo}, nil
+		p.Layout.Scenes = c.Scenes
+		return map[string]any{"layout": p.Layout, "panel": p.Panel, "shape": p.Shape, "screens": s.screens(&c), "home": s.Home.Info(), "updates": c.Updates, "icons": icons, "custom": render.Custom.List(), "themes": render.ThemeList(), "lang": lang.Get(), "version": s.Version, "source": "https://github.com/" + update.Repo}, nil
 	})
 	m.HandleFunc("GET /api/events", s.events)
 	m.HandleFunc("PUT /api/layout", s.json(func(r *http.Request) (any, error) {
@@ -300,11 +348,34 @@ func (s *Server) private(m *http.ServeMux) {
 		if err := body(r, &l); err != nil {
 			return nil, err
 		}
-		if err := s.Cfg.Update(func(c *config.Config) error { c.Layout = l; return nil }); err != nil {
+		id := r.URL.Query().Get("screen")
+		if err := s.Cfg.Update(func(c *config.Config) error {
+			p, ok := c.Of(id)
+			if !ok {
+				return errScreen
+			}
+			for _, x := range l.Pages {
+				if len(x.Keys) > p.Shape.Keys() {
+					return errors.New(lang.T("ekran ma teraz inną liczbę klawiszy, odśwież stronę"))
+				}
+			}
+			c.Scenes = l.Scenes // są wspólne
+			if p.Screen != nil {
+				l.Scenes = nil
+			}
+			*p.Layout = l
+			return nil
+		}); err != nil {
 			return nil, err
 		}
 		s.Engine.Reload()
-		return map[string]any{"layout": s.Cfg.Get().Layout}, nil
+		c := s.Cfg.Get()
+		p, _ := c.Of(id)
+		if p.Layout == nil {
+			return nil, errScreen
+		}
+		p.Layout.Scenes = c.Scenes
+		return map[string]any{"layout": p.Layout}, nil
 	}))
 	m.HandleFunc("PUT /api/panel", s.json(func(r *http.Request) (any, error) {
 		// Przychodzą tylko zmienione pola, bo jasność mogło w międzyczasie zmienić pokrętło.
@@ -314,7 +385,16 @@ func (s *Server) private(m *http.ServeMux) {
 		}
 		var sent struct{ Brightness *int }
 		_ = json.Unmarshal(raw, &sent)
-		p := s.Cfg.Get().Panel
+		e, err := s.screen(r)
+		if err != nil {
+			return nil, err
+		}
+		cfg := s.Cfg.Get()
+		at, ok := cfg.Of(e.ID)
+		if !ok {
+			return nil, errScreen
+		}
+		p := *at.Panel
 		if err := json.Unmarshal(raw, &p); err != nil {
 			return nil, errors.New(lang.T("niedozwolona wartość"))
 		}
@@ -333,13 +413,17 @@ func (s *Server) private(m *http.ServeMux) {
 			return nil, errors.New(lang.T("nie ma takiego motywu"))
 		}
 		if sent.Brightness != nil {
-			s.Engine.ForgetBrightness()
+			e.ForgetBrightness()
 		}
 		if err := s.Cfg.Update(func(c *config.Config) error {
-			if sent.Brightness == nil {
-				p.Brightness = c.Panel.Brightness
+			at, ok := c.Of(e.ID)
+			if !ok {
+				return errScreen
 			}
-			c.Panel = p
+			if sent.Brightness == nil {
+				p.Brightness = at.Panel.Brightness
+			}
+			*at.Panel = p
 			return nil
 		}); err != nil {
 			return nil, err
@@ -399,7 +483,11 @@ func (s *Server) private(m *http.ServeMux) {
 		if err := body(r, &a); err != nil {
 			return nil, err
 		}
-		return nil, s.Engine.Do(a)
+		e, err := s.screen(r)
+		if err != nil {
+			return nil, err
+		}
+		return nil, e.Do(a)
 	})
 	post("/api/calibrate", func(r *http.Request) (any, error) {
 		var q struct {
@@ -409,7 +497,11 @@ func (s *Server) private(m *http.ServeMux) {
 		if err := body(r, &q); err != nil {
 			return nil, err
 		}
-		return nil, s.Engine.Calibrate(q.Do, q.Key, config.Fit{q.X, q.Y, q.W, q.H})
+		e, err := s.screen(r)
+		if err != nil {
+			return nil, err
+		}
+		return nil, e.Calibrate(q.Do, q.Key, config.Fit{q.X, q.Y, q.W, q.H})
 	})
 	post("/api/input", func(r *http.Request) (any, error) {
 		var q struct {
@@ -420,13 +512,17 @@ func (s *Server) private(m *http.ServeMux) {
 		if err := body(r, &q); err != nil {
 			return nil, err
 		}
-		k, ok := map[string]panel.Kind{"key": panel.Key, "round": panel.Round, "knob": panel.Knob, "turn": panel.Turn}[q.Kind]
-		if !ok || q.Index < 0 || q.Index >= 3 && (k != panel.Key || q.Index >= config.Keys) {
+		k, ok := map[string]panel.Kind{"key": panel.Key, "round": panel.Round, "knob": panel.Knob, "turn": panel.Turn, "swipe": panel.Swipe}[q.Kind]
+		e, err := s.screen(r)
+		if err != nil {
+			return nil, err
+		}
+		if !ok || q.Index < 0 || q.Index >= 3 && (k != panel.Key || q.Index >= len(e.View().Looks)) {
 			return nil, errors.New(lang.T("nie ma takiego elementu"))
 		}
-		s.Engine.Input(panel.Event{Kind: k, Index: q.Index, Down: true, Delta: min(max(q.Delta, -1), 1)})
-		if k != panel.Turn {
-			s.Engine.Input(panel.Event{Kind: k, Index: q.Index}) // puszczenie
+		e.Input(panel.Event{Kind: k, Index: q.Index, Down: true, Delta: min(max(q.Delta, -1), 1)})
+		if k != panel.Turn && k != panel.Swipe {
+			e.Input(panel.Event{Kind: k, Index: q.Index}) // puszczenie
 		}
 		return nil, nil
 	})
@@ -445,7 +541,12 @@ func (s *Server) private(m *http.ServeMux) {
 				http.Error(w, lang.T("zły opis"), 400)
 				return
 			}
-			l = s.Engine.Resolve(&k, q.Get("state"))
+			e, err := s.screen(r)
+			if err != nil {
+				http.Error(w, err.Error(), 400)
+				return
+			}
+			l = e.Resolve(&k, q.Get("state"))
 		}
 		n, _ := strconv.Atoi(q.Get("size"))
 		w.Header().Set("Content-Type", "image/png")
@@ -467,7 +568,8 @@ func (s *Server) private(m *http.ServeMux) {
 		_, _ = w.Write(c.PNG())
 	})
 
-	get("/api/modules", func(*http.Request) (any, error) { return s.Modules.List(), nil })
+	s.more(get, post, m)
+	get("/api/modules", func(*http.Request) (any, error) { return s.moduleList(), nil })
 	post("/api/modules/{id}", func(r *http.Request) (any, error) {
 		var v map[string]any
 		if err := body(r, &v); err != nil {
@@ -514,9 +616,12 @@ func (s *Server) private(m *http.ServeMux) {
 	})
 
 	get("/api/system", func(*http.Request) (any, error) {
-		v := map[string]any{"update": s.updateState(), "hostname": s.Hostname}
+		v := map[string]any{"update": s.updateState(), "hostname": s.Home.Host(), "home": s.Home.Info()}
 		if s.Net != nil {
 			v["net"] = s.Net.Status()
+			if s.Engine.USB() == "" { // hasła własnej sieci może nie być widać na ekranie
+				v["setupNet"], v["setupPass"] = netcfg.APName, s.CardPass
+			}
 		}
 		return v, nil
 	})
@@ -595,8 +700,18 @@ func (s *Server) private(m *http.ServeMux) {
 	})
 }
 
-// setLang zmienia język systemu i uruchamia od nowa moduły, bo nazwy urządzeń i napisy pochodzą z nich.
-func (s *Server) setLang(code string) error {
+var errScreen error = lang.Err("nie ma takiego ekranu")
+
+// screen zwraca ekran, którego dotyczy zapytanie; bez parametru chodzi o ten z góry ustawień.
+func (s *Server) screen(r *http.Request) (*core.Engine, error) {
+	if e := s.Engine.Screen(r.URL.Query().Get("screen")); e != nil {
+		return e, nil
+	}
+	return nil, errScreen
+}
+
+// SetLang zmienia język systemu i uruchamia od nowa moduły, bo nazwy urządzeń i napisy pochodzą z nich.
+func (s *Server) SetLang(code string) error {
 	if !lang.OK(code) {
 		return errors.New(lang.T("niedozwolona wartość"))
 	}

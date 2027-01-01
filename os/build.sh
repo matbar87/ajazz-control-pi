@@ -50,6 +50,7 @@ for v in "$KERNEL_VERSION+" "$KERNEL_VERSION-v7+"; do
   }
   python3 -I os/moduly.py "$B/modules.dep" $MODULES >"$B/lista"; unpack kolejnosc
   python3 -I os/moduly.py "$B/modules.dep" hci_uart >"$B/lista"; unpack bluetooth # ładowane dopiero, gdy moduł o to poprosi
+  python3 -I os/moduly.py "$B/modules.dep" spi-bcm2835 spidev >"$B/lista"; unpack spi # tylko gdy jest ekran na GPIO
 done
 
 python3 -I os/wifi.py "$WF" "$WIFI_FIRMWARE_REV" "$R/lib/firmware/brcm"
@@ -67,6 +68,7 @@ cp "$B/initramfs" "$P/"
 echo "$VERSION" >"$P/version.txt"
 echo "console=tty1 quiet consoleblank=60 panic=10 net.ifnames=0" >"$P/cmdline.txt"
 for f in kernel.img kernel7.img bcm2708-rpi-zero-w.dtb bcm2710-rpi-zero-2-w.dtb; do fw "boot/$f" >"$P/$f"; done
+for f in "$P"/*.dtb; do python3 -I os/spi.py "$f"; done
 tar -C "$P" --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$SOURCE_DATE_EPOCH" -cf "$D/system-$VERSION.tar" $(ls "$P")
 
 # --- obraz karty ---

@@ -9,6 +9,7 @@ import (
 	"image/draw"
 	_ "image/gif"
 	_ "image/jpeg"
+	"image/png"
 	"strings"
 	"sync"
 
@@ -59,6 +60,17 @@ func (c *covers) get(name string) (picture, bool) {
 	c.tick++
 	x.used = c.tick
 	return x.picture, true
+}
+
+// PNG zwraca pobraną okładkę dla innego panelu.
+func (c *covers) PNG(url string) ([]byte, bool) {
+	p, ok := c.get(coverName(url))
+	if !ok {
+		return nil, false
+	}
+	var b bytes.Buffer
+	err := (&png.Encoder{CompressionLevel: png.BestSpeed}).Encode(&b, p.im)
+	return b.Bytes(), err == nil
 }
 
 // Add dekoduje obrazek JPEG, PNG albo GIF i zapamiętuje go pod adresem.

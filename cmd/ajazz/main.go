@@ -12,7 +12,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,12 +24,13 @@ import (
 
 	"github.com/matbar87/klikaros/internal/config"
 	"github.com/matbar87/klikaros/internal/core"
+	"github.com/matbar87/klikaros/internal/home"
 	"github.com/matbar87/klikaros/internal/lang"
 	"github.com/matbar87/klikaros/internal/mdns"
 	"github.com/matbar87/klikaros/internal/modules"
 	"github.com/matbar87/klikaros/internal/netcfg"
-	"github.com/matbar87/klikaros/internal/panel"
 	"github.com/matbar87/klikaros/internal/render"
+	"github.com/matbar87/klikaros/internal/screens"
 	"github.com/matbar87/klikaros/internal/update"
 	"github.com/matbar87/klikaros/internal/web"
 	builtin "github.com/matbar87/klikaros/modules"
@@ -41,9 +41,6 @@ var (
 	version = "0.0.0"
 	built   = "0" // sekundy od 1970, najwcześniejsza możliwa data
 )
-
-// hostname daje adres klikaros.local; do wersji 1.5 był to ajazz.local i też dalej działa.
-const hostname, oldHostname = "klikaros", "ajazz"
 
 func main() {
 	data := flag.String("dane", "dane", "settings directory")
@@ -98,8 +95,14 @@ func run(data, bootDir string, port int, pi bool, logs *ring) error {
 		log.Printf(lang.T("sprzątanie po przerwanej aktualizacji: %v"), err)
 	}
 	boards := modules.NewBoards(port)
-	mgr := &modules.Manager{Cfg: cfg, Engine: engine, Dir: filepath.Join(data, "moduly"),
-		Host: &modules.Host{Client: client, MDNS: mdns.New(ctx, port, hostname, oldHostname), Boards: boards}}
+	dns := mdns.New(ctx, port)
+	hm := &home.Home{Cfg: cfg, Engine: engine, MDNS: dns, Client: client, Version: version, File: filepath.Join(data, "dom.json")}
+	hm.Init()
+	mgr := &modules.Manager{Cfg: cfg, Engine: engine, Dir: filepath.Join(data, "moduly"), Host: &modules.Host{Client: client, MDNS: dns, Boards: boards}}
+	if hm.Joined() { // moduły działają na panelu głównym
+		mgr.Remote = hm.Cover
+	}
+	scr := screens.New(cfg, engine)
 
 	console := func(s string) {
 		if f, err := os.OpenFile("/dev/tty1", os.O_WRONLY, 0); pi && err == nil {
@@ -110,7 +113,7 @@ func run(data, bootDir string, port int, pi bool, logs *ring) error {
 		}
 	}
 	h := &health{data: data, boot: boot, engine: engine, port: port}
-	srv := &web.Server{Version: version, Hostname: hostname, Alias: oldHostname, Cfg: cfg, Engine: engine, Modules: mgr, Boards: boards, Client: upd, Boot: boot,
+	srv := &web.Server{Version: version, Home: hm, Screens: scr, Cfg: cfg, Engine: engine, Modules: mgr, Boards: boards, Client: upd, Boot: boot,
 		Backup: &web.Backup{Cfg: cfg, Modules: mgr}, Log: logs.String, Takeover: take.set, Console: console, Prepare: h.remember, Failed: h.failed(),
 		Restart: func() {
 			mgr.StopAll()
@@ -122,8 +125,9 @@ func run(data, bootDir string, port int, pi bool, logs *ring) error {
 		}}
 
 	engine.Dismiss = srv.Dismiss
+	hm.Picture, hm.Check, hm.Update, hm.Lang, hm.Copy, hm.Restart = mgr.Picture, srv.Secret, srv.UpdateNow, srv.SetLang, srv.Accept, srv.Restart
 	go engine.Run(ctx)
-	go panels(ctx, engine)
+	go scr.Run(ctx)
 	if pi {
 		ready := make(chan struct{})
 		var once sync.Once
@@ -131,7 +135,7 @@ func run(data, bootDir string, port int, pi bool, logs *ring) error {
 		// Moduły ruszają, gdy jest sieć i dobra godzina; jeśli serwer czasu milczy, wystarczy sama sieć.
 		start := func() { once.Do(func() { close(ready) }) }
 		var ip atomic.Value
-		n := netcfg.Init(&netcfg.Manager{Dir: data, Boot: bootDir, Hostname: hostname})
+		n := netcfg.Init(&netcfg.Manager{Dir: data, Boot: bootDir, Hostname: hm.Host()})
 		n.OnChange = func(s netcfg.Status) {
 			log.Printf(lang.T("sieć: %s %s %s %s"), s.Mode, s.SSID, s.IP, s.Error)
 			if s.Mode == "setup" {
@@ -143,7 +147,7 @@ func run(data, bootDir string, port int, pi bool, logs *ring) error {
 				take.set("sieć", nil)
 			}
 			if s.Mode == "online" {
-				console(lang.T("Konfiguracja: http://") + hostname + lang.T(".local albo http://") + s.IP)
+				console(lang.T("Konfiguracja: http://") + hm.Host() + lang.T(".local albo http://") + s.IP)
 				if old := ip.Swap(s.IP); old == nil {
 					time.AfterFunc(20*time.Second, start)
 				} else if old != s.IP {
@@ -170,6 +174,7 @@ func run(data, bootDir string, port int, pi bool, logs *ring) error {
 		return err
 	}
 	mgr.Init(pkgs)
+	go hm.Run(ctx) // po modułach, bo w dołączonym panelu to on podaje ich nazwy
 
 	hs := &http.Server{Addr: fmt.Sprintf(":%d", port), Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 32 << 10}
 	go func() { <-ctx.Done(); mgr.StopAll(); hs.Close() }()
@@ -177,46 +182,6 @@ func run(data, bootDir string, port int, pi bool, logs *ring) error {
 		return err
 	}
 	return nil
-}
-
-// panels czeka na podłączenie panelu i oddaje go programowi.
-func panels(ctx context.Context, e *core.Engine) {
-	said := ""
-	say := func(s string) {
-		if s != said {
-			said = s
-			log.Print(s)
-		}
-	}
-	for ctx.Err() == nil {
-		found, err := panel.Find()
-		if err != nil || len(found) == 0 {
-			s := lang.T("panel: nie jest podłączony")
-			if d := panel.Devices(); len(d) > 0 {
-				s = lang.T("panel: nie rozpoznaję go wśród urządzeń USB: ") + strings.Join(d, "; ")
-			}
-			say(s)
-			time.Sleep(time.Second)
-			continue
-		}
-		f := found[max(slices.IndexFunc(found, func(f panel.Found) bool { return f.Known }), 0)]
-		p, err := panel.Open(f)
-		if err == nil {
-			err = p.Init(e.Cfg.Get().Panel.Brightness)
-			if err != nil {
-				p.Close()
-			}
-		}
-		if err != nil {
-			say(fmt.Sprintf("panel: %v", err))
-			time.Sleep(2 * time.Second)
-			continue
-		}
-		said = ""
-		log.Printf(lang.T("panel: podłączony, %04x:%04x, %s, wersja %q, pakiet %d B, pobór do %s"), f.Rev.VID, f.Rev.PID, f.Rev.Name, p.Firmware(), f.Rev.Packet, f.MaxPower)
-		e.Attach(p)
-		log.Print(lang.T("panel: odłączony"))
-	}
 }
 
 // takeovers wybiera, który komunikat zajmuje panel, gdy jest ich kilka.

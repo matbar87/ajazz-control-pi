@@ -1,7 +1,7 @@
-// Package panel obsługuje panele Ajazz AKP03E przez USB HID (hidraw).
+// Package panel obsługuje panele Ajazz AKP03E, AKP153E i ich odmiany przez USB HID (hidraw).
 //
 // Protokół nie jest udokumentowany przez producenta. Stałe pochodzą z projektów
-// 4ndv/mirajazz, 4ndv/opendeck-akp03 i tomekceszke/ajazz-akp03e.
+// 4ndv/mirajazz, 4ndv/opendeck-akp03, 4ndv/opendeck-akp153 i tomekceszke/ajazz-akp03e.
 package panel
 
 import (
@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/matbar87/klikaros/internal/config"
 	"github.com/matbar87/klikaros/internal/lang"
 )
 
@@ -19,9 +20,7 @@ const (
 	packetSize = 1024 // dane pakietu, bez bajtu z numerem raportu; najstarsze oprogramowanie ma 512
 	inputSize  = 512
 
-	KeyCount   = 6 // klawisze LCD
-	RoundCount = 3 // okrągłe przyciski
-	KnobCount  = 3
+	keys03 = 6 // klawisze LCD w AKP03E
 )
 
 // Revision opisuje różnice między odmianami AKP03E.
@@ -32,6 +31,35 @@ type Revision struct {
 	Format       ImageFormat
 	Screen       *Screen // nil: położenia klawiszy na ekranie nie są znane
 	Packet       int     // wielkość pakietu; 0 to packetSize
+	Kind         string  // rodzaj panelu, np. config.AKP153; pusty to AKP03E
+	Side         int     // bok obrazka na małych ekranikach AKP153
+}
+
+// codes153 to numery klawiszy AKP153 w kolejności wierszami, a po nich trzech małych ekraników.
+var codes153 = []byte{13, 10, 7, 4, 1, 14, 11, 8, 5, 2, 15, 12, 9, 6, 3, 16, 17, 18}
+
+// Keys to liczba obrazków, które pokazuje panel.
+func (r *Revision) Keys() int {
+	if r.Kind == config.AKP153 {
+		return len(codes153)
+	}
+	return keys03
+}
+
+// code to numer klawisza w protokole.
+func (r *Revision) code(key int) byte {
+	if r.Kind == config.AKP153 {
+		return codes153[key]
+	}
+	return byte(key + 1)
+}
+
+// SizeOf to bok obrazka klawisza.
+func (r *Revision) SizeOf(key int) int {
+	if r.Side > 0 && key >= len(codes153)-3 {
+		return r.Side
+	}
+	return r.Format.Size
 }
 
 // RevisionFor dobiera ustawienia po identyfikatorze USB. Nowsza, nieznana odmiana dostaje ustawienia
@@ -43,6 +71,10 @@ func RevisionFor(vid, pid uint16) (Revision, bool) {
 		r.Name, r.Format = "rewizja 1", ImageFormat{Size: 60, Rotate: 0}
 	case 0x0300_3002, 0x0300_3003, 0x6603_1002, 0x6603_1003, 0x1500_3001, 0x5548_1001, 0x0200_2000:
 		r.Name, r.Format, r.SendsRelease, r.Screen = "rewizja 2", ImageFormat{Size: 64, Rotate: 90}, true, screen2
+	case 0x0300_1010, 0x0300_1020, 0x5548_6674, 0x5548_6670, 0x0B00_1000, 0x0C00_1000, 0x0A00_1001, 0x0500_1001, 0x0600_1000, 0x0400_1000:
+		r.Name, r.Kind, r.Format, r.Side = "AKP153", config.AKP153, ImageFormat{Size: 85, Rotate: 270}, 85
+	case 0x0300_3010, 0x0300_3011, 0x6603_1014, 0x6603_1005, 0x0B00_1005, 0x1500_3003, 0x1500_3004, 0x1500_3005, 0x0100_1008, 0x1200_2014, 0x1200_2026:
+		r.Name, r.Kind, r.Format, r.Side, r.SendsRelease = "AKP153 rew. 2", config.AKP153, ImageFormat{Size: 95, Rotate: 270}, 82, true
 	default:
 		return r, false
 	}
@@ -57,6 +89,7 @@ const (
 	Round             // okrągły przycisk
 	Knob              // wciśnięcie pokrętła
 	Turn              // obrót pokrętła
+	Swipe             // przesunięcie palcem: Index 0 w bok, 1 w pionie, a Delta +1 to następna strona
 	Unknown
 )
 
@@ -65,19 +98,25 @@ type Event struct {
 	Kind  Kind
 	Index int  // od zera; pokrętła: 0 lewe, 1 duże, 2 prawe
 	Down  bool // dla Key, Round i Knob
-	Delta int  // dla Turn: -1 w lewo, +1 w prawo
+	Delta int  // dla Turn i Swipe: -1 w lewo, +1 w prawo
 	Code  byte
 	At    time.Time
 }
 
-// parseInput zamienia raport wejściowy na zdarzenie.
-func parseInput(b []byte, sendsRelease bool) (Event, bool) {
+// parse zamienia raport wejściowy na zdarzenie.
+func (r *Revision) parse(b []byte, sendsRelease bool) (Event, bool) {
 	if len(b) < 11 || !bytes.HasPrefix(b, []byte("ACK")) || b[9] == 0 {
 		return Event{}, false
 	}
 	e := Event{Code: b[9], Down: b[10] != 0 || !sendsRelease}
+	if r.Kind == config.AKP153 {
+		if e.Index = bytes.IndexByte(codes153, b[9]); e.Index < 0 {
+			e.Kind = Unknown
+		}
+		return e, true
+	}
 	switch c := b[9]; {
-	case c >= 1 && c <= KeyCount:
+	case c >= 1 && c <= keys03:
 		e.Kind, e.Index = Key, int(c)-1
 	case c == 0x25:
 		e.Kind, e.Index = Round, 0
@@ -190,13 +229,13 @@ func (p *Panel) Show(images map[int][]byte) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for key, jpg := range images {
-		if key < 0 || key >= KeyCount {
+		if key < 0 || key >= p.Rev.Keys() {
 			return fmt.Errorf(lang.T("nie ma klawisza LCD nr %d"), key)
 		}
 		if len(jpg) == 0 || len(jpg) > MaxImage {
 			return fmt.Errorf(lang.T("obrazek klawisza %d ma niedozwolony rozmiar %d B"), key, len(jpg))
 		}
-		if err := p.commandLocked("BAT", 0, 0, byte(len(jpg)>>8), byte(len(jpg)), byte(key+1)); err != nil {
+		if err := p.commandLocked("BAT", 0, 0, byte(len(jpg)>>8), byte(len(jpg)), p.Rev.code(key)); err != nil {
 			return err
 		}
 		for len(jpg) > 0 {
@@ -224,7 +263,7 @@ func (p *Panel) Events() <-chan Event {
 			}
 			// Nieznana odmiana: niezerowy bajt stanu zdradza, że zgłasza też puszczenie.
 			release = release || n > 10 && buf[9] != 0 && buf[10] != 0
-			e, ok := parseInput(buf[:n], release)
+			e, ok := p.Rev.parse(buf[:n], release)
 			if !ok {
 				continue
 			}

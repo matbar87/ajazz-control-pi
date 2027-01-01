@@ -40,6 +40,9 @@ type Manager struct {
 	quit  chan struct{}
 	halt  sync.Once
 	awake atomic.Bool
+
+	// Remote pobiera okładkę z panelu głównego. Jeśli jest ustawione, moduły działają tam, a tu są wyłączone.
+	Remote func(ctx context.Context, module, url string) ([]byte, error)
 }
 
 type entry struct {
@@ -115,6 +118,9 @@ func (m *Manager) Init(builtin []Package) {
 	m.Host.Alert, m.Host.Zone = m.Engine.Alert, m.Engine.Zone
 	m.Host.Players = m
 	m.Engine.Picture = m.Picture
+	if m.Remote != nil {
+		return
+	}
 	m.Engine.Title = func(id string) string {
 		m.mu.Lock()
 		defer m.mu.Unlock()
@@ -208,7 +214,7 @@ func (m *Manager) States() map[string]State {
 
 func (m *Manager) start(id string) {
 	c := m.Cfg.Get().Modules[id]
-	if c != nil && c.Off {
+	if m.Remote != nil || c != nil && c.Off {
 		return
 	}
 	var settings map[string]any

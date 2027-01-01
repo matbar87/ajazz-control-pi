@@ -80,7 +80,7 @@ func (e *Engine) saveLocked() {
 	e.mu.Lock()
 	on := e.locked
 	e.mu.Unlock()
-	if err := e.Cfg.Update(func(c *config.Config) error { c.Locked = on; return nil }); err != nil {
+	if err := e.update(func(p config.Part) error { *p.Locked = on; return nil }); err != nil {
 		log.Printf(lang.T("zapis blokady: %v"), err)
 	}
 }
@@ -94,22 +94,26 @@ func (e *Engine) lockInput(ev panel.Event) {
 		e.unlocking = &lockView{}
 		return
 	}
+	slot := e.shape.Slot(ev.Index)
+	if v.open && v.code != "" { // klawisze kodu leżą obok siebie
+		slot = slices.IndexFunc([]int{0, 1, 2, 3, 4, 5}, func(i int) bool { return e.shape.Near(i) == ev.Index })
+	}
 	switch {
 	case ev.Kind == panel.Round:
 		e.unlocking = nil
-	case ev.Kind != panel.Key:
+	case ev.Kind != panel.Key || slot < 0:
 	case !v.open:
-		if ev.Index == backKey {
+		if slot == backKey {
 			e.unlocking = nil
 		}
-		if ev.Index == unlockKey && !time.Now().Before(e.lockedOut) {
+		if slot == unlockKey && !time.Now().Before(e.lockedOut) {
 			e.unlocking = newUnlock(e.pcfg.LockCode)
 		}
 	case v.code != "":
 		if v.bad {
 			v.bad, v.typed = false, ""
 		}
-		v.typed += strconv.Itoa(ev.Index + 1)
+		v.typed += strconv.Itoa(slot + 1)
 		switch {
 		case v.typed == v.code:
 			e.unlock()
@@ -119,14 +123,14 @@ func (e *Engine) lockInput(ev panel.Event) {
 				e.lockedOut, e.unlocking = time.Now().Add(lockWait), &lockView{}
 			}
 		}
-	case ev.Index == backKey:
+	case slot == backKey:
 		e.unlocking = nil
-	case v.order[ev.Index] == v.done+1:
+	case v.order[slot] == v.done+1:
 		v.bad = false
 		if v.done++; v.done == config.CodeLen {
 			e.unlock()
 		}
-	case v.order[ev.Index] > v.done:
+	case v.order[slot] > v.done:
 		v.bad, v.done = true, 0
 	}
 }
@@ -144,7 +148,8 @@ func newUnlock(code string) *lockView {
 	return v
 }
 
-func (e *Engine) lockLooks(now time.Time) (o Looks) {
+func (e *Engine) lockLooks(now time.Time) []render.Look {
+	var o Looks
 	const red, green, white = "#A3211B", "#1E7B34", "#FFFFFF"
 	v := e.unlocking
 	switch left := e.lockedOut.Sub(now); {
@@ -182,5 +187,8 @@ func (e *Engine) lockLooks(now time.Time) (o Looks) {
 		}
 		o[i].Theme = e.pcfg.Theme
 	}
-	return
+	if v.open && v.code != "" {
+		return e.near(o)
+	}
+	return e.corner(o)
 }

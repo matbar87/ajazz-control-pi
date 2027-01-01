@@ -84,7 +84,7 @@ func setup(t *testing.T, release bool) (*Engine, *module, *usb) {
 	}
 	act := func(e, d string) *config.Action { return &config.Action{Entity: e, Do: d} }
 	if err := cfg.Update(func(c *config.Config) error {
-		c.Pages[0].Keys = [6]*config.Key{
+		c.Pages[0].Keys = []*config.Key{
 			{Entity: "m:lampa", Press: act("m:lampa", "toggle"), Hold: act("m:lampa", "hold")},
 			{Entity: "m:lampa", Press: act("m:lampa", "zle")},
 			{Entity: "m:brak", Name: "Stara", Icon: "plug"},
@@ -260,7 +260,7 @@ func TestSleep(t *testing.T) {
 func TestTakeover(t *testing.T) {
 	e, m, _ := setup(t, true)
 	e.Takeover(&Looks{{Big: "1"}, {Big: "2"}})
-	if v := e.View(); !v.Takeover || v.Looks != (Looks{}) {
+	if v := e.View(); !v.Takeover || slices.ContainsFunc(v.Looks, func(l render.Look) bool { return l != render.Look{} }) {
 		t.Errorf("%+v", v)
 	}
 	e.press(panel.Key, 0, 0)
@@ -515,7 +515,7 @@ func TestEditOnPanel(t *testing.T) {
 	}
 	e.SetEntities("m", list)
 	turn := func(d int) { e.Input(panel.Event{Kind: panel.Turn, Index: big, Delta: d}) }
-	keys := func(p int) [6]*config.Key { return e.Cfg.Get().Pages[p].Keys }
+	keys := func(p int) []*config.Key { return e.Cfg.Get().Pages[p].Keys }
 	// tap naciska kafelek z podanym napisem, tak jak człowiek.
 	tap := func(name string) {
 		t.Helper()
@@ -675,7 +675,7 @@ func TestEditSurvivesChanges(t *testing.T) {
 		_ = e.View()
 		e.SetEntities("m", []Entity{lamp})
 		set(func(c *config.Config) {
-			c.Pages[0].Keys = [6]*config.Key{{Entity: "m:lampa"}, {Entity: "m:lampa"}}
+			c.Pages[0].Keys = []*config.Key{{Entity: "m:lampa"}, {Entity: "m:lampa"}}
 		})
 		if err := e.Do(config.Action{Entity: "core:page.dwa", Do: "open"}); err != nil {
 			t.Fatal(err)
@@ -709,7 +709,7 @@ func TestSubpages(t *testing.T) {
 		c.Pages[4].Rounds[0] = nav("up")
 		c.Pages[2].Knobs[0] = &config.Control{Turn: &config.Turn{Entity: "core:nav", Level: "@sub"}}
 		c.Knobs[0] = &config.Control{Turn: &config.Turn{Entity: "core:nav", Level: "@page"}}
-		return c.Layout.Validate()
+		return c.Layout.Check(config.Main)
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -794,7 +794,7 @@ func TestTurnKeys(t *testing.T) {
 		return &config.Key{Entity: entity, Press: &config.Action{Entity: entity, Do: do, Value: value}}
 	}
 	if err := e.Cfg.Update(func(c *config.Config) error {
-		c.Pages[0].Keys = [config.Keys]*config.Key{key("m:gra", "@up:volume", ""), key("m:gra", "@down:volume", "10"), key("m:gra.cover", "@up:position", ""), key("m:gra", "@next:albums", ""), key("m:klima", "@down:fan", ""), key("core:playing", "@prev:playlists", "")}
+		c.Pages[0].Keys = []*config.Key{key("m:gra", "@up:volume", ""), key("m:gra", "@down:volume", "10"), key("m:gra.cover", "@up:position", ""), key("m:gra", "@next:albums", ""), key("m:klima", "@down:fan", ""), key("core:playing", "@prev:playlists", "")}
 		c.Pages[0].Rounds[0] = &config.Control{Press: &config.Action{Entity: "m:gra", Do: "@up:volume"}}
 		return nil
 	}); err != nil {

@@ -30,10 +30,15 @@ function h(tag, props, ...kids) {
 const nodes = kids => kids.flat(9).filter(x => x !== null && x !== undefined && x !== false);
 const put = (el, ...kids) => el.replaceChildren(...nodes(kids));
 
+// Do Raspberry Pi może być podpiętych kilka ekranów; każde zapytanie mówi, o który chodzi.
+let screen = sessionStorage.getItem('ekran') || '';
+const at = path => screen ? path + (path.includes('?') ? '&' : '?') + 'screen=' + encodeURIComponent(screen) : path;
+function pickScreen(id) { screen = id; if (id) sessionStorage.setItem('ekran', id); else sessionStorage.removeItem('ekran'); }
+
 async function api(method, path, data) {
   let r;
   try {
-    r = await fetch('/api/' + path, { method, headers: { 'X-Ajazz': '1', 'Content-Type': 'application/json' }, body: data === undefined ? undefined : typeof data === 'string' ? data : JSON.stringify(data) });
+    r = await fetch('/api/' + at(path), { method, headers: { 'X-Ajazz': '1', 'Content-Type': 'application/json' }, body: data === undefined ? undefined : typeof data === 'string' ? data : JSON.stringify(data) });
   } catch (e) { throw Object.assign(new Error(tr('Brak połączenia z panelem')), { lost: true }); }
   const j = await r.json().catch(() => ({ error: tr('Błąd ') + r.status }));
   if (r.status === 401) { boot(); throw new Error(tr('Zaloguj się ponownie')); }
@@ -79,7 +84,12 @@ async function loadState() {
 }
 // Klawisze zmieniono na samym panelu.
 async function panelEdited() {
-  cfg.layout = (await api('GET', 'config')).layout;
+  const now = await api('GET', 'config');
+  if (JSON.stringify(now.shape) !== JSON.stringify(cfg.shape)) { // klawiszy jest teraz inna liczba
+    cfg = now; layout = clone(cfg.layout); dirty = false; page = 0; sel = { t: 'k', i: 0 }; look = null;
+    return setTimeout(draw);
+  }
+  cfg.layout = now.layout; cfg.screens = now.screens;
   if (dirty) return toast(tr('Klawisze zmieniono na panelu. Zapis w przeglądarce zastąpi te zmiany.'), true);
   layout = clone(cfg.layout);
   setTimeout(() => { if (tab === 'uklad' && !dirty) draw(); });
@@ -106,11 +116,25 @@ async function boot(forgot) {
   if (s.wifiSetup) return wifiGate(s);
   if (s.first || forgot === true) return codeGate(s);
   if (!s.auth) return loginGate();
-  [cfg, mods] = await Promise.all([api('GET', 'config'), api('GET', 'modules')]);
-  layout = clone(cfg.layout); dirty = false;
-  await loadState();
+  await loadConfig();
   listen();
   route();
+}
+async function loadConfig() {
+  const get = () => Promise.all([api('GET', 'config'), api('GET', 'modules')]);
+  try { [cfg, mods] = await get(); } catch (e) { if (!screen || e.lost) throw e; pickScreen(''); [cfg, mods] = await get(); } // ten ekran ktoś usunął
+  if (!cfg.screens.some(x => x.id === screen)) { pickScreen(cfg.screens[0].id); [cfg, mods] = await get(); }
+  layout = clone(cfg.layout); dirty = false; view = null;
+  await loadState();
+}
+// Przejście do innego ekranu podpiętego do tego samego Raspberry Pi.
+async function openScreen(id, to) {
+  if (id !== screen) {
+    if (dirty && !confirm(tr('Porzucić niezapisane zmiany tego ekranu?'))) return;
+    pickScreen(id); page = 0; sel = { t: 'k', i: 0 }; look = null;
+    await loadConfig();
+  }
+  if (to && location.hash !== '#' + to) location.hash = '#' + to; else route();
 }
 function listen() {
   if (events) events.close();
@@ -158,22 +182,43 @@ function trouble(s) {
 }
 
 function codeGate(s) {
-  const first = s.first === true, panel = s.panel;
+  const first = s.first === true, panel = s.panel, homes = first && s.homes || [];
   const code = h('input.code', { inputmode: 'numeric', maxlength: 8, autocomplete: 'off' });
-  const pass = h('input', { type: 'password', autocomplete: 'new-password' });
-  gate(!panel && !s.why ? tr('Panel nie odpowiada') : !panel ? tr('Ustaw hasło') : first ? tr('Przepisz kod z panelu') : tr('Ustaw nowe hasło'),
+  const pass = h('input', { type: 'password', autocomplete: 'new-password' }), name = h('input', { maxlength: 30, placeholder: tr('np. Kuchnia') });
+  let to = homes.length ? homes[0].id : '';
+  const title = p => p.name || p.addr, role = (id, head, text) => h('label.pick', null, h('input', { type: 'radio', name: 'rola', checked: to === id, onchange: () => { to = id; show(); } }), h('span', null, h('b', null, head), h('small', null, text)));
+  const own = field('', pass, ''), label = own.firstChild, help = own.lastChild, where = h('small'), named = h('div.f', null, field(tr('Nazwa tego panelu'), name), where);
+  const show = () => {
+    const p = homes.find(x => x.id === to), slug = name.value.trim() && address(name.value);
+    label.textContent = p ? tr`Hasło do konfiguratora panelu ${title(p)}` : tr('Nowe hasło do konfiguratora');
+    help.textContent = p ? tr('To samo hasło będzie działać na obu panelach.') : tr('Co najmniej 8 znaków.');
+    pass.autocomplete = p ? 'current-password' : 'new-password'; named.hidden = !homes.length;
+    where.textContent = slug ? tr`Otworzysz go pod adresem ${slug}` : '';
+  };
+  name.addEventListener('input', show);
+  gate(!panel ? first ? tr('Ustaw ten panel') : tr('Ustaw hasło') : first ? tr('Przepisz kod z panelu') : tr('Ustaw nowe hasło'),
     langPick(s),
     h('p.dim', null, panel ? tr('Kod świeci na sześciu klawiszach. Jeśli go nie widzisz, wpisz hasło z pliku HASLO.txt na karcie.')
-      : first ? tr('Kodu nie ma gdzie pokazać, więc wpisz 12345678 i ustaw własne hasło.') : tr('Wpisz osiem cyfr z pliku HASLO.txt na karcie.')),
+      : first ? tr('Kodu nie ma gdzie pokazać, więc wpisz 12345678 i ustaw własne hasło. Ekran na złączu GPIO wybierzesz w następnym kroku.') : tr('Wpisz osiem cyfr z pliku HASLO.txt na karcie.')),
     trouble(s),
-    field(tr('Kod'), code), field(tr('Nowe hasło do konfiguratora'), pass, tr('Co najmniej 8 znaków.')), reveal(pass),
+    field(tr('Kod'), code),
+    homes.length > 0 && h('fieldset', null, h('legend', null, tr('Jak ma działać ten panel?')),
+      homes.map(p => role(p.id, tr`Dołącz do panelu ${title(p)}`, tr('Od razu ma wszystkie jego urządzenia. Nie logujesz się drugi raz.'))),
+      role('', tr('Działaj samodzielnie'), tr('Własne moduły i logowania. Działa też, gdy tamten panel jest wyłączony.'))),
+    named, own, reveal(pass),
     act(tr('Dalej'), 'main', async () => {
-      await api('POST', 'password', { code: code.value.trim(), password: pass.value, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
-      location.hash = first ? '#sklep' : '#uklad'; boot();
-    }), act(tr('Pokaż kod jeszcze raz'), '', () => api('POST', 'code')));
+      const q = { code: code.value.trim(), password: pass.value, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone };
+      if (to) { await api('POST', 'join', { ...q, id: to, name: name.value.trim() }); location.hash = panel ? '#uklad' : '#system'; return waitForReboot(); }
+      await api('POST', 'password', q);
+      if (homes.length && name.value.trim()) await api('PUT', 'home', { name: name.value.trim() }).catch(e => toast(e.message, true));
+      location.hash = !first ? '#uklad' : panel ? '#sklep' : '#system'; boot();
+    }), panel && act(tr('Pokaż kod jeszcze raz'), '', () => api('POST', 'code')));
+  show();
   api('POST', 'code').catch(e => toast(e.message, true));
   code.focus();
 }
+// Tak samo jak home.Slug na serwerze.
+const address = n => 'klikaros-' + n.trim().toLowerCase().replace(/[ąćęłńóśźżäöüéè]/g, c => 'acelnoszzaouee'['ąćęłńóśźżäöüéè'.indexOf(c)]).replace(/[^a-z0-9]+/g, '-').slice(0, 30).replace(/^-+|-+$/g, '') + '.local';
 
 function loginGate() {
   const pass = h('input', { type: 'password', autocomplete: 'current-password' });
@@ -210,11 +255,16 @@ function draw() {
   const dot = h('span.dot', { 'aria-hidden': 'true' }), st = h('span');
   live.push(() => { dot.className = 'dot' + (view.panel && !lost ? ' on' : ''); st.textContent = lost ? tr('Brak połączenia z panelem') : view.panel ? tr('Panel podłączony') : tr('Panel odłączony'); });
   const main = { uklad: drawLayout, urzadzenia: drawDevices, sklep: drawShop, system: drawSystem }[tab]();
-  put(app, h('header', null, h('b', null, h('img', { src: 'icon.svg', alt: '', width: 32, height: 32 }), 'KlikarOS'),
+  put(app, h('header', null, h('b', null, h('img', { src: 'icon.svg', alt: '', width: 32, height: 32 }), 'KlikarOS' + (cfg.home.name ? ' · ' + cfg.home.name : '')),
     h('nav', { 'aria-label': tr('Główna') }, TABS.map(t => h('a', { href: '#' + t[0], 'aria-current': t[0] === tab ? 'page' : undefined }, t[1]))),
-    h('span.st', null, dot, st)), main);
+    h('span.st', null, dot, st)), screenBar(), main);
   for (const f of live) f();
   const pane = document.querySelector('.pane'); if (pane) pane.scrollTop = top;
+}
+// Wybór ekranu, gdy jest ich kilka. W Sklepie nie ma znaczenia, bo moduły są wspólne.
+function screenBar() {
+  if (cfg.screens.length < 2 || tab === 'sklep') return null;
+  return h('div.screens', { role: 'group', 'aria-label': tr('Ekran') }, cfg.screens.map(x => h('button', { type: 'button', 'aria-pressed': String(x.id === screen), onclick: () => x.id !== screen && openScreen(x.id).catch(e => toast(e.message, true)) }, x.name)));
 }
 window.addEventListener('hashchange', () => cfg && route());
 window.addEventListener('beforeunload', e => { if (dirty) e.preventDefault(); });
@@ -242,8 +292,13 @@ const ROUNDS = [tr('Lewy przycisk'), tr('Środkowy przycisk'), tr('Prawy przycis
 
 function keyURL(k, state, size) {
   const e = byId[k.entity] || {};
-  return '/api/key.png?' + new URLSearchParams({ key: JSON.stringify(k), state: state || '', size: size || 184, v: [e.state, e.big, e.label, e.name, e.icon, e.cover, cfg.panel.theme].join('|') });
+  return '/api/key.png?' + new URLSearchParams({ key: JSON.stringify(k), ...(screen && { screen }), state: state || '', size: size || 184, v: [e.state, e.big, e.label, e.name, e.icon, e.cover, cfg.panel.theme].join('|') });
 }
+const mainKeys = () => cfg.shape.cols * cfg.shape.rows, allKeys = () => mainKeys() + cfg.shape.side;
+// Małe ekraniki z boku AKP153E tylko pokazują, więc nie mają poleceń.
+const isSide = i => i >= mainKeys();
+const keyNo = i => isSide(i) ? tr`Mały ekranik ${i - mainKeys() + 1}` : tr`Klawisz ${i + 1}`;
+const usb = () => cfg.screens.find(x => x.id === screen) || {};
 const SAVER = -1; // numer wygaszacza wśród stron
 const pageAt = i => i === SAVER ? layout.saver : layout.pages[i];
 // Podstrony leżą w układzie zaraz za swoją stroną i przejmują jej przyciski i pokrętła.
@@ -345,7 +400,7 @@ function startDrag(e, from) {
   for (const [n, f] of on) window.addEventListener(n, f);
 }
 const keyName = k => k.label || (byId[k.entity] || k).name || tr('bez nazwy');
-const spots = f => layout.pages.map((p, n) => [p, n]).concat([[layout.saver, SAVER]]).flatMap(([p, n]) => p.keys.map((k, i) => f(k, n, i) ? [n + '.' + i, tr`${pageName(p)}, klawisz ${i + 1}: ${k ? keyName(k) : tr('wolny')}`] : null)).filter(Boolean);
+const spots = f => layout.pages.map((p, n) => [p, n]).concat([[layout.saver, SAVER]]).flatMap(([p, n]) => p.keys.map((k, i) => f(k, n, i) ? [n + '.' + i, `${pageName(p)}, ${keyNo(i).toLowerCase()}: ${k ? keyName(k) : tr('wolny')}`] : null)).filter(Boolean);
 const spot = v => v.split('.').map(Number);
 // Wybór listą działa też na telefonie, gdzie nie da się przeciągać.
 function copyFrom() {
@@ -364,27 +419,30 @@ function drawPanel() {
   const pick = (t, i) => () => { sel = { t, i }; look = null; draw(); openSheet(); };
   const keys = pg.keys.map((k, i) => {
     const spot = { 'data-drop': 'k' + i };
-    if (!k) return h('button.key.free', { type: 'button', class: is('k', i), 'aria-label': tr`Klawisz ${i + 1}, wolny`, onclick: pick('k', i), ...spot }, '+');
+    if (!k) return h('button.key.free', { type: 'button', class: is('k', i), 'aria-label': tr`${keyNo(i)}, wolny`, onclick: pick('k', i), ...spot }, '+');
     const img = h('img', { alt: '', width: 92, height: 92, draggable: 'false' });
     const show = () => { const u = keyURL(k); if (img.getAttribute('src') !== u) img.src = u; };
     show.stage = true; live.push(show);
-    return h('button.key', { type: 'button', class: is('k', i), 'aria-label': tr`Klawisz ${i + 1}: ${(byId[k.entity] || k).name || ''}`, onclick: pick('k', i), ...spot, ...dragKey(i) }, img);
+    return h('button.key', { type: 'button', class: is('k', i), 'aria-label': `${keyNo(i)}: ${(byId[k.entity] || k).name || ''}`, onclick: pick('k', i), ...spot, ...dragKey(i) }, img);
   });
   const knob = (i, big) => {
     const c = control('knobs', i), click = c && c.press && (c.turn || c.name) ? actionLabel(c.press) : '', name = knobName(c);
     return h('button.ctl', { type: 'button', class: big ? '' : 'wide', onclick: pick('n', i), title: tr`Obrót: ${name}${click ? tr('\nNaciśnięcie: ') + click : ''}`, 'aria-label': `${KNOBS[i]}: ${name}${click ? tr(', naciśnięcie: ') + click : ''}` },
       h('span.knob', { class: (big ? 'big ' : '') + is('n', i) }), h('span', null, c && c.name ? name : name.split(': ')[0]), click && h('span.click', { 'data-k': tr('klik: ') }, click.split(tr(' lub '))[0]));
   };
+  const rounds = () => h('div.rounds', null, [0, 1, 2].map(i => {
+    const c = control('rounds', i);
+    return h('button.ctl', { type: 'button', onclick: pick('r', i), 'aria-label': `${ROUNDS[i]}: ${roundName(c)}` }, h('span.round', { class: is('r', i) }), h('span', null, roundName(c)));
+  }));
+  if (!cfg.shape.knobs) return h('div.panel', { class: cfg.shape.touch ? 'any touch' : 'any', style: `--cols:${cfg.shape.cols}` },
+    h('div.lcd', null, h('div.keys', null, keys.slice(0, mainKeys())), page !== SAVER && cfg.shape.rounds > 0 && rounds()), cfg.shape.side > 0 && h('div.aside', null, keys.slice(mainKeys())));
   if (page === SAVER) return h('div.panel', null, h('div.lcd', null, h('div.keys', null, keys)));
   return h('div.panel', null,
-    h('div.lcd', null, h('div.keys', null, keys), h('div.rounds', null, [0, 1, 2].map(i => {
-      const c = control('rounds', i);
-      return h('button.ctl', { type: 'button', onclick: pick('r', i), 'aria-label': `${ROUNDS[i]}: ${roundName(c)}` }, h('span.round', { class: is('r', i) }), h('span', null, roundName(c)));
-    }))),
+    h('div.lcd', null, h('div.keys', null, keys), rounds()),
     h('div.knobs', null, knob(1, true), h('div', null, knob(0), knob(2))));
 }
 
-const blankPage = () => ({ id: rid(), name: tr('Nowa strona'), keys: Array(6).fill(null), rounds: [null, null, null], knobs: [null, null, null] });
+const blankPage = () => ({ id: rid(), name: tr('Nowa strona'), keys: Array(allKeys()).fill(null), rounds: [null, null, null], knobs: [null, null, null] });
 function drawSide() {
   const open = s => { sel = s; draw(); openSheet(); };
   return h('section.side', { 'aria-label': tr('Strony i sceny') },
@@ -406,8 +464,21 @@ function drawStage() {
       act(tr('Pokaż na panelu'), 'small', () => api('POST', 'do', { entity: 'core:page.' + pg.id, do: 'open' }), { disabled: dirty, title: dirty ? tr('Najpierw zapisz zmiany') : undefined }))),
     lockBand(), h('div.scroll', null, drawPanel()),
     page === SAVER && saverSettings(),
+    page !== SAVER && stuck() && h('div.locked', null, h('span', null, tr('Ten panel nie ma przycisków ani pokręteł, a stąd nie ma jak przejść na inną stronę.')), h('button.btn.small', { type: 'button', onclick: addTurners }, tr('Dodaj klawisze stron'))),
+    page !== SAVER && cfg.shape.touch && h('p.dim', { style: 'text-align:center' }, tr('Przesunięcie palcem w lewo lub w prawo zmienia stronę, a w górę lub w dół podstronę.')),
     page !== SAVER && h('p.dim', { style: 'text-align:center' }, touchy.matches ? tr('Dotknij klawisza, przycisku albo pokrętła, aby je ustawić. Przytrzymaj klawisz, żeby przeciągnąć go w inne miejsce lub na inną stronę.')
       : tr('Kliknij klawisz, przycisk albo pokrętło, aby je ustawić. Klawisz możesz przeciągnąć w inne miejsce lub na nazwę strony, a z wciśniętym Ctrl skopiować.')));
+}
+// Na panelu z samymi klawiszami strony zmieniają tylko klawisze.
+const stuck = () => layout.pages.length > 1 && !cfg.shape.rounds && !cfg.shape.knobs && !cfg.shape.touch && !pageAt(page).keys.some(k => k && k.press && (k.press.entity === 'core:nav' || k.press.entity.startsWith('core:page.')));
+function addTurners() {
+  change(() => {
+    for (const p of layout.pages) for (const [i, d] of [[mainKeys() - cfg.shape.cols, 'prev'], [mainKeys() - 1, 'next']]) {
+      if (p.keys.some(k => k && k.press && k.press.entity === 'core:nav' && k.press.do === d)) continue;
+      const free = p.keys[i] ? p.keys.slice(0, mainKeys()).findLastIndex(k => !k) : i;
+      if (free >= 0) p.keys[free] = { entity: 'core:nav', name: tr('Zmiana strony'), icon: d, press: { entity: 'core:nav', do: d }, looks: {} };
+    }
+  });
 }
 // Kto zapomniał kodu, widzi na górze układu, że panel jest zablokowany, i odblokuje go stąd.
 function lockBand() {
@@ -422,7 +493,7 @@ function lockSettings(stage) {
     const v = e.target.value.trim();
     if (/^[1-6]{4}$/.test(v)) { if (await save({ lockCode: v })) toast(tr('Kod zapisany')); } else if (v.length > 3 || /[^1-6]/.test(v)) toast(tr('Kod to cztery cyfry od 1 do 6.'), true);
   } });
-  const box = field(tr('Kod'), code, tr('Cztery cyfry od 1 do 6, czyli numery klawiszy: 1, 2, 3 u góry i 4, 5, 6 na dole. Jeśli zapomnisz kodu, odblokujesz panel na tej stronie.'));
+  const box = field(tr('Kod'), code, tr('Cztery cyfry od 1 do 6, czyli numery klawiszy: 1, 2, 3 w pierwszym rzędzie i 4, 5, 6 w drugim. Jeśli zapomnisz kodu, odblokujesz panel na tej stronie.'));
   box.hidden = !own;
   const placed = JSON.stringify(layout.pages.concat({ rounds: layout.rounds, knobs: layout.knobs })).includes('"entity":"core:lock"');
   const now = act(tr('Zablokuj teraz'), 'small', () => api('POST', 'do', { entity: 'core:lock', do: 'lock' }));
@@ -543,8 +614,8 @@ function keyForm() {
     pg.keys[sel.i] = { entity: id, name: e.name, icon: e.icon, press: e.actions && e.actions.length ? { entity: id, do: e.actions[0].id } : undefined, looks: {} };
     look = null;
   });
-  const what = field(tr('Pokazuje'), entitySelect(k ? k.entity : '', choose, e => e.id !== 'core:nav' && e.id !== 'core:panel' && (page !== SAVER || e.kind !== 'page'), tr('Wolny klawisz')));
-  if (!k) return [h('h2', null, tr('Klawisz ') + (sel.i + 1)), what, copyFrom(), ents.some(e => MODULE(e.id) !== 'core') ? null : h('p.hint', null, tr('Nie ma jeszcze żadnych urządzeń. Ustaw moduły w '), h('a', { href: '#sklep' }, tr('Sklepie')), '.')];
+  const what = field(tr('Pokazuje'), entitySelect(k ? k.entity : '', choose, e => e.id !== 'core:panel' && (page !== SAVER && !isSide(sel.i) || e.kind !== 'page' && e.id !== 'core:nav'), tr('Wolny klawisz')));
+  if (!k) return [h('h2', null, keyNo(sel.i)), isSide(sel.i) && page > 0 && h('p.hint', null, tr('Pusty pokazuje to samo co na pierwszej stronie.')), what, copyFrom(), ents.some(e => MODULE(e.id) !== 'core') ? null : h('p.hint', null, tr('Nie ma jeszcze żadnych urządzeń. Ustaw moduły w '), h('a', { href: '#sklep' }, tr('Sklepie')), '.')];
   const e = byId[k.entity] || { state: 'offline', name: k.name };
   const states = DEVICE.includes(e.state) ? DEVICE : [e.state, 'offline'];
   if (!states.includes(look)) look = e.state;
@@ -575,10 +646,10 @@ function keyForm() {
         h('button.btn.small.danger', { type: 'button', onclick: () => removeIcon(o.icon).catch(x => toast(x.message, true)) }, tr('Usuń tę ikonę z panelu'))],
       field(tr('Tekst zamiast ikony'), big))),
     moveForm(),
-    page === SAVER ? h('p.hint', null, tr('Pogody i okładki nie widać, dopóki moduł Pogoda nie ma miejscowości albo gdy nic nie gra.')) : h('hr'),
-    page !== SAVER && actionEditor(tr('Po naciśnięciu'), k.press, v => change(() => { k.press = v; }), (e.actions || []).length ? k.entity : null),
-    page !== SAVER && holdEditor(k),
-    h('div.row', null, page !== SAVER && k.press && act(tr('Wypróbuj'), 'small', () => api('POST', 'do', k.press)), h('button.btn.small.danger', { type: 'button', onclick: () => choose('') }, tr('Usuń z klawisza')))
+    isSide(sel.i) && page !== SAVER ? h('p.hint', null, tr('Tego ekranika nie da się nacisnąć, więc tylko pokazuje.')) : page === SAVER ? h('p.hint', null, tr('Pogody i okładki nie widać, dopóki moduł Pogoda nie ma miejscowości albo gdy nic nie gra.')) : h('hr'),
+    page !== SAVER && !isSide(sel.i) && actionEditor(tr('Po naciśnięciu'), k.press, v => change(() => { k.press = v; }), (e.actions || []).length ? k.entity : null),
+    page !== SAVER && !isSide(sel.i) && holdEditor(k),
+    h('div.row', null, page !== SAVER && !isSide(sel.i) && k.press && act(tr('Wypróbuj'), 'small', () => api('POST', 'do', k.press)), h('button.btn.small.danger', { type: 'button', onclick: () => choose('') }, tr('Usuń z klawisza')))
   ];
 }
 let iconsOpen = false, sameIcon = true;
@@ -707,7 +778,7 @@ function addSub() {
     const top = parentOf(pageAt(page)) || pageAt(page), first = !subsOf(top).length;
     layout.pages.splice(layout.pages.indexOf(top) + subsOf(top).length + 1, 0, { ...blankPage(), name: tr('Podstrona ') + (subsOf(top).length + 1), parent: top.id });
     // Na pierwszej stronie przyciski zostają przy zmianie stron, bo inaczej nie byłoby z niej wyjścia.
-    if (first && top !== layout.pages[0] && !top.rounds[0] && !top.rounds[2]) subRounds(top, true);
+    if (first && cfg.shape.rounds && top !== layout.pages[0] && !top.rounds[0] && !top.rounds[2]) subRounds(top, true);
     page = layout.pages.indexOf(top) + subsOf(top).length; sel = { t: 'p' };
   });
 }
@@ -731,7 +802,7 @@ function pageForm() {
   return [h('h2', null, up ? tr('Podstrona') : tr('Strona')), field(tr('Nazwa'), h('input', { value: pg.name, maxlength: 20, onchange: e => typed(() => { pg.name = e.target.value.trim() || pg.name; }) })),
     h('p.hint', null, tr('Pierwsza strona pokazuje się po włączeniu panelu.')),
     !subs.length && (up || tops.length > 1) && field(tr('Miejsce'), select([['', tr('Osobna strona')]].concat(tops.filter(p => p !== pg).map(p => [p.id, tr('Podstrona strony ') + p.name])), pg.parent || '', nest)),
-    (up || subs.length > 0) && field(tr('Lewy i prawy przycisk pod klawiszami'), select([['sub', tr('Przełączają podstrony')], ['page', tr('Działają jak na innych stronach')]].concat(mode === 'own' ? [['own', tr('Własne ustawienie')]] : []), mode, v => v !== 'own' && change(() => subRounds(top, v === 'sub'))),
+    cfg.shape.rounds > 0 && (up || subs.length > 0) && field(tr('Lewy i prawy przycisk pod klawiszami'), select([['sub', tr('Przełączają podstrony')], ['page', tr('Działają jak na innych stronach')]].concat(mode === 'own' ? [['own', tr('Własne ustawienie')]] : []), mode, v => v !== 'own' && change(() => subRounds(top, v === 'sub'))),
       tr`Dotyczy strony ${top.name} i jej podstron. Podstrony przełączysz też klawiszem, pokrętłem albo innym przyciskiem: wybierz „Zmiana strony”.`),
     h('div.row', null, h('button.btn.small', { type: 'button', disabled: n === 0, onclick: () => move(-1) }, tr('Wcześniej')), h('button.btn.small', { type: 'button', disabled: n === peers.length - 1, onclick: () => move(1) }, tr('Później')),
       h('button.btn.small.danger', { type: 'button', disabled: !up && tops.length === 1, onclick: remove }, up ? tr('Usuń podstronę') : tr('Usuń stronę'))),
@@ -808,9 +879,10 @@ async function rename(e) {
   if (n !== null) { await api('PUT', 'name', { entity: e.id, name: n.trim() }); await loadState(); }
 }
 function place(e) {
-  let p = layout.pages.findIndex(x => x.keys.some(k => !k));
+  const main = x => x.keys.slice(0, mainKeys());
+  let p = layout.pages.findIndex(x => main(x).some(k => !k));
   if (p < 0) { layout.pages.push(blankPage()); p = layout.pages.length - 1; }
-  const i = layout.pages[p].keys.findIndex(k => !k);
+  const i = main(layout.pages[p]).findIndex(k => !k);
   layout.pages[p].keys[i] = { entity: e.id, name: e.name, icon: e.icon, press: e.actions && e.actions.length ? { entity: e.id, do: e.actions[0].id } : undefined, looks: {} };
   page = p; sel = { t: 'k', i }; look = null; dirty = wantSheet = true; location.hash = '#uklad';
 }
@@ -819,6 +891,9 @@ function place(e) {
 let shopSel = sessionStorage.getItem('modul') || '', store = null, storeErr = '';
 const HTTP = p => ((p || {}).http || []);
 function drawShop() {
+  const top = cfg.home.main;
+  if (top) return h('main.wrap', null, h('h1', null, tr('Sklep z modułami')), h('section.card', null, h('p', null, tr`Moduły działają na panelu głównym ${top.name || top.addr}, a ten panel z nich korzysta. Tam je włączysz i ustawisz.`),
+    h('a.btn.main', { href: `http://${top.addr}/#sklep` }, tr('Otwórz panel główny'))));
   const grid = h('div.mods'), body = h('div.col'), aside = h('aside.card.pane', null, sheetBar(tr('Wróć do listy')), body), note = h('p.dim');
   const refresh = async () => { mods = await api('GET', 'modules'); fill(); onEvent(); };
   let marks = {}, shown = '';
@@ -1054,7 +1129,7 @@ function drawSystem() {
   const load = async () => {
     clearTimeout(timer);
     if (tab !== 'system' || !top.isConnected && sys) return;
-    try { sys = await api('GET', 'system'); } catch (e) {
+    try { sys = await api('GET', 'system'); cfg.home = sys.home; } catch (e) {
       if (sys && sys.update.stage === 'reboot') return waitForReboot();
       throw e;
     }
@@ -1086,29 +1161,30 @@ function drawSystem() {
     kids.push(h('details', null, h('summary', null, tr('Zmień hasło')), h('div.col', null, field(tr('Obecne hasło'), old), field(tr('Nowe hasło'), next, tr('Co najmniej 8 znaków. Zmiana wyloguje wszystkie urządzenia.')),
       act(tr('Zmień hasło'), 'main', async () => { await api('POST', 'newpassword', { old: old.value, new: next.value }); boot(); }))),
       act(tr('Wyloguj'), 'small', async () => { await api('POST', 'logout', {}); boot(); }));
+    kids.splice(2, 0, sys.setupPass && h('p.dim', null, tr`Gdy panel straci domowe Wi‑Fi, otworzy własną sieć ${sys.setupNet} z hasłem ${sys.setupPass}. Zapisz je, bo na ekranie może go nie być widać. Jest też w pliku HASLO.txt na karcie.`));
+    kids.splice(1, 0, !cfg.home.main && field('Language / Język', select(LANGS, lang, async v => { try { await setLang(v); } catch (x) { toast(x.message, true); } })));
     if (!netBox.contains(document.activeElement)) put(netBox, ...kids.filter(Boolean));
   };
-  const p = cfg.panel, savePanel = async v => { await api('PUT', 'panel', v); Object.assign(p, v); }; // ta wersja zgłasza błąd dalej
+  const me = usb(), ajazz = me.kind === 'akp03', p = cfg.panel, savePanel = async v => { await api('PUT', 'panel', v); Object.assign(p, v); }; // ta wersja zgłasza błąd dalej
   const quiet = f => e => f(e).catch(x => toast(x.message, true));
   const saveImage = v => savePanel(v).catch(x => toast(x.message, true));
   const sizes = [[0, tr('Dobierz automatycznie')]].concat([60, 64, 68, 72, 76, 80, 84, 88, 96, 104, 112, 126].map(n => [n, tr`${n} × ${n} pikseli`]));
   const fresh = h('div.col', null,
     field(tr('Wielkość ikon'), select([[0, tr('Na cały klawisz')], [68, tr('Trochę mniejsze')], [62, tr('Mniejsze')], [56, tr('Małe')], [50, tr('Bardzo małe')]], !p.iconSize ? 0 : p.iconSize > 65 ? 68 : p.iconSize > 59 ? 62 : p.iconSize > 53 ? 56 : 50, v => saveImage({ iconSize: +v }))),
-    calibration());
+    ajazz && calibration());
   const old = field(tr('Wielkość obrazków na klawiszach'), select(sizes, p.imageSize || 0, v => saveImage({ imageSize: +v })), tr('Panel rysuje obrazek od lewego dolnego rogu klawisza, dlatego większy będzie ucięty z prawej i od góry.'));
-  const fillBox = () => { fresh.hidden = p.fill === 'stary'; old.hidden = p.fill !== 'stary'; };
+  const fillBox = () => { fresh.hidden = ajazz && p.fill === 'stary'; old.hidden = p.fill !== 'stary'; };
   fillBox();
-  const panelCard = h('section.card', null, h('h2', null, 'Panel'), h('p.dim', null, view.panel ? tr('Podłączony: AKP03E, ') + view.panel : tr('Panel nie jest podłączony.')),
-    field('Language / Język', select(LANGS, lang, async v => { try { await setLang(v); } catch (x) { toast(x.message, true); } })),
+  const panelCard = h('section.card', null, h('h2', null, me.name || 'Panel'), h('p.dim', null, view.panel ? tr('Podłączony: ') + view.panel : tr('Panel nie jest podłączony.')),
     field(tr('Jasność'), h('input', { type: 'range', min: 5, max: 100, value: ((byId['core:panel'] || {}).levels || [{ value: p.brightness }])[0].value, onchange: quiet(e => savePanel({ brightness: +e.target.value })) })),
     field(tr('Wygaś ekrany po'), select([[5, tr('5 minutach')], [10, tr('10 minutach')], [30, tr('30 minutach')], [60, tr('godzinie')], [0, tr('nigdy')]], p.sleepMin, v => savePanel({ sleepMin: +v }).catch(x => toast(x.message, true)))),
     h('p.dim', null, tr('Wygaszacz ustawisz w zakładce Układ, pod nazwą Wygaszacz.')),
     act(tr('Ustaw klawisze na samym panelu'), 'small', () => api('POST', 'do', { entity: 'core:panel', do: 'setup' }), { disabled: !view.panel }),
-    h('p.dim', null, tr('To samo otwiera przytrzymanie środkowego okrągłego przycisku przez 2 sekundy.')),
+    h('p.dim', null, cfg.shape.rounds ? tr('To samo otwiera przytrzymanie środkowego okrągłego przycisku przez 2 sekundy.') : tr('To samo otwiera przytrzymanie pustego klawisza przez 2 sekundy.')),
     field(tr('Pierwsze naciśnięcie po wygaszeniu'), select([['', tr('Tylko budzi panel')], ['1', tr('Budzi i działa')]], p.wakeActs ? '1' : '', v => savePanel({ wakeActs: !!v }).catch(x => toast(x.message, true)))),
-    field(tr('Obraz na klawiszach'), select([['', tr('Na całym klawiszu, wyśrodkowany')], ['osobno', tr('Wyśrodkowany, bez lewego i dolnego brzegu')], ['stary', tr('Jak w wersji 1.3')]], p.fill || '', async v => { await saveImage({ fill: v }); fillBox(); }), tr('Gdyby na całym klawiszu obraz się rozsypał, wybierz drugą możliwość.')), fresh,
-    old,
-    field(tr('Obrót obrazków'), select([['', tr('Dobierz automatycznie')], [0, tr('Bez obrotu')], [90, '90°'], [180, '180°'], [270, '270°']], p.rotate ?? '', v => saveImage({ rotate: v === '' ? null : +v }))));
+    ajazz && field(tr('Obraz na klawiszach'), select([['', tr('Na całym klawiszu, wyśrodkowany')], ['osobno', tr('Wyśrodkowany, bez lewego i dolnego brzegu')], ['stary', tr('Jak w wersji 1.3')]], p.fill || '', async v => { await saveImage({ fill: v }); fillBox(); }), tr('Gdyby na całym klawiszu obraz się rozsypał, wybierz drugą możliwość.')), fresh,
+    ajazz && old,
+    me.kind !== 'gpio' && field(tr('Obrót obrazków'), select([['', tr('Dobierz automatycznie')], [0, tr('Bez obrotu')], [90, '90°'], [180, '180°'], [270, '270°']], p.rotate ?? '', v => saveImage({ rotate: v === '' ? null : +v }))));
   const u = cfg.updates, saveUpd = v => { Object.assign(u, v); return api('PUT', 'updates', u); };
   const file = h('input', { type: 'file', accept: 'application/json', hidden: true, onchange: async e => {
     const f = e.target.files[0]; e.target.value = '';
@@ -1137,7 +1213,111 @@ function drawSystem() {
       if (u.check && !checkedOnce && !sys.update.stage) { checkedOnce = true; sys.update = await api('POST', 'update/check', {}); band(); }
     } catch (e) { toast(e.message, true); }
   });
-  return h('main.wrap', null, h('h1', null, 'System'), top, h('div.grid', null, panelCard, h('section.card', null, lockSettings()), netBox, updCard, about));
+  return h('main.wrap', null, h('h1', null, 'System'), top, h('div.grid', null, screensCard(), homeCard(), panelCard, h('section.card', null, lockSettings()), netBox, updCard, about));
+}
+
+// ---- podpięte ekrany ----
+// Ekranu na GPIO nie da się wykryć, więc model wybiera się z listy, a zmiany widać na nim po chwili.
+function screensCard() {
+  const box = h('section.card', null, h('h2', null, tr('Podpięte ekrany')), h('p.dim', null, tr('Panel USB pojawia się tu sam. Ekran na złączu GPIO trzeba wybrać z listy, bo nie potrafi się przedstawić.'))), body = h('div.col');
+  box.append(body);
+  let data, drawn = '', adding = false, polling;
+  const load = async () => {
+    data = await api('GET', 'screens');
+    const names = l => JSON.stringify(l.map(x => [x.id, x.name, x.shape]));
+    if (names(data.screens) !== names(cfg.screens)) { await loadConfig(); if (tab === 'system') draw(); return; }
+    cfg.screens = data.screens; fill();
+  };
+  const change = (x, v) => api('PUT', 'screen?screen=' + x.id, v).then(load);
+  const quiet = f => (...a) => f(...a).catch(e => toast(e.message, true));
+  const models = () => data.models.map(m => [m.id, `${m.name}, ${m.w} × ${m.h}` + (m.buttons ? tr`, ${m.buttons} przyciski` : '')]);
+  const grids = () => data.grids.map(g => { const [c, r] = g.split('x'); return [g, tr`${c * r} (${c} × ${r})`]; });
+  const row = x => {
+    const gpio = x.kind === 'gpio', tag = x.error ? h('span.tag.offline', null, tr('Błąd')) : x.on ? h('span.tag', { class: gpio && !x.seen ? 'info' : 'on' }, gpio && !x.seen ? tr('Włączony') : tr('Działa')) : h('span.tag.offline', null, tr('Odłączony'));
+    const n = x.shape, about = (gpio ? 'GPIO' : 'USB') + ' · ' + tr`klawisze: ${n.cols * n.rows}` + (n.side ? tr`, małe ekraniki: ${n.side}` : '') + (n.knobs ? tr`, pokrętła: ${n.knobs}` : '') + (n.touch ? tr(', dotyk') : '');
+    const others = cfg.screens.filter(y => y.id !== x.id).map(y => ['s' + y.id, y.name]), from = cfg.home.main ? [['m', tr('panel główny')]] : [];
+    return h('div.entry', null, h('div.row.between', { style: 'flex-wrap:nowrap;align-items:flex-start' }, h('div.grow', null, h('h3', null, x.name), h('p.dim', null, about)), tag),
+      x.error && h('p.err', null, cap(x.error)),
+      gpio && x.on && !x.seen && h('div.locked', null, h('span', null, tr('Czy na tym ekranie widać klawisze? Jeśli nie, wybierz inny model.')), act(tr('Widzę obraz'), 'small', () => change(x, { seen: true }))),
+      gpio && [field(tr('Model'), select(models(), x.model, quiet(v => change(x, { model: v }))), tr('Napis jest na płytce z tyłu ekranu.')),
+        field(tr('Klawisze na ekranie'), select(grids(), x.grid, quiet(v => change(x, { grid: v }))), x.turn % 180 ? tr('Na stojącym ekranie klawisze układają się po trzy w rzędzie.') : ''),
+        field(tr('Obrót obrazu'), select([[0, tr('Bez obrotu')], [90, '90°'], [180, '180°'], [270, '270°']], x.turn, quiet(v => change(x, { turn: +v }))), tr('Wybierz ten, przy którym obraz jest prosto.')),
+        x.touching ? h('p', { role: 'status' }, h('b', null, tr('Dotknij po kolei czterech krzyżyków na ekranie.'))) : h('div.f', null, act(tr('Ustaw dotyk'), 'small', async () => { await api('POST', 'screen/touch?screen=' + x.id, {}); await load(); }, { disabled: !x.on }), h('small', null, tr('Gdy działa nie ten klawisz, którego dotykasz. Na ekranie pojawią się 4 krzyżyki.'))),
+        x.touchError && h('p.err', null, cap(x.touchError)),
+        more(tr('Gdy kolory są złe'), h('label.check', null, h('input', { type: 'checkbox', checked: x.swap, onchange: quiet(e => change(x, { swap: e.target.checked })) }), tr('Zamień czerwony z niebieskim')),
+          h('label.check', null, h('input', { type: 'checkbox', checked: x.negative, onchange: quiet(e => change(x, { negative: e.target.checked })) }), tr('Odwróć kolory')))],
+      h('div.row', null, h('button.btn.small', { type: 'button', onclick: () => openScreen(x.id, 'uklad').catch(e => toast(e.message, true)) }, tr('Układ')),
+        x.id && act(tr('Zmień nazwę'), 'small', async () => { const v = prompt(tr('Nazwa ekranu'), x.name); if (v && v.trim()) await change(x, { name: v.trim() }); }),
+        x.id && (gpio || !x.on) && act(tr('Usuń'), 'small danger', async () => { if (confirm(tr`Usunąć ekran ${x.name} razem z jego układem?`)) { await api('DELETE', 'screen?screen=' + x.id); await load(); } })),
+      (others.length > 0 || from.length > 0) && field(tr('Skopiuj tu układ'), select([['', tr('Wybierz, skąd')]].concat(others, from), '', quiet(async v => {
+        if (!v || !confirm(tr`Zastąpić układ ekranu ${x.name}? Klawisze dopasują się do jego wielkości.`)) return fill(true);
+        await api('POST', 'screen/copy?screen=' + x.id, v === 'm' ? { main: true } : { from: v.slice(1) });
+        toast(tr('Układ skopiowany')); await loadConfig(); draw();
+      }))));
+  };
+  const add = () => {
+    const model = select(models(), data.models[0].id), grid = select(grids(), data.grids[0]), used = cfg.screens.find(x => x.id === screen), from = select([['1', tr`Dopasowany z ekranu ${used.name}`], ['', tr('Pusty')]], '1');
+    return h('div.entry', null, h('h3', null, tr('Nowy ekran na GPIO')), h('p.hint', null, tr('Podłączaj ekran tylko przy wyłączonym zasilaniu.')), field(tr('Model'), model, tr('Napis jest na płytce z tyłu ekranu.')), field(tr('Klawisze na ekranie'), grid), field(tr('Układ na początek'), from),
+      h('div.row', null, act(tr('Włącz ekran'), 'main', async () => { adding = false; await api('POST', 'screens', { model: model.value, grid: grid.value, from: from.value ? screen : '-' }); await load(); }), h('button.btn', { type: 'button', onclick: () => { adding = false; fill(true); } }, tr('Anuluj'))));
+  };
+  const fill = force => {
+    clearTimeout(polling);
+    if (data.screens.some(x => x.touching || x.kind === 'gpio' && !x.on)) polling = setTimeout(() => box.isConnected && load().catch(() => {}), 1500);
+    const key = JSON.stringify(data) + adding;
+    if (!force && (key === drawn || body.contains(document.activeElement) && document.activeElement.matches('select:focus-visible'))) return;
+    const open = [...body.querySelectorAll('details')].map(d => d.open);
+    drawn = key;
+    put(body, data.screens.map(row), !data.screens.some(x => x.kind === 'gpio') && (adding ? add() : h('button.btn.main', { type: 'button', onclick: () => { adding = true; fill(true); } }, tr('Dodaj ekran na GPIO'))));
+    body.querySelectorAll('details').forEach((d, i) => { d.open = !!open[i]; });
+  };
+  load().catch(e => toast(e.message, true));
+  live.push(() => { if (data && !adding) { const on = JSON.stringify(data.screens.map(x => x.on)); api('GET', 'screens').then(d => { if (box.isConnected && JSON.stringify(d.screens.map(x => x.on)) !== on) { data = d; fill(); } }).catch(() => {}); } });
+  return box;
+}
+
+// ---- panele w domu ----
+function homeCard() {
+  const box = h('section.card', null, h('h2', null, tr('Panele w domu'))), body = h('div.col');
+  box.append(body);
+  let drawn = '', asking = '', timer;
+  const name = h('input', { maxlength: 30, value: cfg.home.name, placeholder: tr('np. Kuchnia') });
+  const when = t => new Date(t * 1000).toLocaleString(lang, { dateStyle: 'short', timeStyle: 'short' });
+  const title = p => p.name || p.addr || p.id;
+  const load = async () => {
+    clearTimeout(timer);
+    cfg.home = await api('GET', 'home'); fill();
+    if (box.isConnected) timer = setTimeout(() => box.isConnected && load().catch(() => {}), cfg.home.job ? 2000 : 10000);
+  };
+  const go = p => h('a.btn.small', { href: `http://${p.addr}/` }, tr('Otwórz'));
+  const line = (p, text, tag, ...kids) => h('div.entry', null, h('div.row.between', { style: 'flex-wrap:nowrap;align-items:flex-start' }, h('div.grow', null, h('h3', null, title(p)), h('p.dim', null, text)), tag), ...kids);
+  const on = () => h('span.tag.on', null, tr('Działa')), off = () => h('span.tag.offline', null, tr('Brak w sieci'));
+  const leave = async () => { if (confirm(tr('Odłączyć ten panel? Uruchomi się ponownie i będzie działać z własnymi modułami.'))) { await api('POST', 'home/leave', {}); waitForReboot(); } };
+  const member = m => line(m, [m.ver && tr('wersja ') + m.ver, !m.online && m.last && tr('ostatnio ') + when(m.last)].filter(Boolean).join(' · '), m.online ? on() : off(), m.error && h('p.err', null, cap(m.error)),
+    h('div.row', null, m.online && go(m), m.online && act(tr('Skopiuj tam układ'), 'small', async () => { if (confirm(tr`Zastąpić układ panelu ${title(m)} układem z tego panelu?`)) { await api('POST', `home/members/${m.id}/copy`, {}); toast(tr('Układ wysłany')); } }),
+      act(tr('Odłącz'), 'small danger', async () => { if (confirm(tr`Odłączyć panel ${title(m)}?`)) { await api('DELETE', 'home/members/' + m.id); await load(); } })));
+  const joinForm = p => {
+    const secret = h('input', { type: 'password', autocomplete: 'off' }), addr = h('input', { inputmode: 'decimal', placeholder: '192.168.1.20' });
+    return h('div.entry', null, h('h3', null, p.id ? tr`Dołącz do panelu ${title(p)}` : tr('Dołącz do panelu')), h('p.hint', null, tr('Moduły z tego panelu się wyłączą, a ich ustawienia zostaną na później. Ten panel dostanie wszystkie urządzenia panelu głównego.')),
+      !p.id && field(tr('Adres tamtego panelu'), addr), field(tr('Hasło do tamtego konfiguratora albo kod z jego ekranu'), secret), reveal(secret),
+      h('div.row', null, act(tr('Dołącz'), 'main', async () => { await api('POST', 'home/join', { id: p.id, addr: addr.value.trim(), secret: secret.value }); waitForReboot(); }), h('button.btn', { type: 'button', onclick: () => { asking = ''; fill(true); } }, tr('Anuluj'))));
+  };
+  const fill = force => {
+    const c = cfg.home, key = JSON.stringify(c) + asking;
+    if (!force && (key === drawn || body.contains(document.activeElement) && document.activeElement.matches('input'))) return;
+    drawn = key;
+    const joined = new Set(c.members.map(m => m.id)), rest = c.found.filter(p => !joined.has(p.id) && !(c.main && p.id === c.main.id)), free = !c.main && !c.members.length;
+    const old = c.members.some(m => m.online && newer(cfg.version, m.ver || '0')) || sys && sys.update.latest;
+    put(body, field(tr('Nazwa tego panelu'), name, c.host ? tr`Adres: ${c.host}.local` : ''), act(tr('Zapisz nazwę'), 'small', async () => { await api('PUT', 'home', { name: name.value.trim() }); cfg.home.name = name.value.trim(); toast(tr('Zapisano')); draw(); }),
+      c.main && line(c.main, tr('Panel główny, na nim działają moduły'), c.main.online ? on() : off(), c.main.error && h('p.err', null, cap(c.main.error)), h('div.row', null, go(c.main), act(tr('Działaj samodzielnie'), 'small', leave))),
+      c.members.length > 0 && h('p.dim', null, tr('Ten panel jest główny: na nim działają moduły, a pozostałe z nich korzystają.')), c.members.map(member),
+      c.members.length > 0 && (c.job ? h('div.run', { role: 'status' }, h('span.spin', { 'aria-hidden': 'true' }), h('span', null, tr`Aktualizuję do wersji ${c.job.ver}: ${title(c.members.find(m => m.id === c.job.now) || { name: tr('ten panel') })}`))
+        : old && h('div.f', null, act(tr('Zaktualizuj wszystkie'), 'amber', async () => { await api('POST', 'home/update', {}); await load(); }), h('small', null, tr('Panele instalują nową wersję po kolei, a ten na końcu.')))),
+      rest.map(p => asking === p.id ? joinForm(p) : line(p, p.first ? tr('Nowy, jeszcze nieustawiony') : p.main ? tr('Dołączony do innego panelu') : tr('Działa samodzielnie'), null, h('div.row', null, go(p), free && !p.first && !p.main && h('button.btn.small', { type: 'button', onclick: () => { asking = p.id; fill(true); } }, tr('Dołącz do niego'))))),
+      free && !rest.length && h('p.dim', null, tr('Nie widzę innych paneli w sieci. Nowy panel pojawi się tu sam i przy pierwszym uruchomieniu zapyta, czy dołączyć do tego.')),
+      free && (asking === '-' ? joinForm({}) : h('button.btn.small', { type: 'button', onclick: () => { asking = '-'; fill(true); } }, tr('Dołącz po adresie'))));
+  };
+  fill(); setTimeout(() => load().catch(() => {}));
+  return box;
 }
 
 function waitForReboot() {

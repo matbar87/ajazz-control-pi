@@ -211,7 +211,8 @@ func (m *Manager) nurse() {
 func (m *Manager) check(now time.Time) {
 	var again []string
 	drop := map[string][]core.Entity{}
-	layout, _ := json.Marshal(m.Cfg.Get().Layout)
+	cfg := m.Cfg.Get()
+	layout, _ := json.Marshal([]any{cfg.Layout, cfg.Screens})
 	save := false
 	m.mu.Lock()
 	for id, e := range m.mod {
@@ -326,6 +327,12 @@ func (m *Manager) forget(id string) {
 	m.mu.Unlock()
 	m.writeKnown(b)
 }
+
+// Remember zostawia z urządzeń to, co warto mieć na karcie: nazwy, ikony i możliwości.
+func Remember(list []core.Entity) []core.Entity { return remember(list) }
+
+// Alike mówi, że takich samych urządzeń nie trzeba zapisywać drugi raz.
+func Alike(a, b []core.Entity) bool { return alike(a, b) }
 
 func remember(list []core.Entity) []core.Entity {
 	out := make([]core.Entity, 0, min(len(list), maxKnown))
