@@ -55,8 +55,8 @@ async function read(s) {
   return out;
 }
 function publish(s, d) {
-  const rows = [{ id: 'index', name: tr('Jakość powietrza'), label: SHORT[d.index] || tr('Powietrze'), kind: 'value', icon: 'leaf', detail: s.name, state: 'info', color: COLORS[d.index] || '', status: d.index ? d.index.toLowerCase() : tr('Stacja nie podaje indeksu') }];
-  for (const k in d.values) { const x = d.values[k], v = String(Math.round(x.v)); rows.push({ id: k.toLowerCase().replace('.', ''), name: tr('Pył ') + k.replace('.', ','), label: k.replace('.', ','), kind: 'value', icon: 'leaf', detail: s.name, state: 'info', color: COLORS[x.index] || '', big: v, status: `${v} µg/m³${x.index ? ', ' + x.index.toLowerCase() : ''}` }); }
+  const rows = [{ id: 'index', part: tr('Indeks'), name: tr('Jakość powietrza'), label: SHORT[d.index] || tr('Powietrze'), kind: 'value', icon: 'leaf', detail: s.name, state: 'info', color: COLORS[d.index] || '', status: d.index ? d.index.toLowerCase() : tr('Stacja nie podaje indeksu') }];
+  for (const k in d.values) { const x = d.values[k], v = String(Math.round(x.v)); rows.push({ id: k.toLowerCase().replace('.', ''), of: 'index', part: k.replace('.', ','), name: tr('Pył ') + k.replace('.', ','), label: k.replace('.', ','), kind: 'value', icon: 'leaf', detail: s.name, state: 'info', color: COLORS[x.index] || '', big: v, status: `${v} µg/m³${x.index ? ', ' + x.index.toLowerCase() : ''}` }); }
   entities.set(rows);
 }
 

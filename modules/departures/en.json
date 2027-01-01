@@ -18,6 +18,8 @@
  "najbliższy odjazd": "next departure",
  "drugi odjazd": "second departure",
  "trzeci odjazd": "third departure",
+ "czwarty odjazd": "fourth departure",
+ "piąty odjazd": "fifth departure",
  "Brak": "None",
  "odjazdy": "departures",
  ", spóźniony {1} min": ", {1} min late",

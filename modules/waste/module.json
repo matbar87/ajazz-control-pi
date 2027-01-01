@@ -1,8 +1,8 @@
 {
   "id": "waste",
   "name": "Wywóz śmieci",
-  "version": "1.1.0",
-  "api": 9,
+  "version": "1.2.0",
+  "api": 10,
   "icon": "trash",
   "description": "Co i kiedy wystawić, z przypomnieniem.",
   "about": "Klawisz pokazuje najbliższy wywóz w kolorze pojemnika. Dzień wcześniej o wybranej godzinie cały panel przypomni o wystawieniu.",

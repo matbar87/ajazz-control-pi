@@ -1,3 +1,9 @@
+2.3.0
+- Ekran sterowania pokazuje też odczyty i ustawienia urządzenia, a mają go teraz także urządzenia, które wcześniej go nie miały. Przytrzymaj klawisz pralki hOn, a wybierzesz program, temperaturę i wirowanie, uruchomisz ją i zobaczysz, ile zostało. Start działa, gdy na pralce jest włączone zdalne sterowanie.
+- Gniazdko Tuya pokazuje na nim pobór mocy, energię i odliczanie, odkurzacz Xiaomi poziom wody i zużycie szczotek, kamera widzenie w nocy i czułość, a klimatyzator z NetHome Plus żaluzje, wilgotność, energię i błędy.
+- Przytrzymanie klawisza pogody pokazuje prognozę na kolejne dni, kalendarza najbliższe wydarzenia, odjazdów pięć następnych kursów, jakości powietrza indeks i pyły razem, a wywozu śmieci terminy wszystkich frakcji.
+- Przytrzymanie klawisza z pojedynczym odczytem otwiera ekran całego urządzenia. Naciśnięcie odczytu na tym ekranie pokazuje jego pełny opis.
+
 2.2.1
 - Gdy panel Ajazz przestaje odpowiadać na USB, system mówi wprost, co zrobić: wyjąć jego wtyczkę i włożyć ponownie. Raspberry Pi nie potrafi odciąć mu zasilania, więc samo ponowne uruchomienie nie pomaga.
 - System łagodniej obciąża panel: podświetlenie rozjaśnia się stopniowo, a duże obrazki idą z przerwami.

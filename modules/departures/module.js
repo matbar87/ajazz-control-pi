@@ -38,11 +38,12 @@ async function load(s) {
 function publish() {
   const out = [];
   for (const s of rows) {
-    const now = Date.now(), old = now - s.ok > 1800000, next = s.list.filter(t => t.at - now > s.walk * 60000 - 30000).slice(0, 3), name = s.name || s.ask;
+    const now = Date.now(), old = now - s.ok > 1800000, next = s.list.filter(t => t.at - now > s.walk * 60000 - 30000).slice(0, 5), name = s.name || s.ask;
     const say = t => { const m = Math.max(0, Math.round((t.at - now) / 60000)), p = time.parts(t.at, ''); return m < 60 ? (m < 1 ? tr('teraz') : m + ' min') : `${p.hour}:${String(p.minute).padStart(2, '0')}`; };
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 5; i++) {
       const t = next[i], late = t ? Math.round((t.at - t.plan) / 60000) : 0;
-      out.push({ id: `${s.id}.${i}`, name: `${name}: ${[tr('najbliższy odjazd'), tr('drugi odjazd'), tr('trzeci odjazd')][i]}`, label: t ? `${t.line} ${t.to}`.trim() : tr('Brak'), kind: 'value', icon: 'bus', detail: tr('odjazdy'), state: old ? 'offline' : t ? (t.at - now < (s.walk + 3) * 60000 ? 'on' : 'info') : 'info', big: t && !old ? say(t) : '',
+      const which = [tr('najbliższy odjazd'), tr('drugi odjazd'), tr('trzeci odjazd'), tr('czwarty odjazd'), tr('piąty odjazd')][i];
+      out.push({ id: `${s.id}.${i}`, of: i ? `${s.id}.0` : undefined, skip: i > 0 && !t, part: which[0].toUpperCase() + which.slice(1), name: `${name}: ${which}`, label: t ? `${t.line} ${t.to}`.trim() : tr('Brak'), kind: 'value', icon: 'bus', detail: tr('odjazdy'), state: old ? 'offline' : t ? (t.at - now < (s.walk + 3) * 60000 ? 'on' : 'info') : 'info', big: t && !old ? say(t) : '',
         status: s.error && old ? s.error : t ? `${t.line} → ${t.to}: ${say(t)}${t.live ? (late > 0 ? tr`, spóźniony ${late} min` : tr(', na czas')) : tr(', według rozkładu')}` : tr('Brak odjazdów w najbliższym czasie') });
     }
     s.live = next.some(t => t.live);

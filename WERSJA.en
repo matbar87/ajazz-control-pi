@@ -1,3 +1,9 @@
+2.3.0
+- The control screen now also shows the readings and settings of a device, and devices that had no such screen get one. Hold the key of a hOn washing machine to choose the programme, temperature and spin, start it and see the time left. Start works while remote control is on at the machine.
+- A Tuya plug shows power, energy and the countdown there, a Xiaomi vacuum its water level and brush wear, a camera its night vision and sensitivity, and an air conditioner from NetHome Plus its louvres, humidity, energy and errors.
+- Holding a weather key shows the forecast for the next days, a calendar key the nearest events, a departures key the next five departures, an air quality key the index and dust levels together, and a waste key the dates of all fractions.
+- Holding a key with a single reading opens the screen of the whole device. Pressing a reading on that screen shows its full description.
+
 2.2.1
 - When the Ajazz panel stops answering on USB, the system tells you what to do: unplug it and plug it in again. The Raspberry Pi cannot cut its power, so a restart alone does not help.
 - The system is gentler on the panel: the backlight brightens gradually, and large images are sent with pauses.

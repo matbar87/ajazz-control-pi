@@ -1,8 +1,8 @@
 {
   "id": "air",
   "name": "Jakość powietrza",
-  "version": "1.1.0",
-  "api": 9,
+  "version": "1.2.0",
+  "api": 10,
   "icon": "leaf",
   "description": "Smog na najbliższej stacji pomiarowej.",
   "about": "Klawisz zmienia kolor razem z indeksem jakości powietrza. Dane pochodzą z państwowych stacji GIOŚ (powietrze.gios.gov.pl) i zmieniają się co godzinę.",

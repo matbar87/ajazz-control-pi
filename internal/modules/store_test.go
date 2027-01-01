@@ -459,6 +459,7 @@ func TestAir(t *testing.T) {
 	if x := r.ent("air:index"); x.Detail != "Kraków, Aleja Krasińskiego" || r.ent("air:pm10").Big != "62" || r.ent("air:pm10").Color != "#e6b800" || r.ent("air:pm25").Big != "0" {
 		t.Errorf("%+v %+v", x, r.ent("air:pm25"))
 	}
+	r.sees("air:pm10", "zły [Indeks] | 62 [PM10] | 0 [PM2,5]")
 	for city, want := range map[string]string{"Nigdzie": "Nie znam takiej"} {
 		if err := r.m.Configure("air", obj{"city": city}); err != nil {
 			t.Fatal(err)
@@ -488,6 +489,7 @@ func TestWaste(t *testing.T) {
 		t.Errorf("termin bez roku, który już minął: %+v", x)
 	}
 	r.until("kalendarz", func() bool { return r.ent("waste:k.Popiół, żużel").Big == "14 dni" })
+	r.sees("waste:next", "Jutro [Papier] | 3 dni [Szkło] | 5 dni [Bio] | Popiół, żużel [14 dni]")
 	if !strings.Contains(r.status("waste"), "Złe, Bez roku") {
 		t.Error(r.status("waste"))
 	}
@@ -506,6 +508,9 @@ func TestDepartures(t *testing.T) {
 	r.until("odjazd", func() bool { return r.ent("departures:p1.0").Label == "10 Łagiewniki" })
 	if a, b, c := r.ent("departures:p1.0"), r.ent("departures:p1.1"), r.ent("departures:p1.2"); a.Big != "3 min" || a.State != "on" || !strings.Contains(a.Status, "według rozkładu") || b.Big != "10 min" || !strings.Contains(b.Status, "spóźniony 2 min") || !strings.Contains(c.Big, ":") || !strings.HasPrefix(a.Name, "Rondo Matecznego, Kraków") {
 		t.Errorf("%+v\n%+v\n%+v", a, b, c)
+	}
+	if s := r.screen("departures:p1.0"); !strings.HasPrefix(s, "10 Łagiewniki [3 min] | 8 Borek Fałęcki [10 min]") || strings.Count(s, "[") != 3 {
+		t.Errorf("ekran przystanku: %s", s)
 	}
 	if err := r.m.Configure("departures", obj{"stops": "Nigdzie"}); err != nil {
 		t.Fatal(err)

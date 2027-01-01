@@ -76,9 +76,9 @@ function tick() {
   const rows = [], big = d => d - t < 2 ? '' : d - t < 100 ? d - t + tr(' dni') : '';
   if (list.length) {
     const at = list[0].at, same = list.filter(x => x.at === at).map(x => x.name);
-    rows.push({ id: 'next', name: tr('Najbliższy wywóz'), label: at - t < 2 ? cap(word(at, t)) : same[0], kind: 'value', icon: 'trash', state: at - t < 2 ? 'on' : 'info', color: color(same[0]), big: big(at), status: `${cap(word(at, t))}: ${same.join(', ')}` });
+    rows.push({ id: 'next', skip: true, name: tr('Najbliższy wywóz'), label: at - t < 2 ? cap(word(at, t)) : same[0], kind: 'value', icon: 'trash', state: at - t < 2 ? 'on' : 'info', color: color(same[0]), big: big(at), status: `${cap(word(at, t))}: ${same.join(', ')}` });
   }
-  for (const x of list) rows.push({ id: 'k.' + x.name, name: x.name, kind: 'value', icon: 'trash', detail: tr('wywóz'), state: x.at - t < 2 ? 'on' : 'info', color: color(x.name), big: big(x.at), status: cap(word(x.at, t)) });
+  for (const x of list) rows.push({ id: 'k.' + x.name, of: 'next', name: x.name, kind: 'value', icon: 'trash', detail: tr('wywóz'), state: x.at - t < 2 ? 'on' : 'info', color: color(x.name), big: big(x.at), status: cap(word(x.at, t)) });
   const s = JSON.stringify(rows);
   if (s !== shown) { shown = s; entities.set(rows); }
   status(bad.length ? tr('Nie rozumiem terminów: ') + bad.join(', ') : cal.error || (list.length ? tr`Najbliższy wywóz: ${word(list[0].at, t)}` : tr('Wpisz terminy wywozu')), !bad.length && !cal.error && list.length > 0);

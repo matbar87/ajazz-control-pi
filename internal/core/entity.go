@@ -28,6 +28,7 @@ type Entity struct {
 	Swap    string   `json:"swap,omitempty"`  // drugi odczyt tego samego czujnika, np. wilgotność; naciśnięcie klawisza pokazuje je na zmianę
 	Of      string   `json:"of,omitempty"`    // urządzenie, do którego należy ten odczyt albo ustawienie; listy pokazują je razem
 	Part    string   `json:"part,omitempty"`  // krótka nazwa wewnątrz urządzenia, np. „Napięcie”
+	Skip    bool     `json:"skip,omitempty"`  // ekran sterowania urządzenia tego nie pokazuje, bo mówi to już inna pozycja
 	Cover   string   `json:"cover,omitempty"` // pobrana okładka, wpisuje ją silnik
 }
 

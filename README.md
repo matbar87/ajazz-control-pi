@@ -141,6 +141,7 @@ A panel named "Kitchen" opens at `http://klikaros-kitchen.local`, and `http://kl
 - **Control screen:** hold a device's key. The knobs then change what you see in the top row, for example
   fan speed, temperature or volume, and the other keys hold commands. "Turn off in" turns the device off after a chosen time.
   The countdown is lost when the panel is unplugged. If you assign something else to holding, you will also find this screen in the command list.
+  It also shows readings and settings, for example the power used by a plug, the programme of a washing machine or the forecast for the next days.
 - **Your own timer:** press its key, set the minutes with a knob, press the knob, set the seconds and press again.
   Pressing the key while it runs stops it.
 - **Scenes** run several commands at once.

@@ -619,10 +619,12 @@ function range(entity, id) {
 }
 const fixed = l => l.id[0] !== '@' && l.unit !== 'time' && !l.step; // poziom, który ma sens ustawić jednym naciśnięciem
 // Wybór polecenia: urządzenie, a potem co ma zrobić.
+// Polecenie dla nowego klawisza. Ekran sterowania samego odczytu otwiera przytrzymanie, więc naciśnięcie zostaje wolne.
+const pressOf = e => { const a = (e.actions || [])[0]; return a && !(a.id === '@panel' && e.kind === 'value') ? { entity: e.id, do: a.id } : undefined; };
 // Przytrzymanie bez własnego polecenia otwiera ekran sterowania albo ustawianie minutnika.
 const heldName = o => { const e = byId[o.entity], can = id => ((e || {}).actions || []).some(a => a.id === id); return can('@panel') ? tr('Domyślnie: ekran sterowania') : e && e.dial && can('step') && (o.press || {}).do !== 'step' ? tr('Domyślnie: ustaw inny czas') : tr('Nic'); };
 function actionEditor(label, value, set, prefer, none) {
-  const can = e => (e.actions || []).length || (e.levels || []).some(fixed);
+  const can = e => (e.actions || []).some(a => a.id !== '@panel' || !byId[e.of]) || (e.levels || []).some(fixed); // ekran sterowania ma na liście samo urządzenie, a nie każdy jego odczyt
   const e = value && byId[value.entity];
   const pickEntity = id => {
     if (!id) return set(undefined);
@@ -668,7 +670,7 @@ function keyForm() {
   const put = id => change(() => {
     if (!id) { pg.keys[sel.i] = null; return; }
     const e = byId[id];
-    pg.keys[sel.i] = { entity: id, name: e.name, icon: e.icon, press: e.actions && e.actions.length ? { entity: id, do: e.actions[0].id } : undefined, looks: {} };
+    pg.keys[sel.i] = { entity: id, name: e.name, icon: e.icon, press: pressOf(e), looks: {} };
     look = null;
   });
   const what = h('div.f', null, h('span', null, tr('Pokazuje')), entityPick(tr('Pokazuje'), k ? k.entity : '', put, e => e.id !== 'core:panel' && (page !== SAVER && !isSide(sel.i) || e.kind !== 'page' && e.id !== 'core:nav'), tr('Wolny klawisz')));
@@ -1009,7 +1011,7 @@ function pickPage(e) {
 function place(e, p = layout.pages.findIndex(room)) {
   if (!layout.pages[p]) { layout.pages.push(blankPage()); p = layout.pages.length - 1; }
   const i = layout.pages[p].keys.slice(0, mainKeys()).findIndex(k => !k);
-  layout.pages[p].keys[i] = { entity: e.id, name: e.name, icon: e.icon, press: e.actions && e.actions.length ? { entity: e.id, do: e.actions[0].id } : undefined, looks: {} };
+  layout.pages[p].keys[i] = { entity: e.id, name: e.name, icon: e.icon, press: pressOf(e), looks: {} };
   page = p; sel = { t: 'k', i }; look = null; dirty = wantSheet = true; location.hash = '#uklad';
 }
 

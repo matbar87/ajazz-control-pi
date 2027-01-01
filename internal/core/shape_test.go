@@ -245,6 +245,30 @@ func TestKeysOnly(t *testing.T) {
 	}
 }
 
+// Na ekranie bez pokręteł ustawienie z liczbą otwiera się osobno i pokazuje wartość obok plusa i minusa.
+func TestNumberWithoutKnobs(t *testing.T) {
+	e, m, _ := setup(t, true)
+	e.SetEntities("m", []Entity{
+		{ID: "g", Name: "Gniazdko", Kind: "switch", State: "on", Icon: "plug", Actions: []Choice{{ID: "toggle", Label: "Przełącz"}, {ID: "off", Label: "Wyłącz"}}},
+		{ID: "g.za", Of: "g", Part: "Wyłącz za", Name: "Gniazdko: wyłącz za", Kind: "number", State: "info", Status: "Nieustawiony", Levels: []Level{{ID: "set", Label: "Wyłącz za", Value: 0, Max: 60, Unit: "min", Step: 5}}},
+		{ID: "g.zepsute", Of: "g", Part: "Bez zakresu", Name: "Gniazdko: bez zakresu", Kind: "number", State: "info", Big: "7"},
+	})
+	x, _ := second(t, e, config.Screen{Kind: config.AKP153})
+	if err := x.Do(config.Action{Entity: "m:g", Do: "@panel"}); err != nil {
+		t.Fatal(err)
+	}
+	see(t, x, "odczyt bez zakresu", func(l render.Look) bool { return l.Label == "7" && l.Text == "Bez zakresu" })
+	tap := func(i int) {
+		x.Input(panel.Event{Kind: panel.Key, Index: i, Down: true})
+		x.Input(panel.Event{Kind: panel.Key, Index: i})
+	}
+	tap(see(t, x, "ustawienie", func(l render.Look) bool { return l.Text == "Nieustawiony" && l.Label == "Wyłącz za" }))
+	see(t, x, "wartość", func(l render.Look) bool { return l.Big == "0 min" })
+	tap(see(t, x, "plus", func(l render.Look) bool { return l.Icon == "plus" }))
+	see(t, x, "nowa wartość", func(l render.Look) bool { return l.Big == "5 min" })
+	expect(t, m, "g.za set=5")
+}
+
 // Małe ekraniki AKP153E na każdej stronie pokazują to samo, dopóki strona nie ma własnych, i nie da się ich nacisnąć.
 func TestSideScreens(t *testing.T) {
 	e, _, _ := setup(t, true)

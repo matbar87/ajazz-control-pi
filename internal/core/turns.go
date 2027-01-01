@@ -190,7 +190,7 @@ func (e *Engine) turnLook(k *config.Key, l *render.Look) bool {
 	if j := e.jobs[x.ID+"/"+what]; j != nil && j.max == hi && time.Now().Before(j.expires) {
 		v = j.target
 	}
-	value := fmt.Sprint(int(min(max(v, lo), hi))) + unit
+	value := measure(fmt.Sprint(int(min(max(v, lo), hi))), unit)
 	if n := turnIcons[what]; n != "" {
 		l.Icon, l.Label = pick(n+"-up", n+"-down"), value
 	} else {

@@ -1011,6 +1011,123 @@ func TestTurnKeys(t *testing.T) {
 	}
 }
 
+// Urządzenie, którego ustawienia i odczyty są osobnymi pozycjami, pokazuje je na ekranie sterowania.
+func TestControlParts(t *testing.T) {
+	e, m, _ := setup(t, true)
+	choice := func(now string, n int) (a []Choice) {
+		a = []Choice{{ID: "next", Label: "Następny"}}
+		for i := range n {
+			a = append(a, Choice{ID: fmt.Sprint("=", i), Label: fmt.Sprint("Program ", i), On: fmt.Sprint(i) == now})
+		}
+		return
+	}
+	set := func(state, program string) {
+		e.SetEntities("m", []Entity{
+			{ID: "pralka", Name: "Pralka", Kind: "value", State: state, Icon: "washer", Status: "Gotowe do pracy", Actions: []Choice{{ID: "refresh", Label: "Odśwież"}}},
+			{ID: "pralka.drzwi", Of: "pralka", Part: "Drzwi", Name: "Pralka: drzwi", Kind: "value", State: "off", Label: "Zamknięte", Status: "Zamknięte"},
+			{ID: "pralka.program", Of: "pralka", Part: "Program", Name: "Pralka: program", Kind: "choice", State: "info", Status: "Program " + program, Actions: choice(program, 9)},
+			{ID: "pralka.temp", Of: "pralka", Part: "Temperatura", Name: "Pralka: temperatura", Kind: "choice", State: "info", Big: "40°", Actions: choice("1", 2)},
+			{ID: "pralka.start", Of: "pralka", Part: "Start", Name: "Pralka: start", Kind: "button", State: "on", Icon: "play", Actions: []Choice{{ID: "run", Label: "Start"}}},
+			{ID: "pralka.stop", Of: "pralka", Part: "Stop", Name: "Pralka: stop", Kind: "button", State: "off", Icon: "stop", Actions: []Choice{{ID: "run", Label: "Stop"}}},
+			{ID: "pralka.brak", Of: "pralka", Part: "Brak", Name: "Pralka: brak", Kind: "value", State: "offline"},
+			{ID: "pralka.dwa", Of: "pralka", Part: "Dwa", Name: "Pralka: dwa", Kind: "value", State: "info", Big: "2", Skip: true},
+			{ID: "gniazdko", Name: "Gniazdko", Kind: "switch", State: "on", Icon: "plug", Actions: []Choice{{ID: "toggle", Label: "Przełącz"}, {ID: "on", Label: "Włącz"}, {ID: "off", Label: "Wyłącz"}}},
+			{ID: "gniazdko.moc", Of: "gniazdko", Part: "Pobór mocy", Label: "Pobór mocy", Name: "Gniazdko: pobór mocy", Kind: "value", State: "info", Icon: "bolt", Big: "1240 W", Status: "1240 W"},
+			{ID: "gniazdko.za", Of: "gniazdko", Part: "Wyłącz za", Label: "Wyłącz za", Name: "Gniazdko: wyłącz za", Kind: "number", State: "info", Big: "5 min", Levels: []Level{{ID: "set", Label: "Wyłącz za", Value: 5, Min: 0, Max: 60, Unit: " min", Step: 5}}},
+			{ID: "czujnik.t", Name: "Salon: temperatura", Label: "Salon", Part: "Temperatura", Kind: "value", State: "info", Icon: "thermometer", Big: "21°", Swap: "czujnik.h"},
+			{ID: "czujnik.h", Of: "czujnik.t", Name: "Salon: wilgotność", Label: "Salon", Part: "Wilgotność", Kind: "value", State: "info", Icon: "drop", Big: "45%", Swap: "czujnik.t"},
+			{ID: "sam", Name: "Sam", Kind: "value", State: "info", Big: "1"},
+			{ID: "sierota", Of: "nie-ma", Name: "Sierota", Kind: "value", State: "info", Big: "1"},
+		})
+	}
+	set("info", "7")
+	look := func() string {
+		var out []string
+		for _, l := range e.View().Looks[:6] {
+			out = append(out, strings.Join(strings.Fields(l.Big+" "+l.Text+" ["+l.Label+"]"), " "))
+		}
+		return strings.Join(out, " | ")
+	}
+	see := func(want string) {
+		t.Helper()
+		if got := look(); got != want {
+			t.Errorf("widać  %s\nmiało być %s", got, want)
+		}
+	}
+	open := func(id string) {
+		t.Helper()
+		if err := e.Do(config.Action{Entity: "m:" + id, Do: "@panel"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for id, want := range map[string]bool{"pralka": true, "pralka.drzwi": true, "pralka.start": true, "czujnik.t": true, "czujnik.h": true, "sam": false, "sierota": false} {
+		e.mu.Lock()
+		x := e.entities["m:"+id]
+		e.mu.Unlock()
+		if x.can("@panel") != want {
+			t.Errorf("%s: ekran sterowania %v", id, !want)
+		}
+	}
+
+	open("pralka.drzwi") // odczyt otwiera całe urządzenie
+	see("Gotowe do pracy [Pralka] | [Start] | Program 7 [Program] | [Wstecz] | 40° [Temperatura] | [1 z 2]")
+	e.press(panel.Key, 1, 0)
+	expect(t, m, "pralka.start run")
+	e.press(panel.Key, 4, 0) // mało możliwości: kolejna od razu
+	expect(t, m, "pralka.temp next")
+	e.press(panel.Key, 2, 0) // dużo: lista, otwarta na tym, co jest wybrane
+	see("Program 4 [] | Program 5 [] | Program 6 [] | [Wstecz] | Program 7 [] | [2 z 3]")
+	e.press(panel.Key, 1, 0)
+	expect(t, m, "pralka.program =5")
+	see("Gotowe do pracy [Pralka] | [Start] | Program 7 [Program] | [Wstecz] | 40° [Temperatura] | [1 z 2]")
+	e.press(panel.Key, 5, 0)
+	see("[Stop] | Zamknięte [Drzwi] | [] | [Wstecz] | [] | [2 z 2]")
+	e.press(panel.Key, 1, 0) // cały opis
+	if l := e.View().Looks; l[1].Text != "Zamknięte" || l[0].Text != "Drzwi" {
+		t.Errorf("opis odczytu: %+v", l[:3])
+	}
+	e.press(panel.Key, 1, 0)
+	e.press(panel.Key, 3, 0)
+	if look() == "" || e.control != nil {
+		t.Error("ekran się nie zamknął")
+	}
+
+	open("gniazdko") // ustawienie z liczbą zajmuje wolne pokrętło
+	see("[Wyłącz] | 5 min [wyłącz za] | [Wyłącz za] | [Wstecz] | 1240 W [Pobór mocy] | []")
+	e.Input(panel.Event{Kind: panel.Turn, Index: big, Delta: 1})
+	expect(t, m, "gniazdko.za set=10")
+	open("czujnik.h")
+	see("21° [Temperatura] | 45% [Wilgotność] | [] | [Wstecz] | [] | []")
+	set("offline", "7") // główny wpis nie ma danych, ale reszta przychodzi
+	open("pralka.start")
+	see("Gotowe do pracy [Pralka] | [Start] | Program 7 [Program] | [Wstecz] | 40° [Temperatura] | [1 z 2]")
+
+	// Czujnik podpisany nazwą urządzenia pokazuje na tym ekranie, co mierzy, także po zmianie nazwy.
+	set("info", "7")
+	for _, id := range []string{"m:czujnik.t", "m:czujnik.h"} {
+		if err := e.Cfg.Update(func(c *config.Config) error { c.Names = map[string]string{id: "Sypialnia"}; return nil }); err != nil {
+			t.Fatal(err)
+		}
+		open("czujnik.h")
+		if s := look(); !strings.Contains(s, "45%") || strings.Contains(s, "[Salon]") {
+			t.Errorf("po zmianie nazwy %s: %s", id, s)
+		}
+	}
+
+	// Nowy klawisz z odczytem nie dostaje polecenia, bo naciśnięcie zmienia na nim odczyt.
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for id, want := range map[string]string{"czujnik.t": "", "pralka": "refresh", "pralka.start": "run", "gniazdko.za": "@panel"} {
+		x, got := e.entities["m:"+id], ""
+		if a := x.own(); a != nil {
+			got = a.Do
+		}
+		if got != want {
+			t.Errorf("%s: nowy klawisz dostaje %q zamiast %q", id, got, want)
+		}
+	}
+}
+
 func TestControl(t *testing.T) {
 	e, m, _ := setup(t, true)
 	set := func(bri float64, state string) {

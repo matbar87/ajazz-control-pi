@@ -40,6 +40,7 @@ type Look struct {
 	Text  string `json:"text,omitempty"`  // tekst w kilku wierszach zamiast ikony
 	Frame bool   `json:"frame,omitempty"` // ramka wokół klawisza wybranego podczas ustawiania
 	Lock  bool   `json:"lock,omitempty"`  // mała kłódka w rogu, gdy panel jest zablokowany
+	Both  bool   `json:"both,omitempty"`  // ikona obok krótkiego dużego tekstu
 	bare  bool   // samo tło
 }
 
@@ -485,7 +486,10 @@ func drawKey(l Look, n int) *image.RGBA {
 	case l.Label == "":
 		middle(im, l.Big, s*0.62, s*0.24, s/2, s*0.5, s*wide, ink)
 	default:
-		if icon {
+		if l.Both && l.Icon != "" && l.Big != "" {
+			glyph(s*0.05, s*0.14, s*0.42, 2)
+			middle(im, l.Big, s*0.34, s*0.18, s*0.73, s*0.36, s*0.48, ink)
+		} else if icon {
 			glyph(s*0.235, s*0.085, s*0.53, 2)
 		} else {
 			middle(im, l.Big, s*0.46, s*0.22, s/2, s*0.35, s*wide, ink)

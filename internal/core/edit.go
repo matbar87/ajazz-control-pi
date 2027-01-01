@@ -643,8 +643,8 @@ func (e *Engine) editDevices() []tile {
 				return
 			}
 			n := &config.Key{Entity: x.ID, Name: cmp.Or(x.Orig, x.Name), Icon: x.Icon}
-			if len(x.Actions) > 0 && !e.edit.saver {
-				n.Press = &config.Action{Entity: x.ID, Do: x.Actions[0].ID}
+			if !e.edit.saver {
+				n.Press = x.own()
 			}
 			e.setKey(n)
 			if k == nil { // nowy klawisz jest gotowy

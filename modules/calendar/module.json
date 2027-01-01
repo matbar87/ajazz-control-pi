@@ -1,8 +1,8 @@
 {
   "id": "calendar",
   "name": "Kalendarz",
-  "version": "1.1.0",
-  "api": 9,
+  "version": "1.2.0",
+  "api": 10,
   "icon": "calendar",
   "description": "Najbliższe wydarzenia i przypomnienia.",
   "about": "Czyta kalendarz Google lub Outlook z jego prywatnego adresu iCal. Niczego w kalendarzu nie zmienia. Listę wydarzeń można wyświetlić na telewizorze modułem Chromecast.",

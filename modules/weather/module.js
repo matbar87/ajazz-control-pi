@@ -53,22 +53,23 @@ async function refresh() {
 function publish(old) {
   if (!data) return entities.set([]);
   const c = data.current, d = data.daily, now = sky(c.weather_code, c.is_day === 0), out = [];
-  const add = (id, name, label, icon, big, status) => out.push({ id, name, label, icon, big, status, kind: 'value', detail: place.name, link: tr('Przez internet'), state: old ? 'offline' : 'info', actions: [{ id: 'refresh', label: tr('Odśwież') }] });
+  const add = (id, name, label, icon, big, status, more) => out.push({ id, of: id === 'now' ? undefined : 'now', name, label, icon, big, status, kind: 'value', detail: place.name, link: tr('Przez internet'), state: old ? 'offline' : 'info', actions: [{ id: 'refresh', label: tr('Odśwież') }], ...more });
   add('now', tr('Temperatura teraz'), tr('Teraz'), now[1], deg(c.temperature_2m), `${deg(c.temperature_2m)}, ${now[2].toLowerCase()}`);
-  add('sky', tr('Niebo teraz'), deg(c.temperature_2m), now[1], '', now[2]);
+  const items = [], skies = [];
+  d.time.forEach((t, i) => {
+    const s = sky(d.weather_code[i]), day = DAYS[new Date(t + 'T12:00:00Z').getUTCDay()], wd = day.length > 10 ? day.slice(0, 7) + '.' : day, full = i === 0 ? tr('Dziś') : i === 1 ? tr('Jutro') : wd[0].toUpperCase() + wd.slice(1);
+    const range = `${deg(d.temperature_2m_min[i])} / ${deg(d.temperature_2m_max[i])}`, text = `${s[2]}, ${range}`;
+    const which = i < 2 ? full : tr('Za ') + i + tr(' dni');
+    add('day' + i, `${which}: temperatura`, full, s[1], deg(d.temperature_2m_max[i]), text);
+    skies.push(['sky' + i, `${which}: niebo`, full, s[1], '', text, { skip: true }]); // na ekranie sterowania ikonę nieba mają już temperatury
+    items.push({ icon: s[1], big: range, label: full });
+  });
   add('feels', tr('Temperatura odczuwalna'), tr('Odczuwal.'), 'thermometer', deg(c.apparent_temperature), deg(c.apparent_temperature));
   add('wind', tr('Wiatr'), 'km/h', 'wind', String(Math.round(c.wind_speed_10m)), Math.round(c.wind_speed_10m) + ' km/h');
   add('humidity', tr('Wilgotność'), tr('Wilgotność'), 'drop', c.relative_humidity_2m + '%', c.relative_humidity_2m + '%');
   add('rain', tr('Szansa deszczu dziś'), tr('Deszcz'), 'rain', (d.precipitation_probability_max[0] || 0) + '%', (d.precipitation_probability_max[0] || 0) + '%');
-  const items = [];
-  d.time.forEach((t, i) => {
-    const s = sky(d.weather_code[i]), wd = DAYS[new Date(t + 'T12:00:00Z').getUTCDay()], full = i === 0 ? tr('Dziś') : i === 1 ? tr('Jutro') : wd[0].toUpperCase() + wd.slice(1);
-    const range = `${deg(d.temperature_2m_min[i])} / ${deg(d.temperature_2m_max[i])}`, text = `${s[2]}, ${range}`;
-    const which = i < 2 ? full : tr('Za ') + i + tr(' dni');
-    add('day' + i, `${which}: temperatura`, full, s[1], deg(d.temperature_2m_max[i]), text);
-    add('sky' + i, `${which}: niebo`, full, s[1], '', text);
-    items.push({ icon: s[1], big: range, label: full });
-  });
+  add('sky', tr('Niebo teraz'), deg(c.temperature_2m), now[1], '', now[2], { skip: true });
+  for (const x of skies) add(...x);
   entities.set(out);
   boards.set('forecast', tr('Pogoda'), { title: `${place.name}: ${deg(c.temperature_2m)}, ${now[2].toLowerCase()}`, items, note: tr`Stan z godziny ${c.time.slice(11, 16)}. Dane: Open-Meteo` });
   if (!old) status(`${place.name}${place.region ? ', ' + place.region : ''}: ${deg(c.temperature_2m)}`);

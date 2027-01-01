@@ -639,7 +639,7 @@ function publish() {
     const more = m.more || {}, rest = skip => { // odczyty należą do pierwszego wpisu tego urządzenia
       const parent = out[first]; if (!parent) return;
       if (v.battery !== undefined) add(id + '.b', { name: d.name + tr(': bateria'), part: tr('Bateria'), of: parent.id, label: d.name, kind: 'value', icon: 'power', detail: tr('odczyt'), state: 'info', big: v.battery + '%', status: tr`Bateria ${v.battery}%` });
-      for (const k of order(more)) { const e = k !== skip && extra(d, k, more[k], parent); if (e) add(id + '.x' + k, e); }
+      for (const k of order(more)) { const e = k !== skip && extra(d, k, more[k], parent); if (e) add(id + '.x' + k, k === (m.prop.led || []).join('_') ? { ...e, skip: true } : e); } // diodę przełącza już polecenie kamery
     };
     const inside = (e, part) => out.length > first ? Object.assign(e, { of: out[first].id, part }) : e;
     const bat = v.battery !== undefined ? tr`bateria ${v.battery}%` : '';
@@ -656,7 +656,7 @@ function publish() {
         actions: (cam ? [{ id: 'toggle', label: tr('Obudź lub uśpij') }, { id: 'on', label: tr('Obudź') }, { id: 'off', label: tr('Uśpij') }] : TG).concat(m.prop.motion ? [{ id: 'motion', label: tr('Włącz lub wyłącz monitoring'), on: !!v.motion }] : [], m.prop.led ? [{ id: 'led', label: tr('Włącz lub wyłącz diodę'), on: !!v.led }] : []),
         levels: m.prop.brightness ? [{ id: 'brightness', label: tr('Jasność'), value: pct(m, v.brightness) }] : [] });
     }
-    if (m.prop.motion) add(id + '.m', inside({ name: d.name + tr(': monitoring'), label: 'Monitoring', kind: 'camera', detail: 'monitoring', icon: 'shield', state: v.motion ? 'on' : 'off', status: v.motion ? tr('Monitoring włączony') : tr('Monitoring wyłączony'), actions: TG }, 'Monitoring'));
+    if (m.prop.motion) add(id + '.m', inside({ skip: !!m.prop.on, name: d.name + tr(': monitoring'), label: 'Monitoring', kind: 'camera', detail: 'monitoring', icon: 'shield', state: v.motion ? 'on' : 'off', status: v.motion ? tr('Monitoring włączony') : tr('Monitoring wyłączony'), actions: TG }, 'Monitoring'));
     if (m.prop.temperature) add(id + '.t', inside({ swap: m.prop.humidity ? id + '.h' : '', name: d.name + tr(': temperatura'), label: d.name, kind: 'value', icon: 'thermometer', detail: tr('odczyt'), state: 'info', big: v.temperature === undefined ? '' : shown(v.temperature) + '°', status: v.temperature === undefined ? tr('Czeka na odczyt') : [shown(v.temperature) + '°C', bat].filter(Boolean).join(', ') }, tr('Temperatura')));
     if (m.prop.humidity) add(id + '.h', inside({ swap: m.prop.temperature ? id + '.t' : '', name: d.name + tr(': wilgotność'), label: d.name, kind: 'value', icon: 'drop', detail: tr('odczyt'), state: 'info', big: v.humidity === undefined ? '' : Math.round(v.humidity) + '%', status: v.humidity === undefined ? tr('Czeka na odczyt') : [shown(v.humidity) + tr('% wilgotności'), bat].filter(Boolean).join(', ') }, tr('Wilgotność')));
     let main;

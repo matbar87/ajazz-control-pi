@@ -482,6 +482,7 @@ func TestCastAndWeather(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.until("pogoda", func() bool { return r.ent("weather:now").Big == "−4°" })
+	r.sees("weather:day1", "−4° [Teraz] | −1° [Dziś] | 0° [Jutro] | 2° [Sobota] || 6° [Niedziela] | 6° [Poniedz.]", "[Wilgotność]")
 	if x := r.ent("weather:day2"); x.Label != "Sobota" || x.Icon != "sun" || x.Big != "2°" {
 		t.Errorf("prognoza: %+v", x)
 	}
@@ -581,6 +582,47 @@ func TestSpotify(t *testing.T) {
 }
 
 // Liczniki, czyszczenie i zdalny start programu.
+// screen otwiera ekran sterowania i zapisuje, co na nim widać, strona po stronie.
+func (r *rig) screen(id string) string {
+	r.t.Helper()
+	if err := r.e.Do(config.Action{Entity: id, Do: "@panel"}); err != nil {
+		r.t.Fatalf("ekran sterowania %s: %v", id, err)
+	}
+	var pages []string
+	for range 12 {
+		var out []string
+		looks := r.e.View().Looks[:6]
+		for i, l := range looks {
+			if i != 3 && !(i == 5 && l.Icon == "next") && l.State != "empty" {
+				out = append(out, strings.TrimSpace(strings.TrimSpace(l.Big+" "+l.Text)+" ["+l.Label+"]"))
+			}
+		}
+		page := strings.Join(out, " | ")
+		if slices.Contains(pages, page) {
+			break
+		}
+		pages = append(pages, page)
+		r.e.Input(panel.Event{Kind: panel.Round, Index: 2, Down: true})
+		r.e.Input(panel.Event{Kind: panel.Round, Index: 2})
+	}
+	return strings.Join(pages, " || ")
+}
+
+// sees sprawdza, czy na ekranie sterowania jest to, co ma być, w tej kolejności.
+func (r *rig) sees(id string, want ...string) {
+	r.t.Helper()
+	got := r.screen(id)
+	rest := got
+	for _, w := range want {
+		i := strings.Index(rest, w)
+		if i < 0 {
+			r.t.Errorf("%s: brak %q na ekranie sterowania: %s", id, w, got)
+			return
+		}
+		rest = rest[i+len(w):]
+	}
+}
+
 func TestHonMore(t *testing.T) {
 	r := newRig(t)
 	const id = "hon:aabbcc001122"
@@ -602,6 +644,8 @@ func TestHonMore(t *testing.T) {
 		"start": "button Uruchom program: Włącz zdalne sterowanie na urządzeniu", "door": "value Drzwi: Otwarte", "lock": "value Blokada drzwi: Odblokowane", "error": "value Błąd: Brak", "cycles": "value Liczba prań: 214",
 		"kwh": "value Prąd w tym programie: 0,42 kWh", "water": "value Woda w tym programie: 0 l", "kwh-all": "value Prąd łącznie: 131,4 kWh", "water-all": "value Woda łącznie: 9120 l", "filter": "value Czyszczenie filtra: Zostało prań: 56", "drum": "value Czyszczenie bębna: Czas wyczyścić",
 	})
+	r.sees(id, "Gotowe do pracy [Pralka] | Bawełna (cottons) [Program] | 40° [Temperatura prania] | 800 obr./min [Wirowanie] || Uruchom program", "Otwarte [Drzwi]")
+	r.sees(id+".door", "Gotowe do pracy [Pralka]")
 	r.fails(id+".start", "run", "Włącz zdalne sterowanie")
 	r.fails(id+".stop", "run", "Nie pracuje")
 	r.fails(id+".cycles", "toggle", "To tylko odczyt")
@@ -842,6 +886,9 @@ func TestCalendar(t *testing.T) {
 	if !r.alerted("Dentysta") {
 		t.Error("brak przypomnienia")
 	}
+	r.until("lista wydarzeń", func() bool { // przypomnienie zasłania na chwilę ekran
+		return strings.Contains(r.screen("calendar:next"), at.In(r.e.Zone()).Format("15:04")+" [Dentysta]")
+	})
 	// Zamiast tajnego adresu łatwo skopiować link do udostępniania.
 	const share = "https://calendar.google.com/calendar/u/0?cid=amFuLmtvd2Fsc2tpQGdtYWlsLmNvbQ"
 	for _, c := range [][3]string{
@@ -890,6 +937,12 @@ func TestXiaomiMore(t *testing.T) {
 			t.Errorf("%s: %q zamiast %q (%s)", id, x.Kind+" "+x.Part+": "+x.Status, want, x.Of)
 		}
 	}
+	r.sees(vac, "[Sprzątaj] | 50% [głośność]", "Średni [Poziom wody]", "Odkurzanie [Rodzaj sprzątania]", "88% [Bateria]", "58% [Szczotka]")
+	r.sees(cam, "Przerwa między powiadomieniami [3 min]", "[Uśpij] | [Monitoring]", "Automatycznie [Widzenie w nocy]", "Średni [Czułość na ruch]")
+	if s := r.screen(cam); strings.Count(s, "[Monitoring]") != 1 || strings.Contains(s, "[Kontrolka]") {
+		t.Errorf("kamera pokazuje to samo dwa razy: %s", s)
+	}
+	r.sees(move, "Ruch [Ruch korytarz] | 77% [Bateria] | 12,5 lx [Oświetlenie]")
 	if x := r.ent(vac + ".x3_1"); x.ID != "" || r.ent(move+".x3_1").ID != "" || r.ent(move+".b").Big != "77%" {
 		t.Errorf("bateria dwa razy: %+v %+v", x, r.ent(move+".b"))
 	}
@@ -1191,6 +1244,7 @@ func TestMideaMore(t *testing.T) {
 				t.Errorf("%s.%s: %q zamiast %q", id, k, x.Kind+" "+x.Part+": "+x.Status, want)
 			}
 		}
+		r.sees(id, "24° [temp.] | Wilgotność docelowa [55%]", "Ruchome [Żaluzje w pionie]", "47% [Wilgotność]", "Energia dziś [0 kWh]", "Brak [Błąd]")
 		if x := r.ent(id + ".p66"); x.ID != "" {
 			t.Errorf("funkcja, której model nie ma: %+v", x)
 		}

@@ -143,6 +143,7 @@ Panel o nazwie „Kuchnia” otwiera się pod `http://klikaros-kuchnia.local`, a
 - **Ekran sterowania:** przytrzymaj klawisz urządzenia. Pokrętła zmieniają wtedy to, co widać w górnym rzędzie, na przykład
   nawiew, temperaturę albo głośność, a na pozostałych klawiszach są polecenia. „Wyłącz za” wyłącza urządzenie po wybranym czasie;
   odliczanie znika po odłączeniu panelu od prądu. Jeśli przypiszesz przytrzymaniu coś innego, ten ekran też znajdziesz na liście poleceń.
+  Widać na nim także odczyty i ustawienia, na przykład pobór mocy gniazdka, program pralki albo prognozę na kolejne dni.
 - **Własny minutnik:** naciśnij jego klawisz, pokrętłem ustaw minuty, naciśnij pokrętło, ustaw sekundy i naciśnij jeszcze raz.
   Naciśnięcie klawisza w trakcie odliczania zatrzymuje je.
 - **Sceny** wykonują kilka poleceń naraz.

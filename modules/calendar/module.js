@@ -183,11 +183,12 @@ function show() {
   const now = Date.now(), next = list.filter(e => e.end > now || e.at > now), out = [], old = cals.every(c => c.error) && !list.length;
   const ent = (id, name, x) => out.push({ id, name, kind: 'value', icon: 'calendar', detail: tr('kalendarz'), link: tr('Przez internet'), state: old ? 'offline' : 'info', actions: [{ id: 'refresh', label: tr('Odśwież') }], ...x });
   const timed = next.filter(e => !e.day);
-  const one = (id, name, e) => { if (!e) return ent(id, name, { big: '–', label: tr('Nic'), status: tr('Brak wydarzeń') }); const l = label(e, now), live = e.at <= now && !e.day; ent(id, name, { big: live ? tr('teraz') : l.big, label: e.title, status: `${live ? tr('Teraz') : l.long}: ${e.title}`, state: old ? 'offline' : live ? 'on' : 'info' }); };
-  one('next', tr('Następne wydarzenie'), timed[0] || next[0]);
+  const one = (id, name, e, more) => { if (!e) return ent(id, name, { ...more, big: '–', label: tr('Nic'), status: tr('Brak wydarzeń') }); const l = label(e, now), live = e.at <= now && !e.day; ent(id, name, { ...more, big: live ? tr('teraz') : l.big, label: e.title, status: `${live ? tr('Teraz') : l.long}: ${e.title}`, state: old ? 'offline' : live ? 'on' : 'info' }); };
+  const first = timed[0] || next[0];
+  one('next', tr('Następne wydarzenie'), first, { skip: !first || next.indexOf(first) < 5 }); // ekran sterowania pokazuje je zwykle na liście
   const today = next.filter(e => label(e, now).away <= 0).length;
-  ent('today', tr('Wydarzenia dziś'), { big: String(today), label: tr('dziś'), status: today ? tr`Dziś jeszcze: ${today}` : tr('Dziś nic więcej') });
-  for (let i = 0; i < 5; i++) one('e' + i, tr`Wydarzenie ${i + 1}`, next[i]);
+  ent('today', tr('Wydarzenia dziś'), { of: 'next', skip: true, big: String(today), label: tr('dziś'), status: today ? tr`Dziś jeszcze: ${today}` : tr('Dziś nic więcej') });
+  for (let i = 0; i < 5; i++) one('e' + i, tr`Wydarzenie ${i + 1}`, next[i], { of: 'next', skip: i > 0 && !next[i] });
   entities.set(out);
   boards.set('plan', tr('Kalendarz'), { title: tr('Najbliższe wydarzenia'), note: '', items: next.slice(0, 6).map(e => ({ icon: 'calendar', big: label(e, now).long, label: e.title })) });
   const min = +settings.remind || 0;

@@ -66,21 +66,22 @@ type Engine struct {
 	alert       *Looks // przypomnienie z modułu; znika po naciśnięciu czegokolwiek
 	alertEnd    time.Time
 	asleep      bool
-	canvas      *image.RGBA     // ekran panelu; tylko dla draw
-	control     *control        // ekran sterowania jednym urządzeniem
-	offs        *offs           // wyłącznik czasowy
-	swapped     map[string]bool // klawisze czujników, na których widać drugi odczyt
-	offLast     int             // ostatnio wybrany czas w sekundach
-	dial        *dial           // ustawianie czasu minutnika
-	saver       bool            // widać wygaszacz
-	cover       string          // urządzenie, którego dużą okładkę widać zamiast zwykłego wygaszacza
-	noCover     bool            // ktoś ją zamknął, więc sama nie wraca
-	heard       time.Time       // kiedy ostatnio coś grało, gdy cover albo noCover
-	locked      bool            // panel jest zablokowany; wtedy saver jest zawsze włączony
-	unlocking   *lockView       // zamiast wygaszacza widać informację o blokadzie albo odblokowywanie
-	wrong       int             // złe kody pod rząd
-	lockSave    sync.Mutex      // zapisy blokady po kolei, ostatni z aktualnym stanem
-	lockedOut   time.Time       // do kiedy nie można próbować dalej
+	canvas      *image.RGBA         // ekran panelu; tylko dla draw
+	control     *control            // ekran sterowania jednym urządzeniem
+	offs        *offs               // wyłącznik czasowy
+	swapped     map[string]bool     // klawisze czujników, na których widać drugi odczyt
+	parts       map[string][]string // odczyty i ustawienia urządzeń w kolejności z modułu
+	offLast     int                 // ostatnio wybrany czas w sekundach
+	dial        *dial               // ustawianie czasu minutnika
+	saver       bool                // widać wygaszacz
+	cover       string              // urządzenie, którego dużą okładkę widać zamiast zwykłego wygaszacza
+	noCover     bool                // ktoś ją zamknął, więc sama nie wraca
+	heard       time.Time           // kiedy ostatnio coś grało, gdy cover albo noCover
+	locked      bool                // panel jest zablokowany; wtedy saver jest zawsze włączony
+	unlocking   *lockView           // zamiast wygaszacza widać informację o blokadzie albo odblokowywanie
+	wrong       int                 // złe kody pod rząd
+	lockSave    sync.Mutex          // zapisy blokady po kolei, ostatni z aktualnym stanem
+	lockedOut   time.Time           // do kiedy nie można próbować dalej
 	lastInput   time.Time
 	swallow     map[string]bool // naciśnięcia, które tylko obudziły panel
 	holds       map[string]*hold
@@ -127,7 +128,7 @@ func open(cfg *config.Store, id string) *Engine {
 	e := &Engine{
 		ID: id, Cfg: cfg, failed: map[int]time.Time{}, raw: map[string]*rawList{}, entities: map[string]Entity{}, providers: map[string]Provider{},
 		jobs: map[string]*levelJob{}, swallow: map[string]bool{}, holds: map[string]*hold{},
-		subs: &listeners{m: map[chan struct{}]bool{}}, dirty: make(chan struct{}, 1), offs: &offs{at: map[string]time.Time{}}, swapped: map[string]bool{}, offLast: 1800, lastInput: time.Now(),
+		subs: &listeners{m: map[chan struct{}]bool{}}, dirty: make(chan struct{}, 1), offs: &offs{at: map[string]time.Time{}}, swapped: map[string]bool{}, parts: map[string][]string{}, offLast: 1800, lastInput: time.Now(),
 	}
 	c := cfg.Get()
 	if p, ok := c.Of(id); ok {
@@ -290,6 +291,18 @@ func (e *Engine) replace(module string, list []Entity) {
 	}
 	changed := len(old) != len(list)
 	defer e.followed(module)
+	for id := range e.parts {
+		if strings.HasPrefix(id, module+":") {
+			delete(e.parts, id)
+		}
+	}
+	known := make(map[string]bool, len(list))
+	for _, x := range list {
+		known[module+":"+x.ID] = true
+		if x.Of != "" && x.Of != x.ID {
+			e.parts[module+":"+x.Of] = append(e.parts[module+":"+x.Of], module+":"+x.ID)
+		}
+	}
 	for _, x := range list {
 		x.ID = module + ":" + x.ID
 		if x.Swap != "" {
@@ -298,7 +311,7 @@ func (e *Engine) replace(module string, list []Entity) {
 		if x.Of != "" {
 			x.Of = module + ":" + x.Of
 		}
-		if x.steered() {
+		if x.steered() || x.grouped() && (len(e.parts[x.ID]) > 0 || known[x.Of]) {
 			x.Actions = append(slices.Clip(x.Actions), controlChoice())
 		}
 		x.Actions = append(slices.Clip(x.Actions), x.turns()...)
@@ -320,7 +333,7 @@ func (e *Engine) replace(module string, list []Entity) {
 // same pomija miejsce w utworze, które zmienia się cały czas i nie jest nigdzie pokazane.
 func same(a, b Entity) bool {
 	return a.ID == b.ID && a.Name == b.Name && a.Kind == b.Kind && a.Detail == b.Detail && a.Link == b.Link &&
-		a.State == b.State && a.Status == b.Status && a.Icon == b.Icon && a.Big == b.Big && a.Label == b.Label && a.Color == b.Color && a.Plays == b.Plays && a.Swap == b.Swap && a.Of == b.Of && a.Part == b.Part && a.Media == b.Media &&
+		a.State == b.State && a.Status == b.Status && a.Icon == b.Icon && a.Big == b.Big && a.Label == b.Label && a.Color == b.Color && a.Plays == b.Plays && a.Swap == b.Swap && a.Of == b.Of && a.Part == b.Part && a.Skip == b.Skip && a.Media == b.Media &&
 		(a.Card == b.Card || a.Card != nil && b.Card != nil && *a.Card == *b.Card) &&
 		slices.EqualFunc(a.Lists, b.Lists, func(x, y List) bool {
 			return x.ID == y.ID && x.Label == y.Label && x.At == y.At && slices.Equal(x.Items, y.Items)
@@ -686,7 +699,7 @@ func (e *Engine) Run(ctx context.Context) {
 				e.touch()
 			}
 			if e.control != nil && e.dial == nil && now.Sub(e.lastInput) > controlIdle {
-				e.closeControl()
+				e.dropControl()
 				e.touch()
 			}
 			if e.unlocking != nil {
@@ -1536,7 +1549,7 @@ func (e *Engine) turn(knob int, t config.Turn, delta int) {
 	v = min(max(math.Round((v+float64(delta)*step)/grain)*grain, lo), hi)
 	v = math.Round(v*1000) / 1000
 	if !t.Quiet {
-		pct := figure(v) + unit
+		pct := measure(figure(v), unit)
 		if unit == Time {
 			pct = clock(v)
 		}
