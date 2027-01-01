@@ -1,4 +1,5 @@
 2.1.4
+- Zakładka System jest podzielona na działy. Lista pokazuje stan każdego z nich, a ustawienia otwierasz dotknięciem.
 - Gdy panel przestanie odpowiadać na USB, system sam go resetuje, a jeśli to nie pomoże, uruchamia od nowa port USB. Wcześniej trzeba było wyjąć i włożyć wtyczkę.
 - System pokazuje zużycie procesora, pamięci i karty oraz temperaturę Raspberry Pi, na wykresach z ostatnich 24 godzin.
 - Dodaj do układu: najpierw wybierasz stronę albo podstronę. Widać, ile każda ma wolnych klawiszy.

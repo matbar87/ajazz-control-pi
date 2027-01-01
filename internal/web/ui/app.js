@@ -213,10 +213,10 @@ function codeGate(s) {
     named, own, reveal(pass),
     act(tr('Dalej'), 'main', async () => {
       const q = { code: code.value.trim(), password: pass.value, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone };
-      if (to) { await api('POST', 'join', { ...q, id: to, name: name.value.trim() }); location.hash = panel ? '#uklad' : '#system'; return waitForReboot(); }
+      if (to) { await api('POST', 'join', { ...q, id: to, name: name.value.trim() }); location.hash = panel ? '#uklad' : '#system/ekrany'; return waitForReboot(); }
       await api('POST', 'password', q);
       if (homes.length && name.value.trim()) await api('PUT', 'home', { name: name.value.trim() }).catch(e => toast(e.message, true));
-      location.hash = !first ? '#uklad' : panel ? '#sklep' : '#system'; boot();
+      location.hash = !first ? '#uklad' : panel ? '#sklep' : '#system/ekrany'; boot();
     }), panel && act(tr('Pokaż kod jeszcze raz'), '', () => api('POST', 'code')));
   show();
   api('POST', 'code').catch(e => toast(e.message, true));
@@ -236,6 +236,7 @@ function loginGate() {
 const TABS = [['uklad', tr('Układ')], ['urzadzenia', tr('Urządzenia')], ['sklep', tr('Sklep')], ['system', 'System']];
 // Na telefonie i tablecie ustawienia otwierają się jako arkusz nad stroną; przycisk Wstecz go zamyka.
 const small = matchMedia('(max-width:1180px)'), touchy = matchMedia('(pointer:coarse)');
+let part = ''; // otwarty dział zakładki System
 let sheet = false, wantSheet = location.hash === '#sklep' && !!sessionStorage.getItem('modul'); // telefon mógł wyładować stronę w tle
 function setSheet(on) { sheet = on; document.body.classList.toggle('sheet', on); }
 function openSheet(root) {
@@ -247,7 +248,8 @@ const sheetBar = text => h('div.bar', null, h('button.btn.small', { type: 'butto
 window.addEventListener('popstate', () => { if (sheet) { setSheet(false); sessionStorage.removeItem('modul'); if (tab === 'uklad') soft(); } });
 
 function route() {
-  tab = TABS.some(t => t[0] === location.hash.slice(1)) ? location.hash.slice(1) : 'uklad';
+  const [to, sub] = location.hash.slice(1).split('/');
+  tab = TABS.some(t => t[0] === to) ? to : 'uklad'; part = sub || '';
   setSheet(false);
   draw();
   scrollTo(0, 0);
@@ -262,7 +264,7 @@ function draw() {
   const main = { uklad: drawLayout, urzadzenia: drawDevices, sklep: drawShop, system: drawSystem }[tab]();
   put(app, h('header', null, h('b', null, h('img', { src: 'icon.svg', alt: '', width: 32, height: 32 }), 'KlikarOS' + (cfg.home.name ? ' · ' + cfg.home.name : '')),
     h('nav', { 'aria-label': tr('Główna') }, TABS.map(t => h('a', { href: '#' + t[0], 'aria-current': t[0] === tab ? 'page' : undefined }, t[1]))),
-    h('span.st', null, dot, st)), screenBar(), main);
+    h('span.st', null, dot, st)), tab !== 'system' && screenBar(), main);
   for (const f of live) f();
   const pane = document.querySelector('.pane'); if (pane) pane.scrollTop = top;
 }
@@ -504,7 +506,7 @@ function lockSettings(stage) {
   const now = act(tr('Zablokuj teraz'), 'small', () => api('POST', 'do', { entity: 'core:lock', do: 'lock' }));
   const show = () => { now.hidden = view.locked; };
   show.stage = stage; live.push(show); show();
-  return [h('h2', null, tr('Blokada panelu')),
+  return [tab !== 'system' && h('h2', null, tr('Blokada panelu')),
     h('p.dim', null, tr('Zablokowany panel pokazuje wygaszacz z małą kłódką, a klawisze i pokrętła nic nie robią. Działa tylko powiększanie okładki, a po naciśnięciu czegokolwiek innego pojawia się klawisz Odblokuj. Przypomnienia, np. koniec odliczania, nadal widać.')),
     field(tr('Odblokowanie'), select([['', tr('Numery widoczne na panelu')], ['1', tr('Własny kod (PIN)')]], own ? '1' : '', async v => {
       box.hidden = !v;
@@ -1195,18 +1197,18 @@ function calibration() {
 }
 
 // ---- system ----
-let sys = null, checkedOnce = false;
+let sys = null, use = null, checkedOnce = false, fresh = null; // fresh odświeża otwarty dział
 function drawSystem() {
-  const top = h('section.band'), netBox = h('section.card'), log = h('pre', { hidden: true });
+  const root = h('main.wrap.sys'), menu = h('nav.menu', { 'aria-label': 'System' }), top = h('section.band'), netBox = h('section.card'), log = h('pre', { hidden: true });
   let timer;
   const load = async () => {
     clearTimeout(timer);
-    if (tab !== 'system' || !top.isConnected && sys) return;
+    if (!root.isConnected) return;
     try { sys = await api('GET', 'system'); cfg.home = sys.home; } catch (e) {
       if (sys && sys.update.stage === 'reboot') return waitForReboot();
       throw e;
     }
-    band(); netCard();
+    band(); netCard(); list();
     if (sys.update.stage) timer = setTimeout(() => load().catch(() => { timer = setTimeout(load, 2000); }), 1000);
   };
   const band = () => {
@@ -1218,11 +1220,11 @@ function drawSystem() {
     else if (u.latest) { head = tr`Dostępna wersja ${u.latest}`; text = tr`Masz wersję ${u.running}. Panel wyłączy się na czas ponownego uruchomienia.`; }
     put(top, h('div.grow', { style: 'flex-basis:340px' }, h('h2', { style: 'font-size:28px' }, head), h('p.dim', null, text), !u.stage && u.failed && h('p.err', null, tr`Wersja ${u.failed} nie działała prawidłowo, więc wróciła poprzednia.`), u.error && h('p.err', null, cap(u.error)), u.latest && !u.stage && u.notes ? h('p', { style: 'white-space:pre-wrap;margin-top:8px' }, u.notes) : null, extra),
       h('div.row', null, u.latest && !u.stage && act(tr('Aktualizuj teraz'), 'amber', async () => { await api('POST', 'update/install', {}); await load(); }),
-        !u.stage && !u.trial && act(tr('Sprawdź teraz'), '', async () => { const x = await api('POST', 'update/check', {}); sys.update = x; band(); }),
+        !u.stage && !u.trial && act(tr('Sprawdź teraz'), '', async () => { const x = await api('POST', 'update/check', {}); sys.update = x; fresh(); }),
         !u.stage && !u.trial && u.previous && act(tr('Przywróć ') + u.previous, '', async () => { if (confirm(tr`Uruchomić ponownie z wersją ${u.previous}?`)) { await api('POST', 'update/previous', {}); waitForReboot(); } })));
   };
   const netCard = () => {
-    const n = sys.net, kids = [h('h2', null, tr('Sieć i dostęp')), h('p', null, tr('Adres: '), h('a', { href: `http://${sys.hostname}.local` }, `http://${sys.hostname}.local`), n && n.ip ? `, ${n.ip}` : '')];
+    const n = sys.net, kids = [h('p', null, tr('Adres: '), h('a', { href: `http://${sys.hostname}.local` }, `http://${sys.hostname}.local`), n && n.ip ? `, ${n.ip}` : '')];
     if (n) {
       kids.push(h('p.dim', null, n.ssid ? 'Wi‑Fi: ' + n.ssid : n.mode === 'online' ? tr('Połączenie kablem') : ''), n.error && h('p.err', null, n.error));
       const ssid = h('input', { list: 'sieci', autocapitalize: 'none' }), pass = h('input', { type: 'password', autocomplete: 'off' }), dl = h('datalist', { id: 'sieci' });
@@ -1234,30 +1236,29 @@ function drawSystem() {
     kids.push(h('details', null, h('summary', null, tr('Zmień hasło')), h('div.col', null, field(tr('Obecne hasło'), old), field(tr('Nowe hasło'), next, tr('Co najmniej 8 znaków. Zmiana wyloguje wszystkie urządzenia.')),
       act(tr('Zmień hasło'), 'main', async () => { await api('POST', 'newpassword', { old: old.value, new: next.value }); boot(); }))),
       act(tr('Wyloguj'), 'small', async () => { await api('POST', 'logout', {}); boot(); }));
-    kids.splice(2, 0, sys.setupPass && h('p.dim', null, tr`Gdy panel straci domowe Wi‑Fi, otworzy własną sieć ${sys.setupNet} z hasłem ${sys.setupPass}. Zapisz je, bo na ekranie może go nie być widać. Jest też w pliku HASLO.txt na karcie.`));
-    kids.splice(1, 0, !cfg.home.main && field('Language / Język', select(LANGS, lang, async v => { try { await setLang(v); } catch (x) { toast(x.message, true); } })));
+    kids.splice(1, 0, sys.setupPass && h('p.dim', null, tr`Gdy panel straci domowe Wi‑Fi, otworzy własną sieć ${sys.setupNet} z hasłem ${sys.setupPass}. Zapisz je, bo na ekranie może go nie być widać. Jest też w pliku HASLO.txt na karcie.`));
     if (!netBox.contains(document.activeElement)) put(netBox, ...kids.filter(Boolean));
   };
   const me = usb(), ajazz = me.kind === 'akp03', p = cfg.panel, savePanel = async v => { await api('PUT', 'panel', v); Object.assign(p, v); }; // ta wersja zgłasza błąd dalej
   const quiet = f => e => f(e).catch(x => toast(x.message, true));
   const saveImage = v => savePanel(v).catch(x => toast(x.message, true));
   const sizes = [[0, tr('Dobierz automatycznie')]].concat([60, 64, 68, 72, 76, 80, 84, 88, 96, 104, 112, 126].map(n => [n, tr`${n} × ${n} pikseli`]));
-  const fresh = h('div.col', null,
+  const sizeBox = h('div.col', null,
     field(tr('Wielkość ikon'), select([[0, tr('Na cały klawisz')], [68, tr('Trochę mniejsze')], [62, tr('Mniejsze')], [56, tr('Małe')], [50, tr('Bardzo małe')]], !p.iconSize ? 0 : p.iconSize > 65 ? 68 : p.iconSize > 59 ? 62 : p.iconSize > 53 ? 56 : 50, v => saveImage({ iconSize: +v }))),
     ajazz && calibration());
   const old = field(tr('Wielkość obrazków na klawiszach'), select(sizes, p.imageSize || 0, v => saveImage({ imageSize: +v })), tr('Panel rysuje obrazek od lewego dolnego rogu klawisza, dlatego większy będzie ucięty z prawej i od góry.'));
-  const fillBox = () => { fresh.hidden = ajazz && p.fill === 'stary'; old.hidden = p.fill !== 'stary'; };
+  const fillBox = () => { sizeBox.hidden = ajazz && p.fill === 'stary'; old.hidden = p.fill !== 'stary'; };
   fillBox();
-  const panelCard = h('section.card', null, h('h2', null, me.name || 'Panel'), h('p.dim', null, view.panel ? tr('Podłączony: ') + view.panel : tr('Panel nie jest podłączony.')),
+  const panelCard = () => [h('section.card', null, h('h2', null, me.name || 'Panel'), h('p.dim', null, view.panel ? tr('Podłączony: ') + view.panel : tr('Panel nie jest podłączony.')),
     field(tr('Jasność'), h('input', { type: 'range', min: 5, max: 100, value: ((byId['core:panel'] || {}).levels || [{ value: p.brightness }])[0].value, onchange: quiet(e => savePanel({ brightness: +e.target.value })) })),
     field(tr('Wygaś ekrany po'), select([[5, tr('5 minutach')], [10, tr('10 minutach')], [30, tr('30 minutach')], [60, tr('godzinie')], [0, tr('nigdy')]], p.sleepMin, v => savePanel({ sleepMin: +v }).catch(x => toast(x.message, true)))),
-    h('p.dim', null, tr('Wygaszacz ustawisz w zakładce Układ, pod nazwą Wygaszacz.')),
-    act(tr('Ustaw klawisze na samym panelu'), 'small', () => api('POST', 'do', { entity: 'core:panel', do: 'setup' }), { disabled: !view.panel }),
-    h('p.dim', null, cfg.shape.rounds ? tr('To samo otwiera przytrzymanie środkowego okrągłego przycisku przez 2 sekundy.') : tr('To samo otwiera przytrzymanie pustego klawisza przez 2 sekundy.')),
     field(tr('Pierwsze naciśnięcie po wygaszeniu'), select([['', tr('Tylko budzi panel')], ['1', tr('Budzi i działa')]], p.wakeActs ? '1' : '', v => savePanel({ wakeActs: !!v }).catch(x => toast(x.message, true)))),
-    ajazz && field(tr('Obraz na klawiszach'), select([['', tr('Na całym klawiszu, wyśrodkowany')], ['osobno', tr('Wyśrodkowany, bez lewego i dolnego brzegu')], ['stary', tr('Jak w wersji 1.3')]], p.fill || '', async v => { await saveImage({ fill: v }); fillBox(); }), tr('Gdyby na całym klawiszu obraz się rozsypał, wybierz drugą możliwość.')), fresh,
+    h('div.f', null, h('button.btn.small', { type: 'button', onclick: () => { page = SAVER; sel = { t: 'k', i: 0 }; look = null; location.hash = '#uklad'; } }, tr('Ustaw wygaszacz')), h('small', null, tr('Zegar, pogoda i okładka po chwili bezczynności. Otworzy się w zakładce Układ.')))),
+    h('section.card', null, h('h2', null, tr('Ustawianie bez telefonu')), h('div', null, act(tr('Ustaw klawisze na samym panelu'), 'small', () => api('POST', 'do', { entity: 'core:panel', do: 'setup' }), { disabled: !view.panel })),
+    h('p.dim', null, cfg.shape.rounds ? tr('To samo otwiera przytrzymanie środkowego okrągłego przycisku przez 2 sekundy.') : tr('To samo otwiera przytrzymanie pustego klawisza przez 2 sekundy.'))),
+    h('section.card', null, h('h2', null, tr('Obraz na klawiszach')), ajazz && field(tr('Ułożenie'), select([['', tr('Na całym klawiszu, wyśrodkowany')], ['osobno', tr('Wyśrodkowany, bez lewego i dolnego brzegu')], ['stary', tr('Jak w wersji 1.3')]], p.fill || '', async v => { await saveImage({ fill: v }); fillBox(); }), tr('Gdyby na całym klawiszu obraz się rozsypał, wybierz drugą możliwość.')), sizeBox,
     ajazz && old,
-    me.kind !== 'gpio' && field(tr('Obrót obrazków'), select([['', tr('Dobierz automatycznie')], [0, tr('Bez obrotu')], [90, '90°'], [180, '180°'], [270, '270°']], p.rotate ?? '', v => saveImage({ rotate: v === '' ? null : +v }))));
+    me.kind !== 'gpio' && field(tr('Obrót obrazków'), select([['', tr('Dobierz automatycznie')], [0, tr('Bez obrotu')], [90, '90°'], [180, '180°'], [270, '270°']], p.rotate ?? '', v => saveImage({ rotate: v === '' ? null : +v }))))];
   const u = cfg.updates, saveUpd = v => { Object.assign(u, v); return api('PUT', 'updates', u); };
   const file = h('input', { type: 'file', accept: 'application/json', hidden: true, onchange: async e => {
     const f = e.target.files[0]; e.target.value = '';
@@ -1266,36 +1267,63 @@ function drawSystem() {
   } });
   const autoBox = h('div', { hidden: !u.auto }, field(tr('Godzina aktualizacji'), select(Array.from({ length: 24 }, (_, n) => [n, n + ':00']), u.hour, v => saveUpd({ hour: +v }).catch(x => toast(x.message, true))),
     tr('Panel sam pobierze nową wersję i uruchomi się ponownie, jeśli nikt go wtedy nie używa i nie działa minutnik. Gdy nowa wersja nie zadziała, wróci poprzednia.')));
-  const updCard = h('section.card', null, h('h2', null, tr('Aktualizacje i kopia')),
+  const updCard = h('section.card', null, h('h2', null, tr('Automatycznie')),
     h('label.check', null, h('input', { type: 'checkbox', checked: u.check, onchange: quiet(e => saveUpd({ check: e.target.checked })) }), tr('Sprawdzaj, czy jest nowa wersja, po wejściu do konfiguracji')),
-    h('label.check', null, h('input', { type: 'checkbox', checked: u.modules, onchange: quiet(e => saveUpd({ modules: e.target.checked })) }), tr('Aktualizuj moduły automatycznie')),
-    h('p.hint', null, tr('Po uruchomieniu panelu, także po aktualizacji systemu, a potem raz na dobę. Tylko gdy nikt nie używa panelu.')),
     h('label.check', null, h('input', { type: 'checkbox', checked: u.auto, onchange: quiet(async e => { await saveUpd({ auto: e.target.checked }); autoBox.hidden = !u.auto; }) }), tr('Aktualizuj system automatycznie')), autoBox,
-    h('hr'), h('p.hint', null, tr('Kopia zawiera klucze urządzeń, zapisane hasła i dostęp do kont z modułów. Nikomu jej nie wysyłaj.')),
-    h('div.row', null, h('a.btn.small', { href: '/api/backup', style: 'display:flex;align-items:center;text-decoration:none;color:inherit' }, tr('Pobierz kopię')), h('button.btn.small', { type: 'button', onclick: () => file.click() }, tr('Wczytaj kopię')), file),
-    h('hr'), h('div.row', null, act(tr('Uruchom ponownie'), 'small', async () => { if (confirm(tr('Uruchomić panel ponownie?'))) { await api('POST', 'restart', {}); waitForReboot(); } }),
-      act(tr('Pokaż dziennik'), 'small', async () => { log.textContent = await (await fetch('/api/log')).text(); log.hidden = false; log.scrollTop = log.scrollHeight; })), log);
+    h('label.check', null, h('input', { type: 'checkbox', checked: u.modules, onchange: quiet(e => saveUpd({ modules: e.target.checked })) }), tr('Aktualizuj moduły automatycznie')),
+    h('p.hint', null, tr('Po uruchomieniu panelu, także po aktualizacji systemu, a potem raz na dobę. Tylko gdy nikt nie używa panelu.')));
+  const copyCard = h('section.card', null, h('p', null, tr('W jednym pliku: układ, wygląd i ustawienia modułów. Przyda się, gdy zmienisz kartę pamięci.')), h('p.hint', null, tr('Kopia zawiera klucze urządzeń, zapisane hasła i dostęp do kont z modułów. Nikomu jej nie wysyłaj.')),
+    h('div.row', null, h('a.btn.small', { href: '/api/backup', style: 'display:flex;align-items:center;text-decoration:none;color:inherit' }, tr('Pobierz kopię')), h('button.btn.small', { type: 'button', onclick: () => file.click() }, tr('Wczytaj kopię')), file));
+  const helpCard = h('section.card', null, h('h2', null, tr('Gdy coś nie działa')), h('div.row', null, act(tr('Uruchom ponownie'), 'small', async () => { if (confirm(tr('Uruchomić panel ponownie?'))) { await api('POST', 'restart', {}); waitForReboot(); } }),
+    act(tr('Pokaż dziennik'), 'small', async () => { log.textContent = await (await fetch('/api/log')).text(); log.hidden = false; log.scrollTop = log.scrollHeight; })), h('p.hint', null, tr('Dziennik znika po ponownym uruchomieniu, więc zajrzyj do niego wcześniej.')), log);
   const link = (url, text) => h('a', { href: url, target: '_blank', rel: 'noopener' }, text);
+  const langCard = h('section.card', null, cfg.home.main ? h('p.dim', null, tr('Język ustawia się na panelu głównym.')) : field('Language / Język', select(LANGS, lang, async v => { try { await setLang(v); } catch (x) { toast(x.message, true); } })));
   const about = h('section.card', null, h('h2', null, tr('O systemie')), h('div.about', null, h('img', { src: 'icon.svg', alt: '', width: 56, height: 56 }),
     h('div', null, h('p', null, h('b', null, 'KlikarOS ' + cfg.version)), h('p', null, tr('Autor: '), link('https://barniak.net/', 'Mateusz Barniak')), h('p', null, h('a', { href: 'mailto:mateusz@barniak.net' }, 'mateusz@barniak.net')))),
     h('p', null, tr('Licencja: '), link(cfg.source + '/blob/main/LICENSE', 'Apache 2.0'), ' · ', link(cfg.source, tr('kod źródłowy')), ' · ', link(cfg.source + '/blob/main/docs/' + (lang === 'pl' ? 'pl/LICENCJE.md' : 'LICENSES.md'), tr('składniki innych autorów'))),
     h('p.dim', null, tr('To niezależny projekt, niezwiązany z firmą Ajazz ani z producentami obsługiwanych urządzeń.')));
-  sys = null;
+  // Lista działów ze stanem każdego z nich. Na telefonie jest osobną stroną, na komputerze stoi obok otwartego działu.
+  const now = v => num(v, 0) + '%', bright = () => ((byId['core:panel'] || {}).levels || [{ value: p.brightness }])[0].value;
+  const GROUPS = [
+    [tr('Ten panel'), [
+      ['panel', 'Panel', () => (view.panel ? tr('Podłączony') : tr('Niepodłączony')) + ' · ' + tr`jasność ${bright()}%`, () => [screenBar(), panelCard()]],
+      ['blokada', tr('Blokada panelu'), () => (view.locked ? tr('Zablokowany') : tr('Odblokowany')) + ' · ' + (p.lockCode ? tr('własny kod') : tr('numery na panelu')), () => [screenBar(), h('section.card', null, lockSettings())]],
+      ['ekrany', tr('Podpięte ekrany'), () => cfg.screens.map(x => x.name).join(', '), screensCard]]],
+    [tr('Dom i sieć'), [
+      ['dom', tr('Panele w domu'), () => cfg.home.main ? tr('Dołączony do innego panelu') : cfg.home.members.length ? tr`Dołączone panele: ${cfg.home.members.length}` : cfg.home.name || tr('Działa samodzielnie'), homeCard],
+      ['siec', tr('Sieć i dostęp'), () => sys && (sys.net && sys.net.ssid ? 'Wi‑Fi: ' + sys.net.ssid : sys.net && sys.net.mode === 'online' ? tr('Połączenie kablem') : sys.hostname + '.local'), () => netBox]]],
+    ['System', [
+      ['aktualizacje', tr('Aktualizacje'), () => sys && (sys.update.stage === 'download' ? tr`Pobieranie wersji ${sys.update.latest}` + ` · ${sys.update.percent}%` : tr`Masz wersję ${sys.update.running}`), () => [top, updCard], () => sys && !sys.update.stage && sys.update.latest && tr`Nowa ${sys.update.latest}`],
+      ['raspberry', 'Raspberry Pi', () => !use || !use.cpu ? tr('Zużycie, dziennik i ponowne uruchomienie') : [tr('procesor ') + now(use.cpu.now), use.ram && 'RAM ' + now(use.ram.now), use.temp && num(use.temp.now, 0) + ' °C'].filter(Boolean).join(' · '), () => [statsCard(v => { use = v; list(); }), helpCard]],
+      ['kopia', tr('Kopia ustawień'), () => tr('Pobierz albo wczytaj'), () => copyCard],
+      ['jezyk', tr('Język i informacje'), () => LANGS.find(l => l[0] === lang)[1] + ' · KlikarOS ' + cfg.version, () => [langCard, about]]]]];
+  const all = GROUPS.flatMap(g => g[1]), open = all.find(x => x[0] === part) || all[0];
+  const rows = GROUPS.map(g => [h('h2', null, g[0]), h('ul', null, g[1].map(x => h('li', null, h('a', { href: '#system/' + x[0], class: x === open ? 'open' : undefined, 'aria-current': x[0] === part ? 'true' : undefined }, h('span.grow', null, h('b', null, x[1]), h('small')), h('span.tag.on', { hidden: true })))))]);
+  put(menu, rows);
+  const list = () => menu.querySelectorAll('a').forEach((a, i) => {
+    const [, , about, , tag] = all[i], text = about() || '', mark = tag && tag() || '', note = a.querySelector('small'), chip = a.querySelector('.tag');
+    if (note.textContent !== text) note.textContent = text;
+    chip.textContent = mark; chip.hidden = !mark;
+  });
+  live.push(list);
+  fresh = () => { band(); list(); };
   setTimeout(async () => {
     try {
-      await load();
-      if (u.check && !checkedOnce && !sys.update.stage) { checkedOnce = true; sys.update = await api('POST', 'update/check', {}); band(); }
+      await load(); api('GET', 'stats').then(v => { use = v; list(); }).catch(() => {});
+      if (u.check && !checkedOnce && !sys.update.stage) { checkedOnce = true; const x = await api('POST', 'update/check', {}); sys.update = x; fresh(); } // przez ten czas ktoś mógł przejść do innego działu
     } catch (e) { toast(e.message, true); }
   });
-  return h('main.wrap', null, h('h1', null, 'System'), top, statsCard(), h('div.grid', null, screensCard(), homeCard(), panelCard, h('section.card', null, lockSettings()), netBox, updCard, about));
+  if (part) root.classList.add('deep');
+  put(root, h('h1', null, 'System'), menu, h('div.part', null, h('a.btn.small.back', { href: '#system' }, 'System'), h('h1', null, open[1]), open[3]()));
+  return root;
 }
 
 // ---- zużycie Raspberry Pi ----
 const svg = (tag, props) => { const el = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in props) el.setAttribute(k, props[k]); return el; };
 const size = b => b >= 2 ** 30 ? num(b / 2 ** 30) + ' GB' : Math.round(b / 2 ** 20) + ' MB';
 const num = (v, d = 1) => v.toLocaleString(lang, { maximumFractionDigits: d });
-function statsCard() {
-  const box = h('section.card', { hidden: true }, h('h2', null, 'Raspberry Pi')), up = h('p.dim'), tiles = h('div.stats'), table = h('tbody'), head = h('tr');
+function statsCard(seen) {
+  const box = h('section.card', { hidden: true }), up = h('p.dim'), tiles = h('div.stats'), table = h('tbody'), head = h('tr');
   const hourly = h('details', null, h('summary', null, tr('Największe wartości godzina po godzinie')), h('div.scroll', null, h('table.hours', null, h('thead', null, head), table)));
   box.append(up, tiles, hourly);
   // Kolejne części tej samej całości mają wspólną oś czasu, więc wskazanie chwili na jednej pokazuje ją na wszystkich.
@@ -1344,8 +1372,8 @@ function statsCard() {
     put(table, [...rows.values()].map(r => h('tr', null, h('th', { scope: 'row' }, r[0]), r.slice(1).map((v, c) => h('td', null, v < 0 ? '–' : say(v, shown[c].unit))))));
   };
   const load = async () => {
-    if (tab !== 'system' || data && !box.isConnected) return;
-    try { if (at === null && !document.hidden) { data = await api('GET', 'stats'); draw(); } } catch (e) { /* ponowi się za chwilę */ }
+    if (!box.isConnected) return;
+    try { if (at === null && !document.hidden) { data = await api('GET', 'stats'); draw(); seen(data); } } catch (e) { /* ponowi się za chwilę */ }
     setTimeout(load, 10000);
   };
   const draw = () => {
@@ -1365,7 +1393,7 @@ function statsCard() {
 // ---- podpięte ekrany ----
 // Ekranu na GPIO nie da się wykryć, więc model wybiera się z listy, a zmiany widać na nim po chwili.
 function screensCard() {
-  const box = h('section.card', null, h('h2', null, tr('Podpięte ekrany')), h('p.dim', null, tr('Panel USB pojawia się tu sam. Ekran na złączu GPIO trzeba wybrać z listy, bo nie potrafi się przedstawić.'))), body = h('div.col');
+  const box = h('section.card', null, h('p.dim', null, tr('Panel USB pojawia się tu sam. Ekran na złączu GPIO trzeba wybrać z listy, bo nie potrafi się przedstawić.'))), body = h('div.col');
   box.append(body);
   let data, drawn = '', adding = false, polling;
   const load = async () => {
@@ -1426,7 +1454,7 @@ function screensCard() {
 
 // ---- panele w domu ----
 function homeCard() {
-  const box = h('section.card', null, h('h2', null, tr('Panele w domu'))), body = h('div.col');
+  const box = h('section.card'), body = h('div.col');
   box.append(body);
   let drawn = '', asking = '', timer;
   const name = h('input', { maxlength: 30, value: cfg.home.name, placeholder: tr('np. Kuchnia') });

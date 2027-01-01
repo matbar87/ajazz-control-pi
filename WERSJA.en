@@ -1,4 +1,5 @@
 2.1.4
+- The System tab is split into sections. The list shows the state of each one, and a tap opens its settings.
 - When the panel stops answering on USB, the system resets it, and if that does not help, restarts the USB port. Before, you had to unplug it and plug it in again.
 - System shows the use of the processor, memory and card and the temperature of the Raspberry Pi, with charts of the last 24 hours.
 - Add to layout: you now choose the page or subpage first, and see how many free keys each one has.
