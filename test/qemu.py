@@ -73,7 +73,7 @@ class Pi:
         self.name, self.pid, self.eth, self.zero2 = name, pid, eth, zero2
         self.tty = "ttyAMA0" if zero2 else "ttyAMA1"; self.dir = f"{WORK}/{name}"; shutil.rmtree(self.dir, ignore_errors=True); os.makedirs(self.dir)
         self.card, self.q, self.tryboot = self.dir + "/karta.img", None, False
-        with zipfile.ZipFile(f"{ROOT}/dist/klikaros-{version}.img.zip") as z: z.extract(z.namelist()[0], self.dir); os.rename(f"{self.dir}/{z.namelist()[0]}", self.card)
+        with zipfile.ZipFile(next(n for n in (f"{ROOT}/dist/{x}-{version}.img.zip" for x in ("klikaros", "ajazz-control-pi")) if os.path.exists(n))) as z: z.extract(z.namelist()[0], self.dir); os.rename(f"{self.dir}/{z.namelist()[0]}", self.card)
         os.truncate(self.card, 512 << 20)
         n = 1 + sum(map(ord, name)) % 60
         self.web, self.panel, self.log = 20000 + n * 10, 20001 + n * 10, ""
@@ -205,6 +205,7 @@ def release(version, change=None, base="1.0.1"):
             if change: b = change(m.name, b)
             m.size = len(b); dst.addfile(m, io.BytesIO(b))
     with open(f"{d}/WERSJA", "w") as f: f.write(f"{version}\n- Nowość\n\n1.0.0\n- Dawne\n")
+    with open(f"{d}/WERSJA.en", "w") as f: f.write(f"{version}\n- News\n\n1.0.0\n- Old\n")
     subprocess.run(["go", "run", "./cmd/wydanie", "system", f"{d}/WERSJA", out, d], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
     p = f"/{REPO}/releases/download/v{version}/"
     for f in os.listdir(d): Hub.files[p + f] = open(f"{d}/{f}", "rb").read()

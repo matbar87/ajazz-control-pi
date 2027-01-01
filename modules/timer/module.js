@@ -25,7 +25,7 @@ function tick() {
       status: t.end ? tr('Zostało ') + span(s) : t.left ? tr('Wstrzymany, ') + span(s) : tr('Gotowy'),
       actions: [{ id: 'toggle', label: tr('Start lub wyzeruj') }, { id: 'pause', label: tr('Start lub pauza') }, { id: 'step', label: tr('Ustaw inny czas') }, { id: 'plus', label: tr('Dodaj minutę') }, { id: 'reset', label: tr('Wyzeruj') }] });
   }
-  if (own.end && own.end <= now) { own.end = 0; alert({ icon: 'timer', big: tr('Koniec'), text: own.name }); }
+  if (own.end && own.end <= now) { own.end = 0; alert({ icon: 'timer', big: tr('Koniec'), text: tr('Minutnik') }); }
   const o = own.end ? Math.ceil((own.end - now) / 1000) : own.min * 60 + own.sec;
   out.push({ id: own.id, name: own.name, kind: 'timer', icon: 'timer', state: own.end ? 'on' : 'info', big: span(o), label: tr('Minutnik'), dial: own.min * 60 + own.sec || 60, detail: tr('minutnik ustawiany na panelu'),
     status: own.end ? tr('Zostało ') + span(o) : tr`Ustawione ${span(o)}`,

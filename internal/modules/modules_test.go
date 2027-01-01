@@ -752,7 +752,7 @@ func TestKnobTimer(t *testing.T) {
 	r.until("herbata", func() bool { return r.ent("timer:t.Herbata").Big == "4:00" })
 	r.do(id, "start", "1")
 	r.until("koniec", func() bool { return r.ent(id).State == "info" })
-	if !r.alerted("Własny minutnik") {
+	if !r.alerted("Minutnik") {
 		t.Error("brak powiadomienia")
 	}
 }

@@ -67,11 +67,11 @@ func TestLock(t *testing.T) {
 
 	// Przypomnienie widać i można je zamknąć bez odblokowania.
 	e.Alert(Alert{Icon: "timer", Big: "0:00", Text: "Koniec"})
-	if l := e.View().Looks; l[1].Big != "0:00" {
+	if l := e.View().Looks; l[1].Big != "Koniec" || l[2].Big != "0:00" {
 		t.Errorf("przypomnienie: %+v", l)
 	}
 	e.tap(panel.Key, 5)
-	if v := e.View(); !v.Locked || v.Looks[1].Big == "0:00" || v.Looks[0].Icon == "lock" {
+	if v := e.View(); !v.Locked || v.Looks[2].Big == "0:00" || v.Looks[0].Icon == "lock" {
 		t.Errorf("po przypomnieniu: %+v", v)
 	}
 

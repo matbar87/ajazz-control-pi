@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -28,6 +29,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/matbar87/klikaros/internal/lang"
 	"github.com/matbar87/klikaros/internal/render"
 
 	"github.com/matbar87/klikaros/internal/config"
@@ -243,6 +245,43 @@ func TestForeignPages(t *testing.T) {
 	if got := do("POST", "ajazz.local", ""); got != 403 {
 		t.Errorf("POST bez nagłówka: %d", got)
 	}
+}
+
+// Zmiana języka tłumaczy to, co system nazwał sam, a zostawia nazwy użytkownika.
+func TestLanguage(t *testing.T) {
+	r := newRig(t, "127.0.0.1:0")
+	c := r.enter()
+	l := r.s.Cfg.Get().Layout
+	l.Pages = append(l.Pages, config.Page{ID: "moja", Name: "Ogród"})
+	l.Pages[0].Keys[0] = &config.Key{Entity: "core:date", Name: "Data"}
+	r.call(c, "PUT", "/api/layout", l, 200)
+	defer lang.Set(lang.PL)
+	look := func(want ...string) {
+		t.Helper()
+		cf := r.call(c, "GET", "/api/config", nil, 200)
+		got := []string{cf["lang"].(string)}
+		for _, p := range cf["layout"].(map[string]any)["pages"].([]any) {
+			got = append(got, p.(map[string]any)["name"].(string))
+		}
+		for _, x := range r.s.Engine.Entities() {
+			if x.ID == "core:date" {
+				got = append(got, x.Name)
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%q zamiast %q", got, want)
+		}
+	}
+	look("pl", "Dom", "Ogród", "Data")
+	r.call(c, "PUT", "/api/lang", map[string]any{"lang": "en"}, 200)
+	look("en", "Home", "Ogród", "Date")
+	if e := r.call(c, "PUT", "/api/layout", config.Layout{}, 400); !strings.Contains(fmt.Sprint(e), "page") {
+		t.Errorf("błąd nie po angielsku: %v", e)
+	}
+	r.call(c, "PUT", "/api/lang", map[string]any{"lang": "de"}, 400)
+	r.call(c, "PUT", "/api/lang", map[string]any{"lang": "pl"}, 200)
+	look("pl", "Dom", "Ogród", "Data")
+	r.call(browser(), "PUT", "/api/lang", map[string]any{"lang": "en"}, 401)
 }
 
 func TestLayoutAndBackup(t *testing.T) {

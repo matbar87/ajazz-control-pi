@@ -517,7 +517,14 @@ type Alert struct {
 func (e *Engine) Alert(a Alert) {
 	l := Looks{{Icon: a.Icon}, {Big: a.Big}}
 	row := 3
-	for _, w := range strings.Fields(a.Text) { // tekst zajmuje dolne trzy klawisze
+	words := strings.Fields(a.Text)
+	if n := len([]rune(a.Text)); n <= 20 { // krótki mieści się obok ikony: „Minutnik”, „Koniec”
+		l[1], l[2], words = render.Look{Text: a.Text}, render.Look{Big: a.Big}, nil
+		if n <= 9 {
+			l[1] = render.Look{Big: a.Text}
+		}
+	}
+	for _, w := range words { // dłuższy zajmuje dolne trzy klawisze
 		switch {
 		case l[row].Big == "":
 			l[row].Big = w
