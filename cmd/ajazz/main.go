@@ -31,6 +31,7 @@ import (
 	"github.com/matbar87/klikaros/internal/netcfg"
 	"github.com/matbar87/klikaros/internal/render"
 	"github.com/matbar87/klikaros/internal/screens"
+	"github.com/matbar87/klikaros/internal/stats"
 	"github.com/matbar87/klikaros/internal/update"
 	"github.com/matbar87/klikaros/internal/web"
 	builtin "github.com/matbar87/klikaros/modules"
@@ -113,7 +114,9 @@ func run(data, bootDir string, port int, pi bool, logs *ring) error {
 		}
 	}
 	h := &health{data: data, boot: boot, engine: engine, port: port}
-	srv := &web.Server{Version: version, Home: hm, Screens: scr, Cfg: cfg, Engine: engine, Modules: mgr, Boards: boards, Client: upd, Boot: boot,
+	use := stats.New(data)
+	go use.Run(ctx)
+	srv := &web.Server{Version: version, Stats: use, Home: hm, Screens: scr, Cfg: cfg, Engine: engine, Modules: mgr, Boards: boards, Client: upd, Boot: boot,
 		Backup: &web.Backup{Cfg: cfg, Modules: mgr}, Log: logs.String, Takeover: take.set, Console: console, Prepare: h.remember, Failed: h.failed(),
 		Restart: func() {
 			mgr.StopAll()

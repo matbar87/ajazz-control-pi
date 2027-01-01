@@ -46,6 +46,8 @@ const (
 	viewRemove
 	viewGroups
 	viewDevices
+	viewPage // dodawanie i usuwanie stron
+	viewPageRemove
 )
 
 type editor struct {
@@ -172,8 +174,10 @@ func (e *Engine) editBack() {
 	switch ed.view {
 	case viewHome:
 		e.stopEdit()
-	case viewKey:
+	case viewKey, viewPage:
 		ed.show(viewHome)
+	case viewPageRemove:
+		ed.show(viewPage)
 	case viewGroups:
 		if e.editKey() == nil {
 			ed.show(viewHome)
@@ -213,7 +217,123 @@ func (e *Engine) flip(delta int) {
 	if ed.saver = at == n; !ed.saver {
 		e.page = at // nie goTo, bo ono kończy ustawianie
 	}
-	ed.title = time.Now().Add(overlayTime)
+	if ed.title = time.Now().Add(overlayTime); e.shape.Touch {
+		ed.title = time.Now().Add(4 * time.Second) // bez pokręteł nie da się jej przywołać
+	}
+}
+
+// addPage dodaje pustą stronę na końcu albo podstronę bieżącej strony i od razu ją otwiera.
+func (e *Engine) addPage(sub bool) func() {
+	return func() {
+		id, shape, keys, name, n := config.NewID(), e.shape, len(e.layout.Pages[0].Keys), "", 1
+		top, at := e.group(e.page)
+		parent := e.layout.Pages[top].ID
+		if sub {
+			name, n = lang.T("Podstrona ")+fmt.Sprint(at-top), at-top
+		} else {
+			at, parent = len(e.layout.Pages), ""
+			for _, p := range e.layout.Pages {
+				if p.Parent == "" {
+					n++
+				}
+			}
+			name = lang.T("Strona ") + fmt.Sprint(n)
+		}
+		e.savePages(func(l *config.Layout) error {
+			if sub {
+				t := pageOf(l, parent)
+				if t == nil || t.Parent != "" {
+					return errors.New(lang.T("tej strony już nie ma"))
+				}
+				// Na pierwszej stronie przyciski zostają przy zmianie stron, bo inaczej nie byłoby z niej wyjścia.
+				if n == 1 && e.shape.Rounds > 0 && l.Pages[0].ID != parent && t.Rounds[left] == nil && t.Rounds[right] == nil {
+					t.Rounds[left], t.Rounds[right] = turner("subprev"), turner("subnext")
+				}
+			}
+			l.Pages = slices.Insert(slices.Clone(l.Pages), min(at, len(l.Pages)), config.Page{ID: id, Name: name, Parent: parent, Keys: make([]*config.Key, keys)})
+			l.Ways(shape)
+			return nil
+		}, id)
+	}
+}
+
+func turner(do string) *config.Control {
+	return &config.Control{Press: &config.Action{Entity: "core:nav", Do: do}}
+}
+
+func turns(c *config.Control, do string) bool {
+	return c != nil && c.Press != nil && *c.Press == *turner(do).Press
+}
+
+// unturn oddaje lewy i prawy przycisk, które przełączały podstrony; inne ich ustawienia zostają.
+func unturn(p *config.Page) {
+	if !turns(p.Rounds[left], "subprev") || !turns(p.Rounds[right], "subnext") {
+		return
+	}
+	for i, do := range map[int]string{left: "prev", right: "next"} {
+		c := *p.Rounds[i]
+		if c.Press = nil; c == (config.Control{}) {
+			p.Rounds[i] = nil
+			continue
+		}
+		c.Press = turner(do).Press
+		p.Rounds[i] = &c
+	}
+}
+
+// canRemove: jedna zwykła strona musi zostać.
+func (e *Engine) canRemove() bool {
+	from, to := e.group(e.page)
+	return from != e.page || to-from < len(e.layout.Pages)
+}
+
+// removePage usuwa bieżącą stronę razem z podstronami.
+func (e *Engine) removePage() {
+	if !e.canRemove() {
+		e.edit.show(viewHome)
+		return
+	}
+	first := e.layout.Pages[0].ID
+	id, top := e.layout.Pages[e.page].ID, e.layout.Pages[e.page].Parent
+	next := top
+	if from, to := e.group(e.page); top == "" {
+		if next = e.layout.Pages[0].ID; from == 0 {
+			next = e.layout.Pages[to].ID
+		} else {
+			before, _ := e.group(from - 1)
+			next = e.layout.Pages[before].ID
+		}
+	}
+	e.savePages(func(l *config.Layout) error {
+		rest := slices.DeleteFunc(slices.Clone(l.Pages), func(p config.Page) bool { return p.ID == id || p.Parent == id })
+		if len(rest) == 0 {
+			return errors.New(lang.T("tej strony już nie ma"))
+		}
+		l.Pages = rest
+		// Strona bez podstron nie może zostać z przyciskami, które je przełączają.
+		if t := pageOf(l, top); t != nil && !slices.ContainsFunc(rest, func(p config.Page) bool { return p.Parent == top }) {
+			unturn(t)
+		}
+		if l.Pages[0].ID != first { // z pierwszej strony musi być wyjście
+			unturn(&l.Pages[0])
+		}
+		return nil
+	}, next)
+}
+
+// savePages zapisuje zmianę stron i pokazuje stronę open.
+func (e *Engine) savePages(change func(*config.Layout) error, open string) {
+	at := e.layout.Pages[e.page].ID
+	e.saveLayout(change)
+	if !e.edit.bad {
+		at, e.edit.saver = open, false
+	}
+	e.page = max(slices.IndexFunc(e.layout.Pages, func(p config.Page) bool { return p.ID == at }), 0)
+	e.refreshCore()
+	e.edit.show(viewHome)
+	if !e.edit.bad {
+		e.edit.title = time.Now().Add(editIdle)
+	}
 }
 
 // editInput obsługuje panel podczas ustawiania; wymaga trzymania mu.
@@ -222,7 +342,8 @@ func (e *Engine) editInput(ev panel.Event) {
 	defer e.touch()
 	now := time.Now()
 	home := ed.view == viewHome || ed.view == viewMove
-	if ed.bad || home && now.Before(ed.title) && ev.Kind == panel.Key { // klawiszy jeszcze nie widać
+	shown := now.Before(ed.title)
+	if ed.bad || home && shown && ev.Kind == panel.Key { // klawiszy jeszcze nie widać
 		ed.title, ed.bad = time.Time{}, false
 		if home && ev.Kind == panel.Key {
 			switch slot := e.shape.Slot(ev.Index); {
@@ -231,6 +352,8 @@ func (e *Engine) editInput(ev panel.Event) {
 			case slot == nextKey && e.shape.Rounds == 0: // bez okrągłych przycisków strony zmienia się stąd
 				e.flip(1)
 				ed.title = now.Add(editIdle)
+			case slot == 0 && ed.view == viewHome:
+				ed.show(viewPage)
 			}
 		}
 		return
@@ -244,8 +367,10 @@ func (e *Engine) editInput(ev panel.Event) {
 		e.flip(ev.Delta)
 	case home && ev.Kind == panel.Round:
 		e.flip(1)
-	case home && ev.Kind != panel.Key:
-		ed.title = time.Time{}
+	case home && ev.Kind != panel.Key: // pokrętło chowa i przywołuje planszę z nazwą strony
+		if ed.title = now.Add(editIdle); shown {
+			ed.title = time.Time{}
+		}
 	case ed.view == viewMove:
 		e.moveTo(ev.Index)
 		ed.show(viewHome)
@@ -314,6 +439,9 @@ func (e *Engine) editTiles() []tile {
 	if ed.view == viewDevices {
 		return e.editDevices()
 	}
+	if ed.view == viewPage || ed.view == viewPageRemove {
+		return e.editPages()
+	}
 	if k == nil {
 		return nil
 	}
@@ -379,6 +507,28 @@ func (e *Engine) editTiles() []tile {
 			{look: render.Look{State: "info", Icon: "trash", Label: lang.T("Usuń"), Bg: "#A3211B", Fg: "#FFFFFF"}, do: func() { e.setKey(nil); ed.show(viewHome) }}}
 	}
 	return nil
+}
+
+// editPages to kafelki do dodawania i usuwania stron.
+func (e *Engine) editPages() []tile {
+	ed := e.edit
+	if ed.view == viewPageRemove && !ed.saver {
+		ask := lang.T("Usunąć tę stronę?")
+		if from, to := e.group(e.page); from == e.page && to-from > 1 {
+			ask = lang.T("Usunąć z podstronami?")
+		}
+		return []tile{{look: render.Look{State: "info", Text: e.pageName(e.page)}}, {look: render.Look{State: "info", Text: ask}}, {},
+			{look: render.Look{State: "info", Icon: "trash", Label: lang.T("Usuń"), Bg: "#A3211B", Fg: "#FFFFFF"}, do: e.removePage}}
+	}
+	out := []tile{{look: render.Look{State: "info", Text: lang.T("Dodaj stronę")}, do: e.addPage(false)}}
+	if ed.saver {
+		return out
+	}
+	out = append(out, tile{look: render.Look{State: "info", Text: lang.T("Dodaj podstronę")}, do: e.addPage(true)})
+	if e.canRemove() {
+		out = append(out, tile{look: render.Look{State: "info", Icon: "trash", Label: lang.T("Usuń stronę")}, do: func() { ed.show(viewPageRemove) }})
+	}
+	return out
 }
 
 // groupOf to moduł albo rodzaj wbudowanego urządzenia.
@@ -565,7 +715,11 @@ func (e *Engine) editTitle() Looks {
 	case e.plain():
 		how = lang.T("naciśnij obok: inna strona")
 	}
-	return Looks{{State: "nav", Icon: "key", Label: lang.T("Ustawianie")}, {State: "info", Text: name, Label: fmt.Sprintf("%d z %d", at, n)}, {State: "info", Text: what},
+	first := render.Look{State: "nav", Icon: "plus", Label: lang.T("Strony")}
+	if e.edit.view == viewMove {
+		first.Icon, first.Label = "key", lang.T("Ustawianie")
+	}
+	return Looks{first, {State: "info", Text: name, Label: fmt.Sprintf("%d z %d", at, n)}, {State: "info", Text: what},
 		back(lang.T("Zakończ")), {State: "info", Text: how}, {State: "nav", Icon: "next", Label: lang.T("Strona")}}
 }
 

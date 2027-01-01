@@ -133,7 +133,7 @@ Panel o nazwie „Kuchnia” otwiera się pod `http://klikaros-kuchnia.local`, a
 - **Blokada panelu** pod klawiszem z kłódką: widać wygaszacz, a klawisze i pokrętła nic nie robią, poza powiększaniem okładki. Odblokowuje
   naciśnięcie czterech klawiszy po kolei, według numerów pokazanych na panelu albo własnego kodu. Zapomniany kod nie
   przeszkadza, bo panel odblokujesz też w przeglądarce.
-- **Ustawianie na samym panelu:** przytrzymaj środkowy okrągły przycisk przez 2 sekundy, a potem naciśnij klawisz. Na ekranie bez przycisków przytrzymaj pusty klawisz.
+- **Ustawianie na samym panelu:** przytrzymaj środkowy okrągły przycisk przez 2 sekundy, a potem naciśnij klawisz. Na ekranie bez przycisków przytrzymaj pusty klawisz. Na planszy z nazwą strony klawisz „Strony” dodaje i usuwa strony oraz podstrony.
   Na wolnym wybierasz moduł i urządzenie, a zajęty możesz zmienić, przenieść, usunąć albo ustawić jego działanie i wygląd.
   Każdy wybór zapisuje się od razu. Lewy dolny klawisz i lewy przycisk cofają, a pokrętła przewijają strony.
 - **Ekran sterowania:** przytrzymaj klawisz urządzenia. Pokrętła zmieniają wtedy to, co widać w górnym rzędzie, na przykład

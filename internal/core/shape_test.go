@@ -172,7 +172,7 @@ func TestKeysOnly(t *testing.T) {
 			x.Input(panel.Event{Kind: panel.Key, Index: empty, Down: true})
 			until(t, "ustawianie", func() bool { return x.View().Editing })
 			x.Input(panel.Event{Kind: panel.Key, Index: empty})
-			press(0) // zdejmuje planszę
+			press(1) // zdejmuje planszę
 			press(1)
 			tap("m")
 			tap("Lampa")
@@ -192,6 +192,27 @@ func TestKeysOnly(t *testing.T) {
 				tap("Zakończ")
 			}
 			until(t, "koniec", func() bool { return !x.View().Editing })
+
+			// Z nowej strony da się wyjść, a na ekranie z samymi klawiszami służą do tego klawisze.
+			x.mu.Lock()
+			x.startEdit()
+			x.mu.Unlock()
+			tap("Strony")
+			press(see(t, x, "nowa strona", func(l render.Look) bool { return l.Text == "Dodaj stronę" }))
+			tap("Zakończ")
+			was := x.View().Page
+			if k := x.layout.Pages[x.page].Keys[sh.Back()]; (k != nil) != x.plain() && !sh.Touch || sh.Touch && k != nil {
+				t.Errorf("wyjście z nowej strony: %+v", k)
+			}
+			if sh.Touch {
+				x.Input(panel.Event{Kind: panel.Swipe, Delta: 1})
+			} else {
+				press(sh.Next())
+			}
+			until(t, "wyjście z nowej strony", func() bool { v := x.View(); return !v.Editing && v.Page != was })
+			x.mu.Lock()
+			x.goTo(0)
+			x.mu.Unlock()
 
 			// Własny kod i kod losowy.
 			x.mu.Lock()

@@ -541,7 +541,7 @@ func TestEditOnPanel(t *testing.T) {
 	if l := e.View().Looks; l[1].Text != "Dom" || l[1].Label != "1 z 4" || l[3].Label != "Zakończ" {
 		t.Errorf("opis: %+v", l)
 	}
-	e.press(panel.Key, 0, 0) // chowa opis, a nie otwiera klawisza, którego nie widać
+	e.press(panel.Key, 1, 0) // chowa opis, a nie otwiera klawisza, którego nie widać
 	if l := e.View().Looks; !l[0].Frame || l[3].Big != "+" {
 		t.Errorf("widok strony: %+v", l)
 	}
@@ -618,7 +618,7 @@ func TestEditOnPanel(t *testing.T) {
 	for range 2 { // wygaszacz jest za ostatnią stroną i nie ma poleceń
 		turn(1)
 	}
-	e.press(panel.Key, 0, 0)
+	e.press(panel.Key, 1, 0)
 	e.press(panel.Key, 0, 0)
 	if l := e.View().Looks; slices.ContainsFunc(l[:], func(l render.Look) bool { return l.Label == "Działanie" }) {
 		t.Error("wygaszacz nie wykonuje poleceń")
@@ -632,6 +632,121 @@ func TestEditOnPanel(t *testing.T) {
 	e.press(panel.Round, big, 0) // środkowy kończy z każdego miejsca
 	if e.View().Editing || len(m.take()) != 0 {
 		t.Error("ustawianie wykonało polecenie albo się nie skończyło")
+	}
+}
+
+// Strony i podstrony dodaje się i usuwa z planszy z nazwą strony.
+func TestEditPages(t *testing.T) {
+	e, _, _ := setup(t, true)
+	pages := func() (out string) {
+		for _, p := range e.Cfg.Get().Pages {
+			out += p.Name
+			if p.Parent != "" {
+				out += "^"
+			}
+			if p.Rounds[left] != nil {
+				out += "*"
+			}
+			out += ","
+		}
+		return
+	}
+	tap := func(name string) {
+		t.Helper()
+		for i, l := range e.View().Looks {
+			if l.Label == name || l.Text == name {
+				e.press(panel.Key, i, 0)
+				return
+			}
+		}
+		t.Fatalf("nie widać kafelka %q: %+v", name, e.View().Looks)
+	}
+	check := func(name, want string) {
+		t.Helper()
+		if l := e.View().Looks; l[1].Text != name || l[0].Label != "Strony" {
+			t.Errorf("plansza: %+v, powinno być %s", l, name)
+		}
+		if got := pages(); got != want {
+			t.Errorf("strony: %s, powinno być %s", got, want)
+		}
+	}
+	old := pages()
+	if old != "Dom,Dwa,Trzy," {
+		t.Fatal(old)
+	}
+	if err := e.Do(config.Action{Entity: "core:panel", Do: "setup"}); err != nil {
+		t.Fatal(err)
+	}
+	tap("Strony")
+	tap("Dodaj stronę")
+	check("Strona 4", old+"Strona 4,")
+	tap("Strony")
+	tap("Dodaj podstronę")
+	check("Strona 4 › Podstrona 1", old+"Strona 4*,Podstrona 1^,")
+	tap("Strony")
+	tap("Dodaj podstronę") // z podstrony dodaje kolejną obok niej
+	check("Strona 4 › Podstrona 2", old+"Strona 4*,Podstrona 1^,Podstrona 2^,")
+	e.press(panel.Key, 1, 0) // chowa planszę
+	if l := e.View().Looks; l[0].Big != "+" {
+		t.Errorf("pusta podstrona: %+v", l)
+	}
+	e.press(panel.Knob, big, 0) // i przywołuje
+	tap("Strony")
+	tap("Usuń stronę")
+	tap("Wstecz")
+	tap("Usuń stronę")
+	tap("Usuń")
+	check("Strona 4", old+"Strona 4*,Podstrona 1^,")
+	tap("Strony")
+	tap("Usuń stronę")
+	if l := e.View().Looks; l[1].Text != "Usunąć z podstronami?" {
+		t.Errorf("pytanie: %+v", l)
+	}
+	tap("Usuń")
+	check("Trzy", old)
+	e.Input(panel.Event{Kind: panel.Turn, Index: big, Delta: 1}) // wygaszacz
+	tap("Strony")
+	tap("Dodaj stronę")
+	check("Strona 4", old+"Strona 4,")
+	for range 3 { // ostatniej strony usunąć się nie da
+		tap("Strony")
+		tap("Usuń stronę")
+		tap("Usuń")
+	}
+	tap("Strony")
+	if l := e.View().Looks; pages() != "Dom," || slices.ContainsFunc(l[:], func(l render.Look) bool { return l.Label == "Usuń stronę" }) {
+		t.Errorf("ostatnia strona: %s %+v", pages(), l)
+	}
+	set := func(f func(*config.Config)) {
+		if err := e.Cfg.Update(func(c *config.Config) error { f(c); return nil }); err != nil {
+			t.Fatal(err)
+		}
+		e.Reload()
+	}
+	tap("Dodaj podstronę") // pierwsza strona zachowuje swoje przyciski
+	check("Dom › Podstrona 1", "Dom,Podstrona 1^,")
+	tap("Strony")
+	tap("Usuń stronę")
+	tap("Usuń")
+	check("Dom", "Dom,")
+
+	// Po usunięciu pierwszej strony następna musi mieć wyjście, a przytrzymanie przycisku zostaje.
+	tap("Strony")
+	tap("Dodaj stronę")
+	tap("Strony")
+	tap("Dodaj podstronę")
+	check("Strona 2 › Podstrona 1", "Dom,Strona 2*,Podstrona 1^,")
+	set(func(c *config.Config) {
+		c.Pages[1].Rounds[left].Hold = &config.Action{Entity: "core:lights", Do: "run"}
+	})
+	for e.View().Looks[1].Text != "Dom" {
+		e.Input(panel.Event{Kind: panel.Turn, Index: big, Delta: 1})
+	}
+	tap("Strony")
+	tap("Usuń stronę")
+	tap("Usuń")
+	if r := e.Cfg.Get().Pages[0].Rounds; r[right] != nil || r[left] == nil || r[left].Hold == nil || r[left].Press.Do != "prev" {
+		t.Errorf("przyciski pierwszej strony: %+v", r)
 	}
 }
 
@@ -650,7 +765,7 @@ func TestEditSurvivesChanges(t *testing.T) {
 		if v := e.View(); !v.Editing || v.Asleep {
 			t.Fatalf("ustawianie się nie utrzymało: %+v", v)
 		}
-		e.press(panel.Key, 0, 0) // chowa opis
+		e.press(panel.Key, 1, 0) // chowa opis
 	}
 	set := func(f func(*config.Config)) {
 		t.Helper()

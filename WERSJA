@@ -1,3 +1,10 @@
+2.1.4
+- Gdy panel przestanie odpowiadać na USB, system sam go resetuje, a jeśli to nie pomoże, uruchamia od nowa port USB. Wcześniej trzeba było wyjąć i włożyć wtyczkę.
+- System pokazuje zużycie procesora, pamięci i karty oraz temperaturę Raspberry Pi, na wykresach z ostatnich 24 godzin.
+- Dodaj do układu: najpierw wybierasz stronę albo podstronę. Widać, ile każda ma wolnych klawiszy.
+- Strony i podstrony dodasz i usuniesz też na samym panelu: włącz ustawianie klawiszy i naciśnij „Strony”. Planszę z nazwą strony przywołuje naciśnięcie pokrętła.
+- Xiaomi: czujnik dodany od nowa, który jest na koncie dwa razy, pokazuje bieżące odczyty na starym klawiszu. Przy milczącym czujniku widać, co odpowiada konto. Wymaga modułu Xiaomi 1.3.3, który aktualizuje się sam.
+
 2.1.3
 - Wygaszacz: dużą okładkę otworzysz i zamkniesz także na zablokowanym panelu. Reszta klawiszy i pokrętła dalej wymagają odblokowania.
 - Czujniki Xiaomi podłączone przez bramkę, na przykład w kamerze, pokazują odczyty z konta Xiaomi, więc nie muszą być w zasięgu panelu. Wymaga modułu Xiaomi 1.3.2, który aktualizuje się sam.

@@ -161,10 +161,16 @@ func New(rw io.ReadWriteCloser, rev Revision) *Panel {
 	go func() {
 		t := time.NewTicker(10 * time.Second)
 		defer t.Stop()
+		bad := 0
 		for {
 			select {
 			case <-t.C:
-				_ = p.command("CONNECT")
+				if bad++; p.command("CONNECT") == nil {
+					bad = 0
+				}
+				if bad == 2 { // panel nie odpowiada, więc trzeba go otworzyć od nowa
+					p.Close()
+				}
 			case <-p.closed:
 				return
 			}
@@ -207,8 +213,10 @@ func (p *Panel) Init(brightness int) error {
 		if i > 0 {
 			time.Sleep(500 * time.Millisecond)
 		}
-		if err := errors.Join(p.command("DIS"), p.SetBrightness(brightness), p.Clear()); err != nil {
-			return err
+		for _, do := range []func() error{func() error { return p.command("DIS") }, func() error { return p.SetBrightness(brightness) }, p.Clear} {
+			if err := do(); err != nil { // zawieszony panel odpowiada błędem dopiero po kilku sekundach, więc dalej nie ma sensu
+				return err
+			}
 		}
 	}
 	return nil

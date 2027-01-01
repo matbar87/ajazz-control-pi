@@ -34,6 +34,7 @@ import (
 	"github.com/matbar87/klikaros/internal/panel"
 	"github.com/matbar87/klikaros/internal/render"
 	"github.com/matbar87/klikaros/internal/screens"
+	"github.com/matbar87/klikaros/internal/stats"
 	"github.com/matbar87/klikaros/internal/update"
 )
 
@@ -57,6 +58,7 @@ type Server struct {
 	Takeover  func(who string, l *core.Looks)
 	Secured   func()                      // po ustawieniu hasła do konfiguratora
 	CardPass  string                      // hasło z pliku na karcie, gdy panel nie może pokazać kodu
+	Stats     *stats.Log                  // zużycie Raspberry Pi; nil, gdy nikt nie mierzy
 	Diagnosis func() (why, report string) // opis problemu z panelem
 	Console   func(string)                // wypis na podłączony monitor
 	Failed    string                      // wersja, która się nie sprawdziła i została wycofana
@@ -634,6 +636,12 @@ func (s *Server) private(m *http.ServeMux) {
 			}
 		}
 		return v, nil
+	})
+	get("/api/stats", func(*http.Request) (any, error) {
+		if s.Stats == nil {
+			return stats.View{}, nil
+		}
+		return s.Stats.View(), nil
 	})
 	post("/api/wifi/scan", func(r *http.Request) (any, error) {
 		if s.Net == nil {

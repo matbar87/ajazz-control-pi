@@ -157,3 +157,75 @@ func TestScreens(t *testing.T) {
 	m.Kick()
 	until(t, "usunięty", func() bool { return e.Screen(g.ID) == nil })
 }
+
+// Panel, który nie odpowiada albo zniknął, jest resetowany, a potem podłączany od nowa, coraz rzadziej.
+func TestMend(t *testing.T) {
+	cfg, err := config.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := New(cfg, core.New(cfg))
+	did, alone := "", true
+	m.fix = repair{func(s string) error { did += "r" + s + " "; return nil }, func(s string) error { did += "p" + s + " "; return errors.New("nie") }, func(string) bool { return alone }}
+	rev, _ := panel.RevisionFor(0x0300, 0x3002)
+	usb := []panel.Found{{Rev: rev, Known: true, Dev: "a", USB: "1-1"}}
+	hung := true
+	var d *device
+	m.find = func() ([]panel.Found, error) { return usb, nil }
+	m.usb = func(f panel.Found, _ int) (panel.Device, error) {
+		if hung {
+			return nil, errors.New("czas minął")
+		}
+		d = &device{name: f.Dev, ev: make(chan panel.Event)}
+		return d, nil
+	}
+	c := cfg.Get()
+	now := time.Now()
+	after := func(pause time.Duration, want string) {
+		t.Helper()
+		did, now = "", now.Add(pause)
+		m.mend(usb, now)
+		if did != want {
+			t.Errorf("po %v: %q, powinno być %q", pause, did, want)
+		}
+	}
+	m.checkUSB(&c)
+	now = now.Add(time.Second)
+	after(0, "")
+	after(4*time.Second, "r1-1 ")
+	after(5*time.Second, "")
+	after(5*time.Second, "p1-1 ")
+	usb = nil // zniknął całkiem
+	after(30*time.Second, "p1-1 ")
+	after(time.Minute, "p1-1 ")
+	after(time.Minute, "")
+	alone = false // obok jest karta sieciowa, której nie wolno odłączyć
+	after(4*time.Minute, "")
+	after(time.Hour, "")
+	usb = []panel.Found{{Rev: rev, Known: true, Dev: "a", USB: "1-1"}}
+	after(time.Hour, "r1-1 ")
+	after(time.Hour, "r1-1 ")
+	alone, hung = true, false
+	m.checkUSB(&c)
+	until(t, "panel wrócił", func() bool { return m.Engine.View().Panel == "a" })
+	after(time.Second, "")
+	after(time.Minute, "")
+	d.Close() // krótko działał, więc próby liczą się dalej
+	until(t, "panel zniknął", func() bool { return !m.working("1-1") })
+	after(0, "")
+	after(4*time.Second, "r1-1 ")
+	after(5*time.Minute, "p1-1 ")
+	m.checkUSB(&c)
+	after(time.Second, "")
+	after(time.Hour, "")
+	d.Close()
+	until(t, "panel zniknął", func() bool { return !m.working("1-1") })
+	after(0, "")
+	after(4*time.Second, "r1-1 ") // liczy od początku
+	usb[0].USB = "1-2"
+	m.checkUSB(&c) // przełożony do innego gniazda
+	if m.lost["1-1"] != nil {
+		t.Error("stare gniazdo dalej jest naprawiane")
+	}
+	d.Close()
+}

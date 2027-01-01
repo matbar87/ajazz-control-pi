@@ -374,15 +374,15 @@ class Internet(Web):
         self.reply(base64.b64encode(rc4(json.dumps({"code": 0, "message": "ok", "result": r}).encode())))
     def mi_call(self, region, path, a):
         if region == MI.get("broken") and "device_list" in path: raise ConnectionError("awaria regionu")
-        if path in ("/home/device_list",): return {"list": [{k: v for k, v in d.items() if k != "v"} for d in MI["devices"][:2]] if region == "de" else []}
+        if path in ("/home/device_list",): return {"list": [{k: v for k, v in d.items() if k not in ("v", "source")} for d in MI["devices"][:2]] if region == "de" else []}
         if path == "/v2/homeroom/gethome": return {"homelist": [{"id": "55", "uid": 777, "name": "Dom"}] if region == "de" else []}
-        if path == "/v2/home/home_device_list": return {"device_info": [{k: v for k, v in d.items() if k != "v"} for d in MI["devices"][1:]]}
+        if path == "/v2/home/home_device_list": return {"device_info": [{k: v for k, v in d.items() if k not in ("v", "source")} for d in MI["devices"][1:]]}
         if path == "/v2/device/blt_get_beaconkey" and a["did"] not in [d["did"] for d in MI["devices"]]: raise ConnectionError("nie ma takiego czujnika")
         if path == "/v2/device/blt_get_beaconkey": return {"beaconkey": MI.get("bkey") or "e9ea895fac7cca6d30532432a516f3a8"}
         if path == "/user/get_user_device_data": note("xiaomi historia", a["did"], a["key"]); return MI.get("hub", {}).get(a["did"], {}).get(a["key"], [])
         out = []
         for p in a["params"] if isinstance(a["params"], list) else [a["params"]]:
-            d = next(x for x in MI["devices"] if x["did"] == p["did"]); note("xiaomi chmura", path, json.dumps(p)); out.append(mi_exec(d, path.split("miotspec/")[1].replace("prop/", ""), p))
+            d = next(x for x in MI["devices"] if x["did"] == p["did"]); note("xiaomi chmura", path, json.dumps(p)); out.append({"did": p["did"], "siid": p["siid"], "piid": p["piid"], "code": -704042011} if d.get("source", 0) > a.get("datasource", 0) else mi_exec(d, path.split("miotspec/")[1].replace("prop/", ""), p))
         return out[0] if path.endswith("action") else out
     def song(self, t): return {"name": t, "uri": "spotify:track:" + t, "artists": [{"name": "Zespół"}], "album": {"images": [{"url": "https://i.scdn.co/image/" + urllib.parse.quote(t), "width": 300}]}}
     def spotify(self, m, u, q, b=""):
@@ -531,6 +531,7 @@ class Control(Web):
             elif k == "mi" and "v" in v:
                 for did, new in v["v"].items(): next(d for d in MI["devices"] if d["did"] == did)["v"].update(new)
             elif k == "mi" and "sensor" in v: MI["devices"][2].update(v["sensor"])
+            elif k == "mi" and "twin" in v: MI["devices"][3:] = v["twin"]
             elif k == "calls": STATE["calls"].clear()
             else: STATE[k].update(v)
         self.reply({})

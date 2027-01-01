@@ -1,3 +1,10 @@
+2.1.4
+- When the panel stops answering on USB, the system resets it, and if that does not help, restarts the USB port. Before, you had to unplug it and plug it in again.
+- System shows the use of the processor, memory and card and the temperature of the Raspberry Pi, with charts of the last 24 hours.
+- Add to layout: you now choose the page or subpage first, and see how many free keys each one has.
+- You can add and delete pages and subpages on the panel itself: start setting up keys and press "Pages". Press a knob to bring back the screen with the page name.
+- Xiaomi: a sensor that was added again and is on the account twice shows current readings on its old key. For a silent sensor you can see what the account answers. This needs the Xiaomi module 1.3.3, which updates by itself.
+
 2.1.3
 - Screensaver: you can open and close the large cover on a locked panel too. The other keys and the knobs still need unlocking.
 - Xiaomi sensors connected through a gateway, for example in a camera, show their readings from the Xiaomi account, so they do not have to be near the panel. This needs the Xiaomi module 1.3.2, which updates by itself.

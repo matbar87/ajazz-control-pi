@@ -16,6 +16,7 @@ type Found struct {
 	Rev      Revision
 	Known    bool   // identyfikator jest na liście obsługiwanych
 	Dev      string // np. /dev/hidraw0
+	USB      string // miejsce w USB, np. „1-1”
 	MaxPower string // prąd deklarowany przez panel, np. „500mA”
 }
 
@@ -69,7 +70,11 @@ func findIn(sys, dev string) ([]Found, error) {
 		f.Rev.Packet = packetFrom(desc)
 		if p, err := filepath.EvalSymlinks(filepath.Join(d, "device")); err == nil {
 			// …/1-1/1-1:1.0/0003:0300:3002.0001 → …/1-1
-			b, _ := os.ReadFile(filepath.Join(filepath.Dir(filepath.Dir(p)), "bMaxPower"))
+			usb := filepath.Dir(filepath.Dir(p))
+			b, _ := os.ReadFile(filepath.Join(usb, "bMaxPower"))
+			if f.USB = filepath.Base(usb); usbParent(f.USB) == "" {
+				f.USB = ""
+			}
 			f.MaxPower = strings.TrimSpace(string(b))
 		}
 		out = append(out, f)

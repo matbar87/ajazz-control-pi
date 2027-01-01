@@ -881,7 +881,7 @@ func TestXiaomi(t *testing.T) {
 	}
 	r.until("nasłuch", func() bool {
 		x := r.ent(mute)
-		return x.State == "offline" && strings.HasPrefix(x.Status, "Nasłuchuję")
+		return x.State == "offline" && (strings.HasPrefix(x.Status, "Nasłuchuję") || strings.HasPrefix(x.Status, "Konto Xiaomi nie ma"))
 	})
 	hear("\x10\x58\x5b\x05\x01\x00\x00\x00\x38\xc1\xa4")
 	r.until("słychać", func() bool { return r.ent(mute).Status == "Słychać czujnik, czekam na odczyt. Sygnał -80 dBm" })
@@ -953,6 +953,29 @@ func TestXiaomi(t *testing.T) {
 		x := r.ent(far + ".t")
 		return x.Big == "−5,1°" && strings.HasSuffix(x.Status, "bateria 91%") && r.ent(far+".h").Big == "47%"
 	})
+	// Stary wpis tego samego czujnika pokazuje odczyt bieżącego, a obcy milczący czujnik mówi, co odpowiada konto.
+	old := func(did, mac string) obj {
+		return obj{"did": did, "name": "Stary", "model": "miaomiaoce.sensor_ht.t2", "mac": mac, "isOnline": false, "v": obj{}}
+	}
+	rpc := old("blt.1.rpc", "A4:C1:38:88:88:88") // ten odpowiada dopiero, gdy chmura zapyta bramkę
+	rpc["source"], rpc["v"] = 1, obj{"2.1": 18.5, "2.2": 44, "3.1": 70}
+	fake(t, obj{"mi": obj{"twin": []obj{old("blt.1.old", "A4:C1:38:77:77:77"), old("blt.1.lost", "A4:C1:38:99:99:99"), rpc}}})
+	if _, err := r.m.Setup("xiaomi", "refresh", nil); err != nil {
+		t.Error(err)
+	}
+	r.until("dwa wpisy jednego czujnika", func() bool {
+		x := r.ent("xiaomi:blt.1.old.t")
+		return x.Name == "Stary: temperatura" && x.Big == "−5,1°" && x.State == "info" && r.ent(far+".t").Big == "−5,1°" &&
+			strings.HasPrefix(r.ent("xiaomi:blt.1.lost.t").Status, "Konto Xiaomi nie ma odczytu tego czujnika (kod -704040003, offline, region de)")
+	})
+	r.until("czujnik pytany przez bramkę", func() bool {
+		x := r.ent("xiaomi:blt.1.rpc.t")
+		return x.Big == "18,5°" && x.Link == "Przez bramkę Xiaomi" && r.ent("xiaomi:blt.1.rpc.h").Big == "44%"
+	})
+	if called(t, `xiaomi historia blt.1.old`) || called(t, `xiaomi historia blt.1.rpc`) {
+		t.Error("historia czytana niepotrzebnie")
+	}
+	fake(t, obj{"mi": obj{"twin": []obj{}}})
 	fake(t, obj{"mi": obj{"bkey": "", "sensor": obj{"did": "blt.3.1abc", "mac": "A4:C1:38:02:83:F4"}}})
 	fake(t, obj{"mi": obj{"bkey": ""}})
 	// Klucz dostępu wygasa, a sieć domowa milknie: moduł odnawia klucz i przechodzi na chmurę.

@@ -91,7 +91,9 @@ async function panelEdited() {
   }
   cfg.layout = now.layout; cfg.screens = now.screens;
   if (dirty) return toast(tr('Klawisze zmieniono na panelu. Zapis w przeglądarce zastąpi te zmiany.'), true);
+  const open = page !== SAVER && layout.pages[page] && layout.pages[page].id; // strony też mogły się zmienić
   layout = clone(cfg.layout);
+  if (open) { page = layout.pages.findIndex(p => p.id === open); if (page < 0) { page = 0; sel = { t: 'k', i: 0 }; } }
   setTimeout(() => { if (tab === 'uklad' && !dirty) draw(); });
 }
 let loading = false, again = false;
@@ -902,7 +904,7 @@ function drawDevices() {
     put(body, ...list.map(e => {
       const on = where(e);
       return h('tr', { class: keyed(e) ? '' : 'loose' }, h('th', { scope: 'row' }, e.name, ' ', h('span.dim', { style: 'font-weight:500' }, e.orig || e.detail || '')), h('td', null, modName(e.id)), h('td', null, e.link || ''),
-        h('td', null, h('span.tag', { class: e.state }, e.status || '')), h('td.on', null, h('div.row', null, on && h('span', null, on), !keyed(e) && h('button.btn.small', { type: 'button', onclick: () => place(e) }, tr('Dodaj do układu')))),
+        h('td', null, h('span.tag', { class: e.state }, e.status || '')), h('td.on', null, h('div.row', null, on && h('span', null, on), !keyed(e) && h('button.btn.small', { type: 'button', onclick: () => pickPage(e) }, tr('Dodaj do układu')))),
         h('td', null, h('div.row', { style: 'flex-wrap:nowrap' }, act(tr('Zmień nazwę'), 'small', () => rename(e)), toggler(e))));
     }));
   };
@@ -928,11 +930,28 @@ async function rename(e) {
   const n = prompt(tr`Nowa nazwa. Puste pole przywraca nazwę „${e.orig || e.name}”.`, e.name);
   if (n !== null) { await api('PUT', 'name', { entity: e.id, name: n.trim() }); await loadState(); }
 }
-function place(e) {
-  const main = x => x.keys.slice(0, mainKeys());
-  let p = layout.pages.findIndex(x => main(x).some(k => !k));
-  if (p < 0) { layout.pages.push(blankPage()); p = layout.pages.length - 1; }
-  const i = main(layout.pages[p]).findIndex(k => !k);
+const room = x => x.keys.slice(0, mainKeys()).filter(k => !k).length;
+// Pyta, na której stronie położyć urządzenie.
+function pickPage(e) {
+  const on = (cfg.screens || []).length > 1 && cfg.screens.find(x => x.id === screen);
+  const go = id => { // układ mógł się tymczasem zmienić na panelu
+    const p = layout.pages.findIndex(x => x.id === id);
+    box.close();
+    if (id && !(p >= 0 && room(layout.pages[p]))) { toast(tr('Ta strona właśnie się zmieniła. Wybierz jeszcze raz.'), true); return pickPage(e); }
+    place(e, p);
+  };
+  const line = (name, small, f, sub) => h('button.btn', { type: 'button', class: sub ? 'sub' : '', disabled: !f, onclick: f }, name, h('small', null, small));
+  const free = n => n ? tr`wolne klawisze: ${n}` : tr('brak wolnych klawiszy');
+  const box = h('dialog.qr.topage', { 'aria-label': tr('Wybierz stronę'), onclose: () => box.remove() }, h('h2', null, tr('Wybierz stronę')), h('p.hint', null, e.name + (on ? tr`, ekran: ${on.name}` : '')),
+    layout.pages.map(x => line(x.name, free(room(x)), room(x) ? () => go(x.id) : null, !!x.parent)),
+    line(tr('Nowa strona'), free(mainKeys()), () => go('')),
+    h('button.btn.main', { type: 'button', onclick: () => box.close() }, tr('Anuluj')));
+  document.body.append(box); box.showModal();
+}
+// Bez podanej strony urządzenie trafia na pierwszą, na której jest miejsce.
+function place(e, p = layout.pages.findIndex(room)) {
+  if (!layout.pages[p]) { layout.pages.push(blankPage()); p = layout.pages.length - 1; }
+  const i = layout.pages[p].keys.slice(0, mainKeys()).findIndex(k => !k);
   layout.pages[p].keys[i] = { entity: e.id, name: e.name, icon: e.icon, press: e.actions && e.actions.length ? { entity: e.id, do: e.actions[0].id } : undefined, looks: {} };
   page = p; sel = { t: 'k', i }; look = null; dirty = wantSheet = true; location.hash = '#uklad';
 }
@@ -1268,7 +1287,79 @@ function drawSystem() {
       if (u.check && !checkedOnce && !sys.update.stage) { checkedOnce = true; sys.update = await api('POST', 'update/check', {}); band(); }
     } catch (e) { toast(e.message, true); }
   });
-  return h('main.wrap', null, h('h1', null, 'System'), top, h('div.grid', null, screensCard(), homeCard(), panelCard, h('section.card', null, lockSettings()), netBox, updCard, about));
+  return h('main.wrap', null, h('h1', null, 'System'), top, statsCard(), h('div.grid', null, screensCard(), homeCard(), panelCard, h('section.card', null, lockSettings()), netBox, updCard, about));
+}
+
+// ---- zużycie Raspberry Pi ----
+const svg = (tag, props) => { const el = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in props) el.setAttribute(k, props[k]); return el; };
+const size = b => b >= 2 ** 30 ? num(b / 2 ** 30) + ' GB' : Math.round(b / 2 ** 20) + ' MB';
+const num = (v, d = 1) => v.toLocaleString(lang, { maximumFractionDigits: d });
+function statsCard() {
+  const box = h('section.card', { hidden: true }, h('h2', null, 'Raspberry Pi')), up = h('p.dim'), tiles = h('div.stats'), table = h('tbody'), head = h('tr');
+  const hourly = h('details', null, h('summary', null, tr('Największe wartości godzina po godzinie')), h('div.scroll', null, h('table.hours', null, h('thead', null, head), table)));
+  box.append(up, tiles, hourly);
+  // Kolejne części tej samej całości mają wspólną oś czasu, więc wskazanie chwili na jednej pokazuje ją na wszystkich.
+  const KINDS = [['cpu', tr('Procesor'), '%', 0, 100], ['ram', tr('Pamięć RAM'), '%', 0, 100], ['disk', tr('Karta pamięci'), '%', 0, 100], ['temp', tr('Temperatura'), '°C', 20, 90]];
+  let data = null, at = null, shown = [], gone;
+  const time = ago => new Date(Date.now() - ago * 60000).toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit' });
+  const ago = i => (shown[0].s.points.length - 1 - i) * data.step;
+  const say = (v, unit) => num(v, 0) + (unit === '%' ? '%' : ' ' + unit);
+  const point = () => { // opis pod liczbą: największa wartość albo wskazana chwila
+    for (const t of shown) {
+      const n = t.s.points.length, i = at === null ? t.s.points.indexOf(Math.max(...t.s.points)) : Math.min(at, n - 1), v = t.s.points[i];
+      t.note.textContent = at === null ? tr`maks. ${say(v, t.unit)} o ${time(ago(i))}` : `${time(ago(i))}: ${v < 0 ? '–' : say(v, t.unit)}`;
+      t.mark.hidden = v < 0;
+      t.mark.style.left = (n > 1 ? 100 * i / (n - 1) : 100) + '%';
+      t.mark.style.setProperty('--y', 100 - 100 * Math.min(Math.max((v - t.lo) / (t.hi - t.lo), 0), 1) + '%');
+      t.mark.classList.toggle('on', at !== null);
+    }
+  };
+  const tile = ([id, name, unit, lo, hi]) => {
+    const s = data[id]; if (!s || !s.points.length) return null;
+    const note = h('span.dim'), mark = h('i'), now = h('b', null, say(s.now, unit)), n = s.points.length;
+    const pic = svg('svg', { viewBox: '0 0 100 100', preserveAspectRatio: 'none', 'aria-hidden': 'true' });
+    for (const y of [0, 50, 100]) pic.append(svg('line', { x1: 0, x2: 100, y1: y, y2: y, class: 'net' }));
+    const xy = s.points.map((v, i) => [n > 1 ? 100 * i / (n - 1) : 100, v < 0 ? null : 100 - 100 * Math.min(Math.max((v - lo) / (hi - lo), 0), 1)]).filter(p => p[1] !== null);
+    if (xy.length === 1) xy.unshift([0, xy[0][1]]);
+    const line = xy.map(p => p[0].toFixed(2) + ' ' + p[1].toFixed(2)).join(' L');
+    pic.append(svg('path', { d: `M${line} L${xy[xy.length - 1][0]} 100 L${xy[0][0]} 100 Z`, class: 'area' }), svg('path', { d: 'M' + line, class: 'line' }));
+    const move = d => { at = Math.min(Math.max((at === null ? n - 1 : at) + d, 0), n - 1); point(); }, clear = () => { at = null; point(); };
+    const leave = e => { clearTimeout(gone); if (e.pointerType === 'touch') gone = setTimeout(clear, 4000); else clear(); }; // po dotknięciu odczyt ma chwilę zostać
+    const over = e => { clearTimeout(gone); const r = plot.getBoundingClientRect(); at = Math.round(Math.min(Math.max((e.clientX - r.left) / r.width, 0), 1) * (n - 1)); point(); };
+    const top = Math.max(...s.points);
+    const plot = h('div.plot', { tabindex: 0, role: 'img', 'aria-label': tr`${name}: teraz ${say(s.now, unit)}, najwięcej ${say(top, unit)}`, onpointermove: over, onpointerdown: over, onpointerleave: leave, onpointercancel: leave, onblur: clear,
+      onkeydown: e => { const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (d) { e.preventDefault(); move(d); } } }, pic, mark);
+    shown.push({ s, unit, lo, hi, note, mark });
+    return h('div.stat', null, h('h3', null, name), h('div.row.between', null, now, note), plot,
+      h('div.row.between.ends', null, h('span', null, time((n - 1) * data.step)), h('span', null, s.total ? tr`${size(s.used)} z ${size(s.total)}` : tr`skala ${lo}–${hi}${unit === '%' ? '%' : ' ' + unit}`), h('span', null, tr('teraz'))));
+  };
+  const hours = () => {
+    put(head, h('th', null, tr('Godzina')), shown.map(t => h('th', null, t.name)));
+    const n = shown[0].s.points.length, rows = new Map();
+    for (let i = n - 1; i >= 0; i--) {
+      const d = new Date(Date.now() - ago(i) * 60000), k = d.toDateString() + d.getHours();
+      if (!rows.has(k)) rows.set(k, [d.getHours() + ':00', ...shown.map(() => -1)]);
+      shown.forEach((t, c) => { rows.get(k)[c + 1] = Math.max(rows.get(k)[c + 1], t.s.points[i]); });
+    }
+    put(table, [...rows.values()].map(r => h('tr', null, h('th', { scope: 'row' }, r[0]), r.slice(1).map((v, c) => h('td', null, v < 0 ? '–' : say(v, shown[c].unit))))));
+  };
+  const load = async () => {
+    if (tab !== 'system' || data && !box.isConnected) return;
+    try { if (at === null && !document.hidden) { data = await api('GET', 'stats'); draw(); } } catch (e) { /* ponowi się za chwilę */ }
+    setTimeout(load, 10000);
+  };
+  const draw = () => {
+    if (at !== null) return;
+    const focus = [...tiles.querySelectorAll('.plot')].indexOf(document.activeElement);
+    shown = []; const list = KINDS.map(k => { const t = tile(k); if (t) shown[shown.length - 1].name = k[1]; return t; });
+    box.hidden = !shown.length; if (!shown.length) return;
+    put(tiles, list); point(); hours();
+    if (focus >= 0) tiles.querySelectorAll('.plot')[focus].focus({ preventScroll: true });
+    const m = Math.floor(data.uptime / 60), d = Math.floor(m / 1440), g = Math.floor(m / 60) % 24, len = shown[0].s.points.length * data.step;
+    up.textContent = (len >= 1435 ? tr('Wykresy pokazują największe wartości z ostatnich 24 godzin.') : tr('Wykresy pokazują największe wartości od uruchomienia, a docelowo z ostatnich 24 godzin.')) + ' ' + tr('Działa od: ') + (d ? tr`${d} d ${g} godz.` : g ? tr`${g} godz. ${m % 60} min` : tr`${m} min`);
+  };
+  setTimeout(load);
+  return box;
 }
 
 // ---- podpięte ekrany ----

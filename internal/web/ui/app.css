@@ -107,8 +107,13 @@ header .st{display:flex;align-items:center;gap:8px;font-size:14px;color:#C3CCD2}
 .sw .own input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;padding:0;min-height:0}
 .sw .own.on,.sw .own:focus-within{box-shadow:0 0 0 2px var(--card),0 0 0 5px var(--blue)}
 .sw .auto{width:auto;height:38px;padding:0 12px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:22px 28px}.stat{display:flex;flex-direction:column;gap:6px;min-width:0}.stat h3{font-size:16px}.stat b{font:700 30px/1.1 BarlowSC,'Arial Narrow',sans-serif}.stat .ends{font-size:13px;color:var(--dim);font-variant-numeric:tabular-nums}
+.plot{position:relative;height:84px;touch-action:pan-y;cursor:crosshair}.plot svg{display:block;width:100%;height:100%;overflow:visible}.plot .net{stroke:var(--mid);stroke-width:1;vector-effect:non-scaling-stroke}.plot .area{fill:var(--blue);opacity:.1}.plot .line{fill:none;stroke:var(--blue);stroke-width:2;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke}
+.plot i{position:absolute;top:0;bottom:0;width:0;pointer-events:none}.plot i.on{border-left:1px solid var(--line)}.plot i::after{content:'';position:absolute;left:-6px;top:calc(var(--y) - 6px);width:8px;height:8px;border:2px solid var(--card);border-radius:50%;background:var(--blue)}.plot i.on::after{left:-7px}
+.hours{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}.hours th,.hours td{display:table-cell;padding:6px 10px 6px 0;text-align:left;border-bottom:1px solid var(--mid);font-size:15px}
 dialog.qr{border:0;border-radius:12px;padding:24px;max-width:min(400px,92vw);text-align:center;background:var(--card);color:inherit}
 dialog.qr h3{margin-top:20px}dialog.qr ol{text-align:left;margin:8px 0;padding-left:22px}dialog.qr details{margin-top:8px;text-align:left}
+dialog.topage .btn:not(.main){display:flex;justify-content:space-between;align-items:center;gap:12px;text-align:left}dialog.topage .btn small{font-weight:500;opacity:.75;flex:none}dialog.topage .btn.sub{margin-left:24px;width:calc(100% - 24px)}
 dialog.qr::backdrop{background:#000a}
 dialog.qr img{width:min(280px,70vw);image-rendering:pixelated;margin:12px auto;display:block}
 .sw img{width:100%;height:100%;display:block}
@@ -172,3 +177,4 @@ tbody td.on{margin-top:6px}tbody tr:not(.loose) td.on{flex:1 0 100%}tbody tr:not
 .knob{width:min(66px,100%);height:auto;aspect-ratio:1}.knob.big{width:min(92px,100%);height:auto}}
 .theme{display:flex;flex-direction:column;gap:8px;padding:12px;border:0;border-radius:8px;background:#DCE2E6;text-align:left;cursor:pointer}
 .theme[aria-pressed=true]{box-shadow:0 0 0 3px var(--blue)}.theme span{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.theme img{width:100%;height:auto;border-radius:6px;display:block}
+@media(max-width:820px){.hours{display:table}.hours thead{display:table-header-group}.hours tbody{display:table-row-group}.hours tr{display:table-row;background:none;padding:0;border:0}.hours tr::after{content:none}.hours th,.hours td{display:table-cell;padding:6px 6px 6px 0;font-size:13px}.hours tbody td:nth-child(n){color:var(--ink)}}

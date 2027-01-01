@@ -58,6 +58,8 @@
  "Przez bramkę Xiaomi": "Through a Xiaomi gateway",
  "Ostatni odczyt przez bramkę Xiaomi był {1}. Sprawdź baterię czujnika i bramkę": "The last reading through the Xiaomi gateway came {1}. Check the sensor's battery and the gateway",
  "Chmura Xiaomi nie podaje odczytów czujnika: {1}": "The Xiaomi cloud does not give the sensor's readings: {1}",
+ "Konto Xiaomi nie ma odczytu tego czujnika (kod {1}, {2}, region {3}). Czujniki Xiaomi w zasięgu Bluetooth: {4}": "The Xiaomi account has no reading from this sensor (code {1}, {2}, region {3}). Xiaomi sensors within Bluetooth range: {4}",
+ ". Nasłuchuję dalej": ". Still listening",
  "{1} min temu": "{1} min ago",
  "{1} godz. temu": "{1} h ago",
  "{1} dni temu": "{1} days ago",

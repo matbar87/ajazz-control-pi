@@ -186,7 +186,7 @@ func sum(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:
 func TestAccess(t *testing.T) {
 	r := newRig(t, "127.0.0.1:0")
 	c := browser()
-	for _, p := range []string{"/api/state", "/api/config", "/api/modules", "/api/backup", "/api/log", "/api/key.png", "/api/events", "/api/system"} {
+	for _, p := range []string{"/api/state", "/api/config", "/api/modules", "/api/backup", "/api/log", "/api/stats", "/api/key.png", "/api/events", "/api/system"} {
 		r.call(c, "GET", p, nil, 401)
 	}
 	r.call(c, "POST", "/api/do", map[string]string{"entity": "core:panel", "do": "sleep"}, 401)

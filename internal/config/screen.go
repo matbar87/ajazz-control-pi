@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -245,6 +246,53 @@ func (p *Page) moved(from, to Shape) *Page {
 		}
 	}
 	return &out
+}
+
+// Ways dokłada klawisze zmiany stron tam, skąd nie ma przejścia dalej, gdy ekran ma same klawisze. Zajętych nie rusza.
+func (l *Layout) Ways(s Shape) {
+	if s.Rounds > 0 || s.Knobs > 0 || s.Touch {
+		return
+	}
+	subs, tops := map[string]bool{}, 0
+	for _, p := range l.Pages {
+		if subs[p.Parent] = true; p.Parent == "" {
+			tops++
+		}
+	}
+	for n := range l.Pages {
+		p := &l.Pages[n]
+		has := func(do string) bool {
+			return slices.ContainsFunc(p.Keys, func(k *Key) bool {
+				return k != nil && k.Press != nil && k.Press.Entity == "core:nav" && k.Press.Do == do
+			})
+		}
+		add := func(at int, icon, do string) {
+			if has(do) {
+				return
+			}
+			for i := s.Main() - 1; p.Keys[at] != nil; i-- {
+				if i < 0 {
+					return // nie ma miejsca
+				}
+				if p.Keys[i] == nil {
+					at = i
+				}
+			}
+			p.Keys[at] = &Key{Entity: "core:nav", Name: lang.T("Zmiana strony"), Icon: icon, Press: &Action{Entity: "core:nav", Do: do}}
+		}
+		switch {
+		case p.Parent != "":
+			add(s.Back(), "prev", "up")
+			add(s.Next(), "next", "subnext")
+			continue
+		case tops > 1 && !has("prev") && !has("next"):
+			add(s.Back(), "prev", "prev")
+			add(s.Next(), "next", "next")
+		}
+		if subs[p.ID] {
+			add(s.Next(), "playlist", "subnext")
+		}
+	}
 }
 
 // turners kładzie w dolnych rogach klawisze zmiany stron, a to, co tam było, przesuwa na wolne miejsca.

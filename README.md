@@ -131,7 +131,7 @@ A panel named "Kitchen" opens at `http://klikaros-kitchen.local`, and `http://kl
   and pressing the key with the cover enlarges it and shows the title. The large cover can also appear by itself when music plays.
 - **Panel lock** under a padlock key: you see the screensaver, and the keys and knobs do nothing except enlarging the cover. Press four keys in order to unlock it,
   following numbers shown on the panel or your own code. A forgotten code is no problem, because you can also unlock the panel in the browser.
-- **Setup on the panel itself:** hold the middle round button for 2 seconds, then press a key. On a screen without buttons hold an empty key.
+- **Setup on the panel itself:** hold the middle round button for 2 seconds, then press a key. On a screen without buttons hold an empty key. On the screen with the page name, the "Pages" key adds and deletes pages and subpages.
   On a free key you choose a module and a device. A used one can be changed, moved, deleted, or given another action and look.
   Every choice is saved right away. The bottom left key and the left button go back, and the knobs scroll through pages.
 - **Control screen:** hold a device's key. The knobs then change what you see in the top row, for example

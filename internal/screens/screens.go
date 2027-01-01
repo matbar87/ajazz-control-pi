@@ -26,6 +26,7 @@ type Manager struct {
 	find func() ([]panel.Found, error)
 	usb  func(panel.Found, int) (panel.Device, error)
 	gpio func(config.Screen) (touchable, error)
+	fix  repair
 
 	mu      sync.Mutex
 	on      map[string]*running // ekran → urządzenie
@@ -36,6 +37,20 @@ type Manager struct {
 	said    string
 	rev     int // ustawienia, z których jest c
 	c       config.Config
+	lost    map[string]*lost // miejsce w USB, w którym był panel → od kiedy go nie ma; tylko dla Run
+}
+
+// repair to sposoby na zawieszony panel.
+type repair struct {
+	reset, replug func(string) error
+	alone         func(string) bool
+}
+
+type lost struct {
+	id    string    // ekran, który pokazywał ten panel
+	next  time.Time // kiedy znów próbować; zero, gdy panel działa
+	tries int
+	since time.Time // od kiedy działa
 }
 
 // touchable to ekran, na którym można ustawić dotyk.
@@ -46,12 +61,14 @@ type touchable interface {
 
 type running struct {
 	dev  string // ścieżka urządzenia USB
+	usb  string // miejsce w USB
 	conf string // ustawienia ekranu GPIO, z którymi go otwarto
 	d    panel.Device
 }
 
 func New(cfg *config.Store, e *core.Engine) *Manager {
 	return &Manager{Cfg: cfg, Engine: e, on: map[string]*running{}, errs: map[string]string{}, touched: map[string]string{}, kick: make(chan struct{}, 1), find: panel.Find,
+		lost: map[string]*lost{}, fix: repair{panel.ResetUSB, panel.ReplugUSB, panel.AloneUSB},
 		usb: func(f panel.Found, bright int) (panel.Device, error) {
 			p, err := panel.Open(f)
 			if err != nil {
@@ -186,6 +203,7 @@ func (m *Manager) attach(e *core.Engine, r *running) {
 
 func (m *Manager) checkUSB(c *config.Config) {
 	found, err := m.find()
+	defer func() { m.mend(found, time.Now()) }()
 	if err != nil || len(found) == 0 {
 		if slices.ContainsFunc(c.Screens, func(s config.Screen) bool { return s.Kind == config.GPIO }) {
 			return // panelu USB może tu nie być wcale
@@ -216,13 +234,76 @@ func (m *Manager) checkUSB(c *config.Config) {
 			m.say(fmt.Sprintf("panel: %v", err))
 			continue
 		}
+		if f.USB != "" && m.lost[f.USB] == nil {
+			m.lost[f.USB] = &lost{id: e.ID}
+		}
 		d, err := m.usb(f, e.Brightness())
 		if err != nil {
 			m.say(fmt.Sprintf("panel: %v", err))
 			continue
 		}
 		m.said = ""
-		m.attach(e, &running{dev: f.Dev, d: d})
+		m.attach(e, &running{dev: f.Dev, usb: f.USB, d: d})
+		for usb, l := range m.lost { // panel przełożony do innego gniazda
+			if usb != f.USB && l.id == e.ID {
+				delete(m.lost, usb)
+			}
+		}
+	}
+}
+
+func (m *Manager) working(usb string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, r := range m.on {
+		if r.usb == usb {
+			return true
+		}
+	}
+	return false
+}
+
+// mend próbuje ożywić panel, który przestał odpowiadać albo zniknął z USB. Bez tego trzeba by wyjąć i włożyć wtyczkę.
+func (m *Manager) mend(found []panel.Found, now time.Time) {
+	for usb, l := range m.lost {
+		if m.working(usb) {
+			if l.next = (time.Time{}); l.since.IsZero() {
+				l.since = now
+			}
+			if now.Sub(l.since) > 5*time.Minute { // jeśli zawiesi się wcześniej, próby liczą się dalej
+				l.tries = 0
+			}
+			continue
+		}
+		l.since = time.Time{}
+		if l.next.IsZero() {
+			l.next = now.Add(4 * time.Second) // zwykle wraca sam
+		}
+		if now.Before(l.next) {
+			continue
+		}
+		do, what := m.fix.replug, lang.T("uruchamiam port USB od nowa")
+		here, alone := slices.ContainsFunc(found, func(f panel.Found) bool { return f.USB == usb }), m.fix.alone(usb)
+		if here && (l.tries%2 == 0 || !alone) {
+			do, what = m.fix.reset, lang.T("resetuję panel")
+		} else if !alone { // panel pewnie odłączono, a obok jest na przykład karta sieciowa, której nie wolno przerwać
+			l.next = now.Add(time.Minute)
+			continue
+		}
+		if l.tries == 0 {
+			for _, s := range panel.KernelUSB() {
+				log.Print(s)
+			}
+		}
+		if err := do(usb); err != nil {
+			what += fmt.Sprintf(": %v", err)
+		}
+		if l.tries < 4 {
+			log.Print("panel: ", what)
+		}
+		wait := []time.Duration{10 * time.Second, 30 * time.Second, time.Minute, 5 * time.Minute}
+		l.next = now.Add(wait[min(l.tries, len(wait)-1)])
+		l.tries++
 	}
 }
 
