@@ -4,26 +4,40 @@
 
 *[Polska wersja](README.pl.md)*
 
-A small operating system for the Raspberry Pi Zero W that controls your home from an Ajazz AKP03E panel: six keys with screens,
-three buttons and three knobs. It boots into RAM, shows the state of your devices on the keys and is set up in a browser on your
+A small operating system for the Raspberry Pi Zero W that controls your home from an Ajazz panel or a small Waveshare
+touch screen. It boots into RAM, shows the state of your devices on the keys and is set up in a browser on your
 home network. The panel's own firmware does not need to be changed.
 
-KlikarOS is an independent project. It is not made or supported by Ajazz.
+KlikarOS is an independent project. It is not made or supported by Ajazz or Waveshare.
 
-**[⬇ Download the latest release](../../releases/latest)** · [Connect the hardware](#connect-the-hardware) · [Install](#install) · [What it can do](#what-it-can-do)
+**[⬇ Download the latest release](../../releases/latest)** · [Connect the hardware](#connect-the-hardware) · [Install](#install) · [Several panels](#several-panels-at-home) · [What it can do](#what-it-can-do)
 
 ## What you need
 
 | | |
 |---|---|
 | **Raspberry Pi Zero W** or **Zero 2 W** | A small computer with Wi-Fi. KlikarOS is made for the slower Zero W, so the newer one is not needed. |
-| **Ajazz AKP03E** | A USB panel: six keys with screens, three round buttons and three knobs that can also be pressed. Similar panels, such as the AKP03 without "E" or the AKP153E, have not been tested. |
+| **A screen** | At least one from the list below. One Raspberry Pi can run a USB panel and a GPIO screen at the same time; each has its own key layout. |
 | **micro SD card** | 1 GB or more. The system takes up little space and only writes to the card when you change something. |
-| **OTG adapter** | From micro USB to a regular USB-A socket. The panel's cable plugs into it. |
+| **OTG adapter** | Only for a USB panel: from micro USB to a regular USB-A socket. The panel's cable plugs into it. |
 | **5 V power supply** | With a micro USB plug, ideally 2.5 A. It powers the panel too. |
 | **2.4 GHz Wi-Fi** | The Zero W can't see 5 GHz networks. You can use a USB network adapter instead. |
 
+### Supported screens
+
+| Screen | What it has | Tested |
+|---|---|---|
+| **Ajazz AKP03E** (USB) | 6 keys with screens, 3 round buttons, 3 knobs | on a real panel |
+| **Ajazz AKP153, AKP153E** (USB) | 15 keys with screens and 3 small screens that only show things | only in simulation |
+| **Waveshare 3.2″ RPi LCD (B)** (GPIO) | 320 × 240 touch screen and 3 buttons | only in simulation |
+| **Waveshare 3.5″ RPi LCD (A), (B), (B) Rev 2.0, (C)** (GPIO) | 480 × 320 touch screen | only in simulation |
+| **Waveshare 4″ RPi LCD (A), (C)** (GPIO) | 480 × 320 touch screen | only in simulation |
+
+You divide a touch screen into 6, 12 or 15 keys. Waveshare HDMI screens are not supported.
+
 ## Connect the hardware
+
+### USB panel
 
 ![Power supply to the PWR port, panel through an OTG adapter to the USB port](docs/connection.svg)
 
@@ -33,6 +47,16 @@ Hold the Raspberry Pi with the row of pins at the top and the card slot on the l
 2. The **one on the right, `PWR`**, is for the power supply. Connect it last, with the card already in the slot.
 
 The ports look the same, but only `USB` carries data. In the other one the panel lights up with its logo and nothing else happens.
+
+### GPIO screen
+
+1. Disconnect the power.
+2. Put the screen on the Raspberry Pi's row of pins so that it covers the board. The screen's socket has 26 pins and goes on the end of the row nearest the card.
+3. Connect the power supply to the `PWR` port.
+
+The Raspberry Pi Zero **W** often comes without soldered pins. The **WH** version has them; on a plain W you need to solder them on.
+The screen stays dark or white until you choose its model in the configurator, because the system cannot recognise such a screen by itself.
+For the first installation follow [Install without a USB panel](#install-without-a-usb-panel).
 
 ## Install
 
@@ -59,10 +83,33 @@ Later versions install from the *System* tab, without taking out the card.
 
 Instead of Wi-Fi you can connect a USB network adapter. You can change the language later in the *System* tab.
 
+### Install without a USB panel
+
+If you only have a GPIO screen, there is nowhere to show the code and password, but you can do everything with a phone:
+
+1. Connect the phone to the `KlikarOS-Setup` network with the password `12345678` and enter your Wi-Fi details. You can use the `wifi.txt` file instead.
+2. Open `http://klikaros.local`, enter `12345678` instead of the code and set your own password.
+3. In the *System* tab press *Add a GPIO screen* and choose the model. Its name is printed on the board at the back of the screen.
+   If you see nothing, choose another model. If the picture is sideways, change the rotation.
+4. If a different key responds than the one you touch, press *Set up touch* and touch the four crosses one after another.
+
+The password `12345678` stops working once you set your own. From then on the password of the emergency network is shown in the *System* tab and in the file `PASSWORD.txt` on the card.
+
 **The panel shows only a logo?** Most often the cables are swapped: the panel belongs in the `USB` port and the power supply in `PWR`.
 If they are right, connect your phone to the `KlikarOS-Setup` network with the password `12345678` and open `http://192.168.4.1`.
 The page tells you what the system sees on USB. Enter `12345678` instead of the code from the keys as well. This password works only without
 a panel and until you set your own. After that the emergency password is in the file `PASSWORD.txt` on the card.
+
+## Several panels at home
+
+Each Raspberry Pi with a screen is one panel. Panels on the same network find each other. On its first start a further panel asks how it should work:
+
+- **Join:** modules run on the main panel, and the joined one gets all of its devices right away. You don't sign in anywhere a second time.
+  Its key layout, screensaver and lock are its own. When the main panel is off, the joined one can't control devices.
+- **Work on its own:** the panel has its own modules and sign-ins and doesn't depend on the others.
+
+You can change this later in *System*, *Panels at home*. There you also name the panel, copy a layout to another one and update all of them at once.
+A panel named "Kitchen" opens at `http://klikaros-kitchen.local`, and `http://klikaros.local` leads to the main one.
 
 ## What it can do
 
@@ -70,6 +117,7 @@ a panel and until you set your own. After that the emergency password is in the 
   (PNG, JPG or SVG) and choose one of the icon themes.
 - **Round buttons and knobs** change pages and brightness by default. You can assign something else to each of them,
   for one page or for all.
+- **Touch screen:** swipe left or right to change the page, up or down to change the subpage. Holding works as on a key.
 - **Subpages:** a page can have its own subpages. On such a page the left and right button switch subpages and the middle one goes back
   to the first page; you can change this for every page, or switch subpages with a key or knob.
 - **Knobs** are also buttons. Turning changes the volume, brightness or temperature, seeks in a track or runs two commands:
@@ -82,7 +130,7 @@ a panel and until you set your own. After that the emergency password is in the 
   and at night in *Layout*, *Screensaver*. Pressing anything goes back to the last page.
 - **Panel lock** under a padlock key: you see the screensaver, and the keys and knobs do nothing. Press four keys in order to unlock it,
   following numbers shown on the panel or your own code. A forgotten code is no problem, because you can also unlock the panel in the browser.
-- **Setup on the panel itself:** hold the middle round button for 2 seconds, then press a key.
+- **Setup on the panel itself:** hold the middle round button for 2 seconds, then press a key. On a screen without buttons hold an empty key.
   On a free key you choose a module and a device. A used one can be changed, moved, deleted, or given another action and look.
   Every choice is saved right away. The bottom left key and the left button go back, and the knobs scroll through pages.
 - **Control screen:** hold a device's key. The knobs then change what you see in the top row, for example

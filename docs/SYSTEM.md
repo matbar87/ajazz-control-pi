@@ -27,14 +27,17 @@ Settings are written to a new file, which only then replaces the old one. The pr
 ## Program
 
 ```
-AKP03E ◄─USB─► internal/panel ◄─► internal/core ◄─► internal/modules ◄─► JavaScript modules ◄─► devices
-                                       ▲
-                       internal/web: configurator and live preview
+screens ◄─USB, SPI─► internal/panel, internal/lcd ◄─► internal/core ◄─► internal/modules ◄─► JavaScript modules ◄─► devices
+                                                           ▲
+                             internal/web: configurator and live preview; internal/home: other panels
 ```
 
 | Directory | Purpose |
 |---|---|
-| `internal/panel` | the panel's USB protocol |
+| `internal/panel` | the USB protocol of Ajazz panels |
+| `internal/lcd` | Waveshare touch screens on the GPIO header |
+| `internal/screens` | detecting and turning on the screens connected to this Raspberry Pi |
+| `internal/home` | other panels at home: names, joining, shared devices and updating |
 | `internal/core` | pages, states, buttons, knobs, scenes, turning screens off |
 | `internal/render` | drawing keys, themes, custom icons, TV boards |
 | `internal/modules` | running modules in an isolated JavaScript environment |
@@ -60,6 +63,25 @@ The manufacturer does not document the protocol. The details come from the proje
 [opendeck-akp03](https://github.com/4ndv/opendeck-akp03), [mirajazz](https://github.com/4ndv/mirajazz)
 and [ajazz-akp03e](https://github.com/tomekceszke/ajazz-akp03e). The last one gives a 60 × 60 image and 270° rotation for revision 2.
 If the images are rotated or shifted, change the drawing method and rotation, or calibrate the keys in the configurator: *System → Panel*.
+
+The AKP153 and AKP153E (`0300:1010`, `0300:3010`) use the same protocol, but count keys in columns from the right, and the images are larger:
+85 × 85 in the older revision, 95 × 95 in the newer one (82 × 82 on the small screens at the side). The data comes from the projects mirajazz
+and [opendeck-akp153](https://github.com/4ndv/opendeck-akp153) and has not been tested on a real panel.
+
+## GPIO screens
+
+Waveshare screens cannot identify themselves, so the user chooses the model. The models (pins, start sequence, SPI speed, touch points)
+are described in `internal/lcd/models.go`. The picture goes through `/dev/spidev0.0` and touch (XPT2046) through `/dev/spidev0.1`. The drivers
+load only when a screen has been added. `os/spi.py` turns SPI on in the hardware description, so `config.txt` on the card does not change.
+The backlight of these screens cannot be controlled, so brightness darkens the picture itself.
+
+## Several panels
+
+Every screen has its own engine (`core.Engine`) and they all share the devices. A joined panel does not run modules: it keeps an HTTP connection
+to the main one, receives devices and notifications through it and sends commands back. Panels announce themselves with mDNS as `_klikaros._tcp`.
+
+Joining needs the configurator password of the main panel or the code from its screen. The joined panel then gets its own key, and the main one keeps only a hash of it.
+Keys to accounts and devices stay on the main panel. Traffic between panels is not encrypted, just like the configurator itself.
 
 ## Security
 
@@ -88,6 +110,7 @@ administrator rights (ports 443 and 123), QEMU, and releases 1.0.0 and 1.0.1 bui
 |---|---|
 | `podstawy`, `zero2` | boot, panel, code, sign-in, changing pages on both boards |
 | `wifi`, `wifitxt` | own network, wrong and right password, another boot, the `wifi.txt` file |
+| `gpio` | the GPIO screen driver, choosing a model and starting without a USB panel; needs QEMU 9 |
 | `bezpanelu`, `slepawifi` | the password file on the card when the panel doesn't work |
 | `aktualizacja` | download, trial boot, confirmation, return to the previous version |
 | `panika`, `petla`, `slepa` | rolling back a version that doesn't boot, keeps crashing or can't see the panel |

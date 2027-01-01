@@ -155,10 +155,11 @@ func (m *Manager) checkGPIO(e *core.Engine, s *config.Screen) {
 	d, err := m.gpio(*s)
 	m.mu.Lock()
 	if err != nil {
-		if m.errs[s.ID] != err.Error() {
-			log.Printf(lang.T("ekran: %v"), err)
+		msg := fmt.Sprintf(lang.T("nie mogę włączyć ekranu na złączu GPIO (%v)"), err)
+		if m.errs[s.ID] != msg {
+			log.Print(msg)
 		}
-		m.errs[s.ID] = err.Error()
+		m.errs[s.ID] = msg
 		m.mu.Unlock()
 		return
 	}

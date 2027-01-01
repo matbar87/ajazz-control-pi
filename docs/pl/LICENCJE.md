@@ -24,6 +24,6 @@ i `os/deps.sh`. Teksty licencji oprogramowania układów są też na karcie SD, 
 | rsc.io/qr (kody QR) | BSD-3-Clause | [rsc/qr](https://github.com/rsc/qr) |
 | Czcionka Barlow Semi Condensed | OFL-1.1 | [jpt/barlow](https://github.com/jpt/barlow) |
 
-Sposób porozumiewania się z urządzeniami sprawdzałem w projektach: opendeck-akp03, mirajazz i ajazz-akp03e (panel), tinytuya i tuya-device-sharing-sdk (Tuya),
+Sposób porozumiewania się z urządzeniami sprawdzałem w projektach: opendeck-akp03, opendeck-akp153, mirajazz i ajazz-akp03e (panele), w sterowniku fbtft z Linuksa i nakładkach device tree Waveshare (ekrany GPIO), tinytuya i tuya-device-sharing-sdk (Tuya),
 SonoffLAN (Sonoff), SoCo (Sonos), pychromecast (Chromecast), greeclimate (Sinclair), msmart-ng, midea-beautiful-air i midea-cloud-control (Midea), python-miio, hass-xiaomi-miot
 i Xiaomi-cloud-tokens-extractor (Xiaomi). Kod w tym repozytorium jest napisany od nowa.

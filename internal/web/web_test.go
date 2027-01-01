@@ -3,6 +3,7 @@ package web
 import (
 	"archive/tar"
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
@@ -100,7 +101,12 @@ func newRig(t *testing.T, addr string) *rig {
 	e := core.New(cfg)
 	go e.Run(ctx)
 	boards := modules.NewBoards(18081)
-	dns := mdns.New(ctx, 80)
+	deaf, off := context.WithCancel(ctx) // testy nie mają widzieć siebie nawzajem ani prawdziwych paneli
+	if os.Getenv("UI_MDNS") == "" {
+		off()
+	}
+	t.Cleanup(off)
+	dns := mdns.New(deaf, 80)
 	h := &home.Home{Cfg: cfg, Engine: e, MDNS: dns, Client: client, Version: "1.0.0", File: r.dir + "/dom.json"}
 	h.Init()
 	go h.Run(ctx)
@@ -699,7 +705,7 @@ func TestServe(t *testing.T) {
 		go r.s.Engine.Attach(panel.New(quietUSB{make(chan struct{})}, rev))
 	}
 	http.HandleFunc("/kod", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, r.shown()) })
-	go http.ListenAndServe("127.0.0.1:18091", nil)
+	go http.ListenAndServe(cmp.Or(os.Getenv("UI_KOD"), "127.0.0.1:18091"), nil)
 	time.Sleep(9 * time.Minute)
 }
 

@@ -420,7 +420,7 @@
  "Dotknij środka krzyżyka": "Touch the centre of the cross",
  "dotyk się nie zgadza, ustaw go jeszcze raz": "the touch points do not match, set it up again",
  "ekran: włączony, %s": "screen: on, %s",
- "ekran: %v": "screen: %v",
+ "nie mogę włączyć ekranu na złączu GPIO (%v)": "cannot turn on the screen on the GPIO header (%v)",
  "tego ekranu nie da się teraz ustawić": "this screen cannot be set up right now",
  "Ekran dotykowy": "Touch screen",
  "najpierw odłącz ten panel od USB": "first unplug this panel from USB",

@@ -4,26 +4,40 @@
 
 *[English version](README.md)*
 
-Mały system operacyjny na Raspberry Pi Zero W, który steruje domem z panelu Ajazz AKP03E. Startuje do pamięci RAM,
+Mały system operacyjny na Raspberry Pi Zero W, który steruje domem z panelu Ajazz albo małego ekranu dotykowego Waveshare. Startuje do pamięci RAM,
 pokazuje na klawiszach stan urządzeń i daje się ustawić w przeglądarce, w sieci domowej.
 Oprogramowania samego panelu nie trzeba zmieniać.
 
-KlikarOS to niezależny projekt. Nie tworzy go ani nie wspiera firma Ajazz.
+KlikarOS to niezależny projekt. Nie tworzą go ani nie wspierają firmy Ajazz i Waveshare.
 
-**[⬇ Pobierz najnowsze wydanie](../../releases/latest)** · [Połączenie sprzętu](#połączenie-sprzętu) · [Instalacja](#instalacja) · [Co potrafi](#co-potrafi)
+**[⬇ Pobierz najnowsze wydanie](../../releases/latest)** · [Połączenie sprzętu](#połączenie-sprzętu) · [Instalacja](#instalacja) · [Kilka paneli](#kilka-paneli-w-domu) · [Co potrafi](#co-potrafi)
 
 ## Czego potrzebujesz
 
 | | |
 |---|---|
 | **Raspberry Pi Zero W** albo **Zero 2 W** | Mały komputer z Wi-Fi. KlikarOS powstał z myślą o wolniejszym Zero W, więc nowszy nie jest potrzebny. |
-| **Ajazz AKP03E** | Panel na USB: sześć klawiszy z ekranami, trzy okrągłe przyciski i trzy pokrętła, które też się naciska. Podobne panele, na przykład AKP03 bez „E” albo AKP153E, nie były sprawdzane. |
+| **Ekran** | Co najmniej jeden z listy poniżej. Do jednego Raspberry Pi możesz podpiąć panel USB i ekran na GPIO naraz; każdy ma własny układ klawiszy. |
 | **Karta micro SD** | Co najmniej 1 GB. System zajmuje mało miejsca i zapisuje na karcie tylko zmiany ustawień. |
-| **Przejściówka OTG** | Z micro USB na zwykłe gniazdo USB-A. Do niej wchodzi kabel panelu. |
+| **Przejściówka OTG** | Tylko do panelu USB: z micro USB na zwykłe gniazdo USB-A. Do niej wchodzi kabel panelu. |
 | **Zasilacz 5 V** | Z wtyczką micro USB, najlepiej 2,5 A. Zasila też panel. |
 | **Wi-Fi 2,4 GHz** | Zero W nie widzi sieci 5 GHz. Zamiast Wi-Fi może być karta sieciowa USB. |
 
+### Jakie ekrany działają
+
+| Ekran | Co ma | Sprawdzony |
+|---|---|---|
+| **Ajazz AKP03E** (USB) | 6 klawiszy z ekranami, 3 okrągłe przyciski, 3 pokrętła | na prawdziwym panelu |
+| **Ajazz AKP153, AKP153E** (USB) | 15 klawiszy z ekranami i 3 małe ekraniki, które tylko pokazują | tylko w symulacji |
+| **Waveshare 3.2″ RPi LCD (B)** (GPIO) | ekran dotykowy 320 × 240 i 3 przyciski | tylko w symulacji |
+| **Waveshare 3.5″ RPi LCD (A), (B), (B) Rev 2.0, (C)** (GPIO) | ekran dotykowy 480 × 320 | tylko w symulacji |
+| **Waveshare 4″ RPi LCD (A), (C)** (GPIO) | ekran dotykowy 480 × 320 | tylko w symulacji |
+
+Ekran dotykowy dzielisz na 6, 12 albo 15 klawiszy. Ekrany Waveshare na HDMI nie są obsługiwane.
+
 ## Połączenie sprzętu
+
+### Panel USB
 
 ![Zasilacz do gniazda PWR, panel przez przejściówkę OTG do gniazda USB](docs/pl/polaczenie.svg)
 
@@ -33,6 +47,16 @@ Trzymaj Raspberry Pi rzędem pinów do góry, a gniazdem karty w lewo. Z dwóch 
 2. **Prawe, `PWR`**, jest dla zasilacza. Podłącz go na końcu, gdy karta jest już w środku.
 
 Gniazda wyglądają tak samo, ale dane idą tylko przez `USB`. W drugim panel zaświeci swoim logo i nic więcej się nie stanie.
+
+### Ekran na złączu GPIO
+
+1. Odłącz zasilanie.
+2. Nałóż ekran na rząd pinów Raspberry Pi tak, żeby zakrył płytkę. Gniazdo ekranu ma 26 pinów i wchodzi na koniec rzędu bliżej karty.
+3. Podłącz zasilacz do gniazda `PWR`.
+
+Raspberry Pi Zero **W** często nie ma wlutowanych pinów. Są w wersji **WH**, a do zwykłej trzeba je dolutować.
+Ekran pozostaje ciemny albo biały, dopóki nie wybierzesz jego modelu w konfiguratorze: takiego ekranu system nie potrafi sam rozpoznać.
+Przy pierwszej instalacji postępuj według [Instalacji bez panelu USB](#instalacja-bez-panelu-usb).
 
 ## Instalacja
 
@@ -60,10 +84,33 @@ Następne wersje zainstalujesz z zakładki *System*, bez wyjmowania karty.
 Zamiast Wi-Fi można podłączyć kartę sieciową USB. Język zmienisz też później, w zakładce *System*.
 Panele zaktualizowane ze starszej wersji zostają przy polskim, a adres `http://ajazz.local` nadal w nich działa.
 
+### Instalacja bez panelu USB
+
+Gdy masz tylko ekran na GPIO, kodu i hasła nie ma gdzie pokazać, ale wszystko zrobisz telefonem:
+
+1. Połącz telefon z siecią `KlikarOS-Setup` hasłem `12345678` i podaj swoje Wi-Fi. Zamiast tego możesz użyć pliku `wifi.txt`.
+2. Otwórz `http://klikaros.local`, zamiast kodu wpisz `12345678` i ustaw własne hasło.
+3. W zakładce *System* naciśnij *Dodaj ekran na GPIO* i wybierz model. Jego nazwa jest na płytce z tyłu ekranu.
+   Jeśli nic nie widać, wybierz inny model. Jeśli obraz jest bokiem, zmień obrót.
+4. Jeśli działa nie ten klawisz, którego dotykasz, naciśnij *Ustaw dotyk* i dotknij po kolei czterech krzyżyków.
+
+Hasło `12345678` przestaje działać, gdy ustawisz własne. Hasło do sieci awaryjnej pokazuje odtąd zakładka *System* i plik `HASLO.txt` na karcie.
+
 **Panel pokazuje tylko logo?** Najczęściej kable są zamienione: panel ma być w porcie `USB`, a zasilacz w `PWR`. Jeśli są
 dobrze, połącz telefon z siecią `KlikarOS-Setup` hasłem `12345678` i otwórz `http://192.168.4.1`. Strona napisze, co system widzi na
 USB. Zamiast kodu z klawiszy też wpisz `12345678`. To hasło działa tylko bez panelu i do czasu ustawienia własnego. Później
 hasło awaryjne jest w pliku `HASLO.txt` na karcie (po angielsku `PASSWORD.txt`).
+
+## Kilka paneli w domu
+
+Każde Raspberry Pi z ekranem to jeden panel. Panele w tej samej sieci znajdują się same. Przy pierwszym uruchomieniu kolejny panel pyta, jak ma działać:
+
+- **Dołącz:** moduły działają na panelu głównym, a dołączony od razu ma wszystkie jego urządzenia. Nigdzie nie logujesz się drugi raz.
+  Układ klawiszy, wygaszacz i blokadę ma własne. Gdy panel główny jest wyłączony, dołączony nie steruje urządzeniami.
+- **Działaj samodzielnie:** panel ma własne moduły i logowania i nie zależy od innych.
+
+Zmienisz to później: *System*, *Panele w domu*. Tam też nazwiesz panel, skopiujesz układ na inny i zaktualizujesz wszystkie naraz.
+Panel o nazwie „Kuchnia” otwiera się pod `http://klikaros-kuchnia.local`, a `http://klikaros.local` prowadzi do głównego.
 
 ## Co potrafi
 
@@ -71,6 +118,7 @@ hasło awaryjne jest w pliku `HASLO.txt` na karcie (po angielsku `PASSWORD.txt`)
   (PNG, JPG lub SVG) i wybrać jeden z motywów ikon.
 - **Okrągłe przyciski i pokrętła** domyślnie zmieniają strony i jasność. Każdemu możesz przypisać coś innego,
   dla jednej strony albo dla wszystkich.
+- **Ekran dotykowy:** przesunięcie palcem w lewo lub w prawo zmienia stronę, a w górę lub w dół podstronę. Przytrzymanie działa jak na klawiszu.
 - **Podstrony:** strona może mieć własne podstrony. Lewy i prawy przycisk przełączają na niej podstrony, a środkowy wraca na pierwszą stronę.
   Dla każdej strony możesz to zmienić albo przełączać podstrony klawiszem lub pokrętłem.
 - **Pokrętła** są też przyciskami. Obrót zmienia głośność, jasność albo temperaturę, przewija utwór albo wykonuje dwa polecenia:
@@ -84,7 +132,7 @@ hasło awaryjne jest w pliku `HASLO.txt` na karcie (po angielsku `PASSWORD.txt`)
 - **Blokada panelu** pod klawiszem z kłódką: widać wygaszacz, a klawisze i pokrętła nic nie robią. Odblokowuje
   naciśnięcie czterech klawiszy po kolei, według numerów pokazanych na panelu albo własnego kodu. Zapomniany kod nie
   przeszkadza, bo panel odblokujesz też w przeglądarce.
-- **Ustawianie na samym panelu:** przytrzymaj środkowy okrągły przycisk przez 2 sekundy, a potem naciśnij klawisz.
+- **Ustawianie na samym panelu:** przytrzymaj środkowy okrągły przycisk przez 2 sekundy, a potem naciśnij klawisz. Na ekranie bez przycisków przytrzymaj pusty klawisz.
   Na wolnym wybierasz moduł i urządzenie, a zajęty możesz zmienić, przenieść, usunąć albo ustawić jego działanie i wygląd.
   Każdy wybór zapisuje się od razu. Lewy dolny klawisz i lewy przycisk cofają, a pokrętła przewijają strony.
 - **Ekran sterowania:** przytrzymaj klawisz urządzenia. Pokrętła zmieniają wtedy to, co widać w górnym rzędzie, na przykład

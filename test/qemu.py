@@ -96,7 +96,8 @@ class Pi:
         say(f"{self.name}: start z {cfg}, kopia {pre}, {kv['kernel']}")
         for f in (kv["kernel"], kv["initramfs"], "cmdline.txt"): open(f"{self.dir}/{f}", "wb").write(self.read(pre + f))
         d = fdt.parse_dtb(self.read(pre + ("bcm2710-rpi-zero-2-w.dtb" if self.zero2 else "bcm2708-rpi-zero-w.dtb")))
-        if not self.zero2:  # czego emulator nie ma: Bluetooth na porcie szeregowym i blok zasilania ASB
+        if not self.zero2:  # czego emulator nie ma: Bluetooth na porcie szeregowym, blok zasilania ASB i DMA dla SPI
+            for x in ("dmas", "dma-names"): d.remove_property(x, "/soc/spi@7e204000")
             d.remove_node("bluetooth", "/soc/serial@7e201000")
             w = d.get_node("/soc/watchdog@7e100000"); w.set_property("reg", w.get_property("reg").data[:2])
         if self.zero2: d = fdt.parse_dtb(run("git", "-C", FW, "show", FWREV + ":boot/bcm2709-rpi-2-b.dtb"))
@@ -349,6 +350,18 @@ def bezpanelu():
     p.pid = "3002"; p.boot(); p.up(); p.wait("panel", lambda: p.api("GET", "/api/session")["panel"], 30); time.sleep(50); p.off(); assert "::/PASSWORD.txt" not in p.ls(), p.ls()
 
 
+def gpio():
+    """Bez panelu USB, z ekranem na złączu GPIO wybranym z listy: sterownik działa, a układ i zmiany zostają po restarcie. Wymaga QEMU 9."""
+    p = Pi("gpio", pid=""); p.boot(); p.up(); time.sleep(13); assert not p.api("GET", "/api/session")["panel"]
+    p.api("POST", "/api/password", {"code": "12345678", "password": "haslo-testowe", "timeZone": "Europe/Warsaw"}); v = p.api("GET", "/api/system"); assert re.fullmatch(r"\d{8}", v["setupPass"]) and v["setupPass"] != "12345678", v
+    i = p.api("POST", "/api/screens", {"model": "ws35a", "grid": "4x3"})["id"]; one = lambda: next(x for x in p.api("GET", "/api/screens")["screens"] if x["id"] == i)
+    try: p.wait("ekran włączony", lambda: one()["on"], 25)
+    except SystemExit: print(one(), p.api("GET", "/api/log", raw=True).decode()[-800:]); raise
+    assert not one().get("error") and len(p.api("GET", "/api/config?screen=" + i)["layout"]["pages"][0]["keys"]) == 12
+    p.api("PUT", "/api/screen?screen=" + i, {"model": "ws32b", "turn": 90, "seen": True}); p.wait("po zmianie modelu", lambda: one()["on"], 25); time.sleep(3)
+    p.off(); p.boot(); p.up(); p.api("POST", "/api/login", {"password": "haslo-testowe"}); p.wait("ekran po restarcie", lambda: one()["on"], 30); x = one(); assert x["model"] == "ws32b" and x["turn"] == 90 and not x.get("error"), x
+
+
 def bluetooth():
     """Moduł prosi o czujniki: system sam ładuje sterowniki Bluetooth i podaje ogłoszenia, a po wyłączeniu modułu przestaje."""
     p = Pi("bluetooth"); p.boot(); p.up(); p.login()
@@ -364,7 +377,7 @@ def bluetooth():
     p.api("POST", "/api/modules/proba/enable", {"on": False}); time.sleep(2); p.off()
 
 
-ALL = {f.__name__: f for f in (podstawy, zero2, aktualizacja, panika, petla, slepa, zasilanie, wifi, bezpanelu, slepawifi, wifitxt, bluetooth)}
+ALL = {f.__name__: f for f in (podstawy, zero2, aktualizacja, panika, petla, slepa, zasilanie, wifi, bezpanelu, slepawifi, wifitxt, gpio, bluetooth)}
 if __name__ == "__main__":
     if len(sys.argv) < 2: raise SystemExit("\n".join(f"{n:12} {(f.__doc__ or '').strip()}" for n, f in ALL.items()))
     hub()

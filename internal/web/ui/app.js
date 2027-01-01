@@ -466,8 +466,8 @@ function drawStage() {
     page === SAVER && saverSettings(),
     page !== SAVER && stuck() && h('div.locked', null, h('span', null, tr('Ten panel nie ma przycisków ani pokręteł, a stąd nie ma jak przejść na inną stronę.')), h('button.btn.small', { type: 'button', onclick: addTurners }, tr('Dodaj klawisze stron'))),
     page !== SAVER && cfg.shape.touch && h('p.dim', { style: 'text-align:center' }, tr('Przesunięcie palcem w lewo lub w prawo zmienia stronę, a w górę lub w dół podstronę.')),
-    page !== SAVER && h('p.dim', { style: 'text-align:center' }, touchy.matches ? tr('Dotknij klawisza, przycisku albo pokrętła, aby je ustawić. Przytrzymaj klawisz, żeby przeciągnąć go w inne miejsce lub na inną stronę.')
-      : tr('Kliknij klawisz, przycisk albo pokrętło, aby je ustawić. Klawisz możesz przeciągnąć w inne miejsce lub na nazwę strony, a z wciśniętym Ctrl skopiować.')));
+    page !== SAVER && h('p.dim', { style: 'text-align:center' }, touchy.matches ? tr('Dotknij elementu panelu, aby go ustawić. Przytrzymaj klawisz, żeby przeciągnąć go w inne miejsce lub na inną stronę.')
+      : tr('Kliknij element panelu, aby go ustawić. Klawisz możesz przeciągnąć w inne miejsce lub na nazwę strony, a z wciśniętym Ctrl skopiować.')));
 }
 // Na panelu z samymi klawiszami strony zmieniają tylko klawisze.
 const stuck = () => layout.pages.length > 1 && !cfg.shape.rounds && !cfg.shape.knobs && !cfg.shape.touch && !pageAt(page).keys.some(k => k && k.press && (k.press.entity === 'core:nav' || k.press.entity.startsWith('core:page.')));
@@ -1234,7 +1234,7 @@ function screensCard() {
   const grids = () => data.grids.map(g => { const [c, r] = g.split('x'); return [g, tr`${c * r} (${c} × ${r})`]; });
   const row = x => {
     const gpio = x.kind === 'gpio', tag = x.error ? h('span.tag.offline', null, tr('Błąd')) : x.on ? h('span.tag', { class: gpio && !x.seen ? 'info' : 'on' }, gpio && !x.seen ? tr('Włączony') : tr('Działa')) : h('span.tag.offline', null, tr('Odłączony'));
-    const n = x.shape, about = (gpio ? 'GPIO' : 'USB') + ' · ' + tr`klawisze: ${n.cols * n.rows}` + (n.side ? tr`, małe ekraniki: ${n.side}` : '') + (n.knobs ? tr`, pokrętła: ${n.knobs}` : '') + (n.touch ? tr(', dotyk') : '');
+    const n = x.shape, about = (gpio ? 'GPIO' : 'USB') + ' · ' + tr`klawisze: ${n.cols * n.rows}` + (n.side ? tr`, małe ekraniki: ${n.side}` : '') + (n.rounds ? tr`, przyciski: ${n.rounds}` : '') + (n.knobs ? tr`, pokrętła: ${n.knobs}` : '') + (n.touch ? tr(', dotyk') : '');
     const others = cfg.screens.filter(y => y.id !== x.id).map(y => ['s' + y.id, y.name]), from = cfg.home.main ? [['m', tr('panel główny')]] : [];
     return h('div.entry', null, h('div.row.between', { style: 'flex-wrap:nowrap;align-items:flex-start' }, h('div.grow', null, h('h3', null, x.name), h('p.dim', null, about)), tag),
       x.error && h('p.err', null, cap(x.error)),

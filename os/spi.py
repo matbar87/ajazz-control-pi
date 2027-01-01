@@ -4,7 +4,7 @@ import struct, sys
 path = sys.argv[1]
 b = bytearray(open(path, "rb").read())
 _, _, at, strings = struct.unpack(">4I", b[:16])
-node, done = [], 0
+node, done, cut = [], 0, 0
 while True:
     tag, = struct.unpack_from(">I", b, at)
     at += 4
@@ -21,12 +21,14 @@ while True:
         after = (value + size + 3) & ~3
         if node[-1] == "spi@7e204000" and label == "status":
             assert b[value:value + size] == b"disabled\0", b[value:value + size]
-            new = b"okay\0\0\0\0"
             struct.pack_into(">I", b, at, 5)
-            b[value:after] = new + struct.pack(">I", 4) * ((after - value - len(new)) // 4)  # wolne miejsce to znaczniki NOP
+            b[value:after] = b"okay\0\0\0\0"
+            cut, after = after - value - 8, value + 8
             done += 1
         at = after
     elif tag == 9:
         break
 assert done == 1, done
+b[at:at] = bytes(cut)  # opis jest krótszy, ale reszta pliku zostaje na swoim miejscu
+struct.pack_into(">I", b, 36, struct.unpack_from(">I", b, 36)[0] - cut)
 open(path, "wb").write(b)

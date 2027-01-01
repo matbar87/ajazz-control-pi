@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"image"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -120,7 +121,7 @@ func TestScreens(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.Kick()
-	until(t, "błąd", func() bool { return m.Error(g.ID) == "brak SPI" })
+	until(t, "błąd", func() bool { return strings.Contains(m.Error(g.ID), "brak SPI") })
 	if e.Visible() != true {
 		t.Error("panele USB widać")
 	}

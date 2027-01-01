@@ -1,3 +1,12 @@
+2.1.0
+- Several panels at home: panels on the same network find each other. You can join a new panel to the main one, so it has all devices right away without signing in again, or let it work on its own. Names, copying a layout and updating all of them at once are in the System tab, Panels at home.
+- Waveshare touch screens on the GPIO header: 3.2 inch (B) with three buttons, 3.5 inch (A), (B) and (C), and 4 inch (A) and (C). Choose the model from a list: System, Connected screens. You divide the screen into 6, 12 or 15 keys.
+- Ajazz AKP153 and AKP153E panels: 15 keys and three small screens.
+- One Raspberry Pi can run a USB panel and a GPIO screen at the same time. Each has its own layout, screensaver and lock.
+- You can set up Wi-Fi and everything else with a phone even when no screen shows anything.
+- A key that changes the page now shows the right arrow and a shorter label.
+- The AKP153E and the Waveshare screens were only tested in simulation, so please report it if something does not work on them.
+
 2.0.0
 - New name and icon: the system is now called KlikarOS. Open it at http://klikaros.local. The old address http://ajazz.local still works. Your settings, keys and connections stay as they were.
 - The system now speaks English as well as Polish: the configurator, the panel, the modules and the store. Change the language in the System tab. New installations start in English and ask for the language on the first page.

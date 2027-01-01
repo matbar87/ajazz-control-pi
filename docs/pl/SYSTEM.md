@@ -29,14 +29,17 @@ Ustawienia zapisują się do nowego pliku, który dopiero potem zastępuje stary
 ## Program
 
 ```
-AKP03E ◄─USB─► internal/panel ◄─► internal/core ◄─► internal/modules ◄─► moduły JavaScript ◄─► urządzenia
-                                       ▲
-                       internal/web: konfigurator i podgląd na żywo
+ekrany ◄─USB, SPI─► internal/panel, internal/lcd ◄─► internal/core ◄─► internal/modules ◄─► moduły JavaScript ◄─► urządzenia
+                                                          ▲
+                            internal/web: konfigurator i podgląd na żywo; internal/home: inne panele
 ```
 
 | Katalog | Zadanie |
 |---|---|
-| `internal/panel` | protokół USB panelu |
+| `internal/panel` | protokół USB paneli Ajazz |
+| `internal/lcd` | ekrany dotykowe Waveshare na złączu GPIO |
+| `internal/screens` | wykrywanie i włączanie ekranów podpiętych do tego Raspberry Pi |
+| `internal/home` | inne panele w domu: nazwy, dołączanie, wspólne urządzenia i aktualizacja |
 | `internal/core` | strony, stany, przyciski, pokrętła, sceny, wygaszanie |
 | `internal/render` | rysowanie klawiszy, motywy, własne ikony, plansze na telewizor |
 | `internal/modules` | uruchamianie modułów w odizolowanym środowisku JavaScript |
@@ -60,6 +63,25 @@ Producent nie opisuje protokołu. Dane pochodzą z projektów
 [opendeck-akp03](https://github.com/4ndv/opendeck-akp03), [mirajazz](https://github.com/4ndv/mirajazz)
 i [ajazz-akp03e](https://github.com/tomekceszke/ajazz-akp03e). Ten ostatni podaje dla rewizji 2 obrazek 60 × 60 i obrót 270°.
 Jeśli obrazki są obrócone albo przesunięte, zmień sposób rysowania i obrót albo skalibruj klawisze w konfiguratorze: *System → Panel*.
+
+AKP153 i AKP153E (`0300:1010`, `0300:3010`) mówią tym samym protokołem, ale liczą klawisze kolumnami od prawej, a obrazki są większe:
+85 × 85 w starszej rewizji, 95 × 95 w nowszej (82 × 82 na małych ekranikach z boku). Dane pochodzą z projektów mirajazz
+i [opendeck-akp153](https://github.com/4ndv/opendeck-akp153) i nie były sprawdzane na prawdziwym panelu.
+
+## Ekrany na złączu GPIO
+
+Ekrany Waveshare nie przedstawiają się, więc model wybiera użytkownik. Opisy modeli (piny, sekwencja startowa, prędkość SPI, punkty dotyku)
+są w `internal/lcd/models.go`. Obraz idzie przez `/dev/spidev0.0`, a dotyk (XPT2046) przez `/dev/spidev0.1`. Sterowniki ładują się
+dopiero wtedy, gdy ekran jest dodany. SPI włącza `os/spi.py` w opisie sprzętu, więc `config.txt` na karcie się nie zmienia.
+Podświetlenia tych ekranów nie da się regulować, dlatego jasność przyciemnia sam obraz.
+
+## Kilka paneli
+
+Każdy ekran ma własny silnik (`core.Engine`), a wszystkie dzielą urządzenia. Dołączony panel nie uruchamia modułów: trzyma połączenie HTTP
+z głównym, dostaje nim urządzenia i powiadomienia, a polecenia odsyła. Panele ogłaszają się w sieci przez mDNS jako `_klikaros._tcp`.
+
+Dołączenie wymaga hasła do konfiguratora głównego panelu albo kodu z jego ekranu. Dołączony dostaje wtedy własny klucz, a główny pamięta tylko jego skrót.
+Klucze do kont i urządzeń zostają na głównym. Ruch między panelami nie jest szyfrowany, tak jak sam konfigurator.
 
 ## Bezpieczeństwo
 
@@ -88,6 +110,7 @@ uprawnień administratora (porty 443 i 123), QEMU oraz wydań 1.0.0 i 1.0.1 zbud
 |---|---|
 | `podstawy`, `zero2` | start, panel, kod, logowanie, zmiana strony na obu płytkach |
 | `wifi`, `wifitxt` | własna sieć, złe i dobre hasło, ponowny start, plik `wifi.txt` |
+| `gpio` | sterownik ekranu na GPIO, wybór modelu i start bez panelu USB; wymaga QEMU 9 |
 | `bezpanelu`, `slepawifi` | plik `HASLO.txt` albo `PASSWORD.txt` na karcie, gdy panel nie działa |
 | `aktualizacja` | pobranie, próbny start, zatwierdzenie, powrót do poprzedniej wersji |
 | `panika`, `petla`, `slepa` | wycofanie wersji, która nie startuje, ciągle pada albo nie widzi panelu |
