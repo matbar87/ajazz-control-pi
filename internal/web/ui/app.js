@@ -120,10 +120,6 @@ async function boot(forgot) {
   if (!s.auth) return loginGate();
   await loadConfig();
   listen();
-  if (window.isSecureContext && localStorage.getItem('instalacja')) { // Chrome uruchomił się z wyjątkiem, więc pora na ostatni krok
-    localStorage.removeItem('instalacja');
-    if (!asApp()) location.hash = '#system/aplikacja';
-  }
   route();
 }
 // keep zostawia niezapisane zmiany układu, jeśli ekran ma nadal te same klawisze.
@@ -1193,33 +1189,12 @@ function copy(text, fail) {
   const ok = document.execCommand('copy'); t.remove();
   toast(ok ? tr('Skopiowano') : fail || tr('Nie udało się skopiować. Przepisz: ') + text, !ok);
 }
-// Aplikacja na telefonie. Chrome sam mówi, kiedy można ją zainstalować, ale tylko ze strony, którą uważa za bezpieczną.
-let installer = null, onInstall = () => {};
-window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installer = e; onInstall(); });
-window.addEventListener('appinstalled', () => { installer = null; onInstall(true); });
-const asApp = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
-function appCard() {
-  const box = h('section.card'), ua = navigator.userAgent, apple = /iPhone|iPad/.test(ua) || /Macintosh/.test(ua) && navigator.maxTouchPoints > 1;
-  const chrome = /Chrome\//.test(ua) && !/SamsungBrowser|OPR\/|; wv\)/.test(ua), flag = 'chrome://flags/#unsafely-treat-insecure-origin-as-secure';
-  const line = text => h('div.row', null, h('code.addr', null, text), h('button.btn.small', { type: 'button', onclick: () => { copy(text); localStorage.setItem('instalacja', '1'); } }, tr('Kopiuj')));
-  const draw = done => {
-    const kids = [h('p', null, tr('Konfigurator może mieć własną ikonę na telefonie lub komputerze i otwierać się na całym ekranie, bez paska przeglądarki.'))];
-    if (asApp()) kids.push(h('p', null, h('b', null, tr('Używasz go teraz jako aplikacji.'))));
-    else if (done === true) kids.push(h('p', null, h('b', null, tr('Zainstalowano. Ikona KlikarOS jest wśród aplikacji.'))));
-    else if (apple) kids.push(h('ol', null, h('li', null, tr('Otwórz tę stronę w Safari.')), h('li', null, tr('Dotknij Udostępnij, a potem „Do ekranu początkowego”.')), h('li', null, tr('Dotknij Dodaj. W aplikacji zaloguj się jeszcze raz.'))));
-    else if (installer) kids.push(h('div', null, act(tr('Zainstaluj aplikację'), 'main', async () => { const x = installer; await x.prompt(); if ((await x.userChoice).outcome !== 'accepted') { installer = null; draw(); } })), h('p.hint', null, tr('Ikona dodana wcześniej do ekranu głównego to zwykły skrót. Usuń ją i używaj tej nowej.')));
-    else if (window.isSecureContext) kids.push(h('p', null, tr('Otwórz menu ⋮ przeglądarki, wybierz „Dodaj do ekranu głównego”, a potem „Zainstaluj”.')), h('p.hint', null, tr('Nie wybieraj „Utwórz skrót”, bo skrót otwiera się w zwykłej karcie. Jeśli masz już taką ikonę, usuń ją. Zainstalowana aplikacja jest na liście wszystkich aplikacji telefonu.')));
-    else if (chrome) kids.push(h('p', null, tr('Chrome instaluje aplikacje tylko ze stron z HTTPS, a panel w domowej sieci go nie ma. Wystarczy raz dodać jego adres do wyjątków:')),
-      h('ol.col', null, h('li', null, tr('Skopiuj ten adres i otwórz go w nowej karcie:'), line(flag)),
-        h('li', null, tr('W polu pod podświetloną pozycją wpisz adres panelu, a obok zmień Disabled na Enabled:'), line(location.origin)),
-        h('li', null, tr('Naciśnij Relaunch na dole. Chrome uruchomi się ponownie.')), h('li', null, tr('Wróć na tę stronę i naciśnij „Zainstaluj aplikację”.'))),
-      /^[\d.]+$/.test(location.hostname) && h('p.hint', null, tr`Adres z samych cyfr może się kiedyś zmienić. Jeśli ${'http://' + cfg.home.host + '.local'} działa na tym urządzeniu, otwórz panel pod nim i zacznij od nowa.`),
-      h('p.hint', null, tr('Wyjątek dotyczy tylko adresu panelu. Bez niego „Dodaj do ekranu głównego” tworzy zwykły skrót, który otwiera się w przeglądarce.')));
-    else kids.push(h('p', null, tr('Otwórz tę stronę w Chrome, a na iPhonie w Safari. Tam da się ją zainstalować.')));
-    put(box, ...kids.filter(Boolean));
-  };
-  onInstall = draw; draw();
-  return box;
+// Ikona na telefonie. Panel nie ma HTTPS, więc przeglądarka dodaje zwykły skrót do strony.
+function iconCard() {
+  const ua = navigator.userAgent, apple = /iPhone|iPad/.test(ua) || /Macintosh/.test(ua) && navigator.maxTouchPoints > 1;
+  return h('section.card', null, h('p', null, tr('Panel może mieć własną ikonę na ekranie głównym telefonu.')),
+    apple ? h('ol', null, h('li', null, tr('Otwórz tę stronę w Safari.')), h('li', null, tr('Dotknij Udostępnij, a potem „Do ekranu początkowego”.')), h('li', null, tr('Dotknij Dodaj.')))
+      : h('p', null, tr('Otwórz menu ⋮ przeglądarki i wybierz „Dodaj do ekranu głównego”.')));
 }
 
 // Pole z podpowiedziami. ask(tekst) zwraca listę {value, label, note, row}, a null znaczy: za mało wpisane.
@@ -1473,7 +1448,7 @@ function drawSystem() {
     ['System', [
       ['aktualizacje', tr('Aktualizacje'), () => sys && (sys.update.stage === 'download' ? tr`Pobieranie wersji ${sys.update.latest}` + ` · ${sys.update.percent}%` : tr`Masz wersję ${sys.update.running}`), () => [top, updCard], () => sys && !sys.update.stage && sys.update.latest && tr`Nowa ${sys.update.latest}`],
       ['raspberry', 'Raspberry Pi', () => !use || !use.cpu ? tr('Zużycie, dziennik i ponowne uruchomienie') : [tr('procesor ') + now(use.cpu.now), use.ram && 'RAM ' + now(use.ram.now), use.temp && num(use.temp.now, 0) + ' °C'].filter(Boolean).join(' · '), () => [statsCard(v => { use = v; list(); }), helpCard]],
-      ['aplikacja', tr('Aplikacja na telefonie'), () => asApp() ? tr('Zainstalowana') : tr('Ikona i pełny ekran'), appCard],
+      ['ikona', tr('Ikona na telefonie'), () => tr('Skrót na ekranie głównym'), iconCard],
       ['kopia', tr('Kopia ustawień'), () => tr('Pobierz albo wczytaj'), () => copyCard],
       ['jezyk', tr('Język i informacje'), () => LANGS.find(l => l[0] === lang)[1] + ' · KlikarOS ' + cfg.version, () => [langCard, about]]]]];
   const all = GROUPS.flatMap(g => g[1]), open = all.find(x => x[0] === part) || all[0];

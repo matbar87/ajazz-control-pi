@@ -1,5 +1,9 @@
+2.4.1
+- System → Icon on your phone simply says how to add the panel’s icon to the home screen. The step with Chrome exceptions is gone, because on Android it did not give a full screen anyway. If you already have such an exception, you can turn it off.
+- The question before restoring the Ajazz logo is shorter.
+
 2.4.0
-- The configurator can be installed as an app with its own icon, opened full screen. The steps for your phone are in System → App on your phone.
+- The panel has its own icon on the phone’s home screen.
 - The logo shown at power-on can be changed: System → Panel → Logo at power-on. Choose KlikarOS or any picture of yours; after a change you can restore the Ajazz logo. Works on the AKP03E revision 2.
 - A screen on GPIO shows the KlikarOS logo while starting. You can change it to your own picture in the same place.
 - The icon gets smaller only when the name really needs two lines. A name that fits in one line stays under a large icon, as before.
