@@ -641,7 +641,7 @@ export default {
  "Ten obraz panel pokazuje, zanim system się uruchomi. Jest zapisany w pamięci panelu.": "The panel shows this picture until the system starts. It is stored in the memory of the panel.",
  "Podgląd logo KlikarOS": "Preview of the KlikarOS logo",
  "Przywróć logo Ajazz": "Restore the Ajazz logo",
- "Przywrócić w panelu logo Ajazz? Jest odtworzone według fabrycznego. Nie wyjmuj wtyczki, dopóki zapis się nie skończy.": "Restore the Ajazz logo in the panel? It is recreated after the factory one. Do not unplug the panel until it is saved.",
+ "Przywrócić logo Ajazz? Nie wyjmuj wtyczki, dopóki zapis się nie skończy.": "Restore the Ajazz logo? Do not unplug the panel until it is saved.",
  "Przywrócono. Logo Ajazz zobaczysz, gdy wyjmiesz i włożysz wtyczkę panelu.": "Restored. You will see the Ajazz logo when you unplug the panel and plug it in again.",
  "Przesuń obrazek palcem. To, co wystaje poza ramkę, zostanie przycięte.": "Drag the picture to move it. Whatever sticks out of the frame will be cropped.",
  "Zapisano. Ekran pokaże teraz nowe logo.": "Saved. The screen will show the new logo now.",

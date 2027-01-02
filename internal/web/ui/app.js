@@ -808,7 +808,7 @@ function logoCard() {
     await send(kind === 'own' ? '' : '?name=' + kind, data, tr('Zapisano. Nowe logo zobaczysz, gdy wyjmiesz i włożysz wtyczkę panelu.'));
   });
   const back = !gpio && cfg.panel.ownLogo && act(tr('Przywróć logo Ajazz'), 'small', async () => {
-    if (confirm(tr('Przywrócić w panelu logo Ajazz? Jest odtworzone według fabrycznego. Nie wyjmuj wtyczki, dopóki zapis się nie skończy.'))) await send('?name=ajazz', '', tr('Przywrócono. Logo Ajazz zobaczysz, gdy wyjmiesz i włożysz wtyczkę panelu.'));
+    if (confirm(tr('Przywrócić logo Ajazz? Nie wyjmuj wtyczki, dopóki zapis się nie skończy.'))) await send('?name=ajazz', '', tr('Przywrócono. Logo Ajazz zobaczysz, gdy wyjmiesz i włożysz wtyczkę panelu.'));
   });
   put(box, h('h2', null, tr('Logo po włączeniu')), h('p.dim', null, gpio ? tr('Ten obraz widać na ekranie przez chwilę, gdy system się uruchamia.') : tr('Ten obraz panel pokazuje, zanim system się uruchomi. Jest zapisany w pamięci panelu.')), choice, view2, tools, note, file, h('div', null, save), back && h('div', null, back));
   pick('klikaros');
