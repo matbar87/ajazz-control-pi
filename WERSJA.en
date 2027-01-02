@@ -1,3 +1,7 @@
+2.3.2
+- The icon gets smaller only when the name really needs two lines. A name that fits in one line stays under a large icon, as before.
+- Long words are split in a better place.
+
 2.3.1
 - A calendar key shows the whole name of the event in several lines, with the day and time below, for example "Thu 10:30".
 - Long names on every key take two lines instead of being cut off: devices, scenes, stops, readings. The icon is then slightly smaller, and keys with a short name stay as they were.

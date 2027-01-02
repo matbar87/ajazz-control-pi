@@ -1,3 +1,7 @@
+2.3.2
+- Ikona zmniejsza się tylko wtedy, gdy nazwa naprawdę potrzebuje dwóch wierszy. Nazwa, która mieści się w jednym, stoi jak dawniej pod dużą ikoną.
+- Długie słowa przenoszą się w lepszym miejscu, na przykład „Pralko-suszarka”.
+
 2.3.1
 - Klawisz kalendarza pokazuje całą nazwę wydarzenia w kilku wierszach, a pod nią dzień i godzinę, na przykład „czw. 10:30”.
 - Długie nazwy na wszystkich klawiszach mają dwa wiersze zamiast wielokropka: urządzenia, sceny, przystanki, odczyty. Ikona jest wtedy trochę mniejsza, a klawisze z krótką nazwą się nie zmieniają.

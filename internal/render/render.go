@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"unicode"
 
 	xdraw "golang.org/x/image/draw"
 	"golang.org/x/image/font"
@@ -153,12 +154,10 @@ func paragraph(dst *image.RGBA, s string, bold bool, size, minSize, cx, top, bot
 		words := strings.Fields(s)
 		if size == minSize { // słowo szersze niż klawisz dzieli się na wiersze
 			for i := 0; i < len(words); i++ {
-				for r, n := []rune(words[i]), len([]rune(words[i]))-1; tooWide(words[i]) && n > 1; n-- {
-					if head := string(r[:n]) + "-"; !tooWide(head) {
-						words = slices.Insert(words, i+1, string(r[n:]))
-						words[i] = head
-						break
-					}
+				if n := cut(words[i], func(s string) bool { return !tooWide(s) }); n > 0 {
+					r := []rune(words[i])
+					words[i] = string(r[:n]) + "-"
+					words = slices.Insert(words, i+1, string(r[n:]))
 				}
 			}
 		}
@@ -187,6 +186,29 @@ func paragraph(dst *image.RGBA, s string, bold bool, size, minSize, cx, top, bot
 	for i, l := range lines {
 		text(dst, l, bold, size, size, cx, y+h*float64(i), maxW, c)
 	}
+}
+
+// cut mówi, po której literze przenieść słowo, które się nie mieści: po samogłosce najbliżej środka, np. „Pralko-suszarka”.
+// Zero oznacza, że nie trzeba albo się nie da.
+func cut(word string, fits func(string) bool) int {
+	r := []rune(word)
+	if fits(word) {
+		return 0
+	}
+	vowel := func(c rune) bool { return strings.ContainsRune("aeiouyąęó", unicode.ToLower(c)) }
+	best := 0
+	for n := 2; n <= len(r)-3; n++ {
+		if vowel(r[n-1]) && unicode.IsLetter(r[n]) && !vowel(r[n]) && fits(string(r[:n])+"-") && fits(string(r[n:])) &&
+			(best == 0 || max(2*n-len(r), len(r)-2*n) < max(2*best-len(r), len(r)-2*best)) {
+			best = n
+		}
+	}
+	for n := len(r) - 1; best == 0 && n > 1; n-- { // dłuższe niż dwa wiersze: ile się zmieści
+		if fits(string(r[:n]) + "-") {
+			best = n
+		}
+	}
+	return best
 }
 
 func fill(dst *image.RGBA, r image.Rectangle, c color.Color) {
@@ -498,7 +520,7 @@ func drawKey(l Look, n int) *image.RGBA {
 		glyph(s*0.18, s*0.18, s*0.64, 1.9)
 	case l.Label == "":
 		middle(im, l.Big, s*0.62, s*0.24, s/2, s*0.5, s*wide, ink)
-	case font.MeasureString(face(false, s*0.19), l.Label) > fixed.Int26_6(s*wide*64): // długa nazwa dostaje drugi wiersz kosztem ikony
+	case font.MeasureString(face(false, s*0.17), l.Label) > fixed.Int26_6(s*wide*64): // długa nazwa dostaje drugi wiersz kosztem ikony
 		switch {
 		case l.Both && l.Icon != "" && l.Big != "":
 			glyph(s*0.08, s*0.05, s*0.37, 2)
@@ -518,7 +540,7 @@ func drawKey(l Look, n int) *image.RGBA {
 		} else {
 			middle(im, l.Big, s*0.46, s*0.22, s/2, s*0.35, s*wide, ink)
 		}
-		text(im, l.Label, false, s*0.235, s*0.19, s/2, s*0.86, s*wide, fg)
+		text(im, l.Label, false, s*0.235, s*0.17, s/2, s*0.86, s*wide, fg)
 	}
 	return im
 }

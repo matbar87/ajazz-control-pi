@@ -262,3 +262,16 @@ func TestLongLabel(t *testing.T) {
 		t.Errorf("wiersze: krótka nazwa %d, długa %d", one, two)
 	}
 }
+
+func TestCut(t *testing.T) {
+	fits := func(n int) func(string) bool { return func(s string) bool { return len([]rune(s)) <= n } }
+	for word, want := range map[string]string{"Pralkosuszarka": "Pralko-suszarka", "KLIMATYZACJA": "KLIMA-TYZACJA", "Oczyszczacz": "Oczyszczacz", "Bzzzzzzzzzzzzz": "Bzzzzzzzzz-zzzz"} {
+		got := word
+		if n := cut(word, fits(11)); n > 0 {
+			got = string([]rune(word)[:n]) + "-" + string([]rune(word)[n:])
+		}
+		if got != want {
+			t.Errorf("%s: %s", word, got)
+		}
+	}
+}
