@@ -443,5 +443,9 @@
  "wysłano %d kB": "%d kB sent",
  "kod 0x%02x %s wcześniej": "code 0x%02x %s before",
  "ostatni zapis %s wcześniej, obrazki %d kB": "last write %s before, images %d kB",
- "panel: nie wraca mimo prób, więc wyjmij jego wtyczkę USB i włóż ponownie": "panel: still not responding, so unplug its USB cable and plug it in again"
+ "panel: nie wraca mimo prób, więc wyjmij jego wtyczkę USB i włóż ponownie": "panel: still not responding, so unplug its USB cable and plug it in again",
+ "panel nie potwierdził zapisu logo. Wyjmij jego wtyczkę USB i włóż ponownie, a zobaczysz, czy logo się zmieniło": "the panel did not confirm saving the logo. Unplug its USB cable and plug it in again to see whether the logo has changed",
+ "w tym panelu nie umiem zmienić logo": "changing the logo is not supported on this panel",
+ "Układ": "Layout",
+ "Urządzenia": "Devices"
 }

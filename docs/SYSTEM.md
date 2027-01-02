@@ -64,6 +64,11 @@ The manufacturer does not document the protocol. The details come from the proje
 and [ajazz-akp03e](https://github.com/tomekceszke/ajazz-akp03e). The last one gives a 60 × 60 image and 270° rotation for revision 2.
 If the images are rotated or shifted, change the drawing method and rotation, or calibrate the keys in the configurator: *System → Panel*.
 
+The logo that the panel shows before the system starts is saved with the `LOG` command: the length in 4 bytes, the byte `01`, then a 320 × 240 JPEG
+rotated 90° clockwise. The panel should answer with a report with code 0, and only then may `STP` be sent. Without an answer it gets no more
+images until it is unplugged, because `STP` would leave a black logo. The method comes from a description of a related panel, `5548:1001`, and from
+the ajazz-sdk library, and has not been tested on an AKP03E yet. The picture is in `internal/panel/logo.png`.
+
 The AKP153 and AKP153E (`0300:1010`, `0300:3010`) use the same protocol, but count keys in columns from the right, and the images are larger:
 85 × 85 in the older revision, 95 × 95 in the newer one (82 × 82 on the small screens at the side). The data comes from the projects mirajazz
 and [opendeck-akp153](https://github.com/4ndv/opendeck-akp153) and has not been tested on a real panel.

@@ -1,4 +1,6 @@
-2.3.2
+2.4.0
+- The configurator can be installed as an app with its own icon, opened full screen. The steps for your phone are in System → App on your phone.
+- The Ajazz logo shown at power-on can be changed to KlikarOS: System → Panel → Logo at power-on. The factory one cannot be restored later. Works on the AKP03E revision 2.
 - The icon gets smaller only when the name really needs two lines. A name that fits in one line stays under a large icon, as before.
 - Long words are split in a better place.
 

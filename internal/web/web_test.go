@@ -838,3 +838,41 @@ func TestAutoUpdate(t *testing.T) {
 		t.Error("nocna aktualizacja zajęła ekrany")
 	}
 }
+
+func TestApp(t *testing.T) {
+	r := newRig(t, "127.0.0.1:0")
+	get := func(path string) *http.Response {
+		t.Helper()
+		x, err := http.Get(r.url + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { x.Body.Close() })
+		return x
+	}
+	var m struct {
+		Name  string
+		Start string `json:"start_url"`
+		Icons []struct{ Src, Sizes string }
+	}
+	if err := r.s.Home.SetName("Salon"); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.NewDecoder(get("/manifest.json").Body).Decode(&m); err != nil || m.Name != "KlikarOS – Salon" || m.Start != "/" {
+		t.Errorf("manifest %+v %v", m, err)
+	}
+	for _, i := range m.Icons {
+		c, err := png.DecodeConfig(get("/" + i.Src).Body)
+		if got := fmt.Sprintf("%dx%d", c.Width, c.Height); err != nil || got != i.Sizes {
+			t.Errorf("%s: %s %v", i.Src, got, err)
+		}
+	}
+	if c, err := png.DecodeConfig(get("/logo.png").Body); err != nil || c.Width != 320 || c.Height != 240 {
+		t.Errorf("logo %+v %v", c, err)
+	}
+	c := browser()
+	r.call(c, "POST", "/api/logo", nil, 401)
+	r.call(c, "POST", "/api/code", nil, 200)
+	r.call(c, "POST", "/api/password", map[string]string{"code": r.shown(), "password": "długiehasło"}, 200)
+	r.call(c, "POST", "/api/logo", nil, 400) // nie ma panelu
+}

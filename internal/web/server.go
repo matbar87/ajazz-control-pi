@@ -175,6 +175,12 @@ func (s *Server) Handler() http.Handler {
 		}
 		static.ServeHTTP(w, r)
 	})
+	pub.HandleFunc("GET /manifest.json", s.manifest)
+	pub.HandleFunc("GET /logo.png", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		w.Header().Set("Cache-Control", "no-cache")
+		_, _ = w.Write(panel.LogoPNG)
+	})
 	pub.HandleFunc("GET /api/session", s.json(func(r *http.Request) (any, error) {
 		first, visible := s.password() == "", s.Engine.Visible()
 		v := map[string]any{"lang": lang.Get(), "first": first, "auth": s.authed(r), "panel": visible, "wifiSetup": s.viaSetup(r)}
@@ -514,6 +520,13 @@ func (s *Server) private(m *http.ServeMux) {
 			return nil, err
 		}
 		return nil, e.Calibrate(q.Do, q.Key, config.Fit{q.X, q.Y, q.W, q.H})
+	})
+	post("/api/logo", func(r *http.Request) (any, error) {
+		e, err := s.screen(r)
+		if err != nil {
+			return nil, err
+		}
+		return nil, e.SetLogo()
 	})
 	post("/api/input", func(r *http.Request) (any, error) {
 		var q struct {

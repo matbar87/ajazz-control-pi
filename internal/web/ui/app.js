@@ -1105,6 +1105,35 @@ function copy(text, fail) {
   const ok = document.execCommand('copy'); t.remove();
   toast(ok ? tr('Skopiowano') : fail || tr('Nie udało się skopiować. Przepisz: ') + text, !ok);
 }
+// Aplikacja na telefonie. Chrome sam mówi, kiedy można ją zainstalować, ale tylko ze strony, którą uważa za bezpieczną.
+let installer = null, onInstall = () => {};
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installer = e; onInstall(); });
+window.addEventListener('appinstalled', () => { installer = null; onInstall(true); });
+const asApp = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+function appCard() {
+  const box = h('section.card'), ua = navigator.userAgent, apple = /iPhone|iPad/.test(ua) || /Macintosh/.test(ua) && navigator.maxTouchPoints > 1;
+  const chrome = /Chrome\//.test(ua) && !/SamsungBrowser|OPR\/|; wv\)/.test(ua), flag = 'chrome://flags/#unsafely-treat-insecure-origin-as-secure';
+  const line = text => h('div.row', null, h('code.addr', null, text), h('button.btn.small', { type: 'button', onclick: () => copy(text) }, tr('Kopiuj')));
+  const draw = done => {
+    const kids = [h('p', null, tr('Konfigurator może mieć własną ikonę na telefonie lub komputerze i otwierać się na całym ekranie, bez paska przeglądarki.'))];
+    if (asApp()) kids.push(h('p', null, h('b', null, tr('Używasz go teraz jako aplikacji.'))));
+    else if (done === true) kids.push(h('p', null, h('b', null, tr('Zainstalowano. Ikona KlikarOS jest wśród aplikacji.'))));
+    else if (apple) kids.push(h('ol', null, h('li', null, tr('Otwórz tę stronę w Safari.')), h('li', null, tr('Dotknij Udostępnij, a potem „Do ekranu początkowego”.')), h('li', null, tr('Dotknij Dodaj. W aplikacji zaloguj się jeszcze raz.'))));
+    else if (installer) kids.push(h('div', null, act(tr('Zainstaluj aplikację'), 'main', async () => { const x = installer; await x.prompt(); if ((await x.userChoice).outcome !== 'accepted') { installer = null; draw(); } })));
+    else if (window.isSecureContext) kids.push(h('p', null, tr('Otwórz menu ⋮ przeglądarki i wybierz „Dodaj do ekranu głównego” albo „Zainstaluj”.')), h('p.hint', null, tr('Jeśli aplikacja jest już zainstalowana, znajdziesz ją wśród innych aplikacji.')));
+    else if (chrome) kids.push(h('p', null, tr('Chrome instaluje aplikacje tylko ze stron z HTTPS, a panel w domowej sieci go nie ma. Wystarczy raz dodać jego adres do wyjątków:')),
+      h('ol.col', null, h('li', null, tr('Skopiuj ten adres i otwórz go w nowej karcie:'), line(flag)),
+        h('li', null, tr('W polu pod podświetloną pozycją wpisz adres panelu, a obok zmień Disabled na Enabled:'), line(location.origin)),
+        h('li', null, tr('Naciśnij Relaunch na dole. Chrome uruchomi się ponownie.')), h('li', null, tr('Wróć na tę stronę i naciśnij „Zainstaluj aplikację”.'))),
+      /^[\d.]+$/.test(location.hostname) && h('p.hint', null, tr`Adres z samych cyfr może się kiedyś zmienić. Jeśli ${'http://' + cfg.home.host + '.local'} działa na tym urządzeniu, otwórz panel pod nim i zacznij od nowa.`),
+      h('p.hint', null, tr('Wyjątek dotyczy tylko adresu panelu. Bez niego „Dodaj do ekranu głównego” tworzy zwykły skrót, który otwiera się w przeglądarce.')));
+    else kids.push(h('p', null, tr('Otwórz tę stronę w Chrome, a na iPhonie w Safari. Tam da się ją zainstalować.')));
+    put(box, ...kids.filter(Boolean));
+  };
+  onInstall = draw; draw();
+  return box;
+}
+
 // Pole z podpowiedziami. ask(tekst) zwraca listę {value, label, note, row}, a null znaczy: za mało wpisane.
 let hintNo = 0;
 function hinted(label, input, help, ask, fill) {
@@ -1313,6 +1342,11 @@ function drawSystem() {
     h('div.f', null, h('button.btn.small', { type: 'button', onclick: () => { page = SAVER; sel = { t: 'k', i: 0 }; look = null; location.hash = '#uklad'; } }, tr('Ustaw wygaszacz')), h('small', null, tr('Zegar, pogoda i okładka po chwili bezczynności. Otworzy się w zakładce Układ.')))),
     h('section.card', null, h('h2', null, tr('Ustawianie bez telefonu')), h('div', null, act(tr('Ustaw klawisze na samym panelu'), 'small', () => api('POST', 'do', { entity: 'core:panel', do: 'setup' }), { disabled: !view.panel })),
     h('p.dim', null, cfg.shape.rounds ? tr('To samo otwiera przytrzymanie środkowego okrągłego przycisku przez 2 sekundy.') : tr('To samo otwiera przytrzymanie pustego klawisza przez 2 sekundy.'))),
+    view.logo && h('section.card', null, h('h2', null, tr('Logo po włączeniu')), h('p.dim', null, tr('Zanim system się uruchomi, panel pokazuje logo zapisane w swojej pamięci. Możesz je zamienić na KlikarOS.')), h('img.logo', { src: 'logo.png', alt: tr('Logo KlikarOS na sześciu klawiszach') }),
+      view.replug ? h('p.err', null, tr('Panel nie potwierdził zapisu. Wyjmij jego wtyczkę USB i włóż ponownie, a zobaczysz, czy logo się zmieniło. Do tego czasu klawisze pokazują stary obraz.')) : h('div', null, act(tr('Zapisz logo KlikarOS'), 'small', async () => {
+        if (!confirm(tr('Zamienić logo panelu na KlikarOS? Fabrycznego nie da się potem przywrócić. Nie wyjmuj wtyczki, dopóki zapis się nie skończy.'))) return;
+        try { await api('POST', 'logo', {}); toast(tr('Zapisano. Nowe logo zobaczysz, gdy wyjmiesz i włożysz wtyczkę panelu.')); } catch (e) { await loadState().catch(() => {}); draw(); if (!view.replug) throw e; } // inaczej to samo mówi już karta
+      }))),
     h('section.card', null, h('h2', null, tr('Obraz na klawiszach')), ajazz && field(tr('Ułożenie'), select([['', tr('Na całym klawiszu, wyśrodkowany')], ['osobno', tr('Wyśrodkowany, bez lewego i dolnego brzegu')], ['stary', tr('Jak w wersji 1.3')]], p.fill || '', async v => { await saveImage({ fill: v }); fillBox(); }), tr('Gdyby na całym klawiszu obraz się rozsypał, wybierz drugą możliwość.')), sizeBox,
     ajazz && old,
     me.kind !== 'gpio' && field(tr('Obrót obrazków'), select([['', tr('Dobierz automatycznie')], [0, tr('Bez obrotu')], [90, '90°'], [180, '180°'], [270, '270°']], p.rotate ?? '', v => saveImage({ rotate: v === '' ? null : +v }))))];
@@ -1355,6 +1389,7 @@ function drawSystem() {
     ['System', [
       ['aktualizacje', tr('Aktualizacje'), () => sys && (sys.update.stage === 'download' ? tr`Pobieranie wersji ${sys.update.latest}` + ` · ${sys.update.percent}%` : tr`Masz wersję ${sys.update.running}`), () => [top, updCard], () => sys && !sys.update.stage && sys.update.latest && tr`Nowa ${sys.update.latest}`],
       ['raspberry', 'Raspberry Pi', () => !use || !use.cpu ? tr('Zużycie, dziennik i ponowne uruchomienie') : [tr('procesor ') + now(use.cpu.now), use.ram && 'RAM ' + now(use.ram.now), use.temp && num(use.temp.now, 0) + ' °C'].filter(Boolean).join(' · '), () => [statsCard(v => { use = v; list(); }), helpCard]],
+      ['aplikacja', tr('Aplikacja na telefonie'), () => asApp() ? tr('Zainstalowana') : tr('Ikona i pełny ekran'), appCard],
       ['kopia', tr('Kopia ustawień'), () => tr('Pobierz albo wczytaj'), () => copyCard],
       ['jezyk', tr('Język i informacje'), () => LANGS.find(l => l[0] === lang)[1] + ' · KlikarOS ' + cfg.version, () => [langCard, about]]]]];
   const all = GROUPS.flatMap(g => g[1]), open = all.find(x => x[0] === part) || all[0];

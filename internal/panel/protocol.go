@@ -11,6 +11,7 @@ import (
 	"io"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/matbar87/klikaros/internal/config"
@@ -152,6 +153,9 @@ type Panel struct {
 	closed chan struct{}
 	once   sync.Once
 	light  int // ostatnio ustawiona jasność
+	born   time.Time
+	ack    chan struct{} // panel potwierdził zapis obrazu
+	muted  atomic.Bool   // po nieudanym zapisie logo idzie już tylko podtrzymanie
 	trace  trace
 }
 
@@ -201,7 +205,7 @@ func New(rw io.ReadWriteCloser, rev Revision) *Panel {
 	if rev.Packet == 0 {
 		rev.Packet = packetSize
 	}
-	p := &Panel{Rev: rev, rw: rw, closed: make(chan struct{})}
+	p := &Panel{Rev: rev, rw: rw, closed: make(chan struct{}), born: time.Now(), ack: make(chan struct{}, 1)}
 	go func() {
 		t := time.NewTicker(10 * time.Second)
 		defer t.Stop()
@@ -248,6 +252,9 @@ func (p *Panel) writePacket(data []byte) error {
 }
 
 func (p *Panel) commandLocked(name string, args ...byte) error {
+	if p.Muted() && name != "CONNECT" {
+		return nil
+	}
 	return p.writePacket(append(append([]byte{'C', 'R', 'T', 0, 0}, name...), args...))
 }
 
@@ -307,6 +314,9 @@ func (p *Panel) Clear() error {
 func (p *Panel) Show(images map[int][]byte) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.Muted() {
+		return nil
+	}
 	size := 0
 	for _, jpg := range images {
 		size += len(jpg)
@@ -352,6 +362,13 @@ func (p *Panel) Events() <-chan Event {
 					p.trace.fail(err)
 				}
 				return
+			}
+			if logoReplied(buf[:n]) {
+				select {
+				case p.ack <- struct{}{}:
+				default:
+				}
+				continue
 			}
 			// Nieznana odmiana: niezerowy bajt stanu zdradza, że zgłasza też puszczenie.
 			release = release || n > 10 && buf[9] != 0 && buf[10] != 0

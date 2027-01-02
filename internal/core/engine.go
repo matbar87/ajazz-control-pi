@@ -548,7 +548,9 @@ type View struct {
 	Hold     bool          `json:"hold"`  // panel wykrywa przytrzymanie
 	Asleep   bool          `json:"asleep"`
 	Takeover bool          `json:"takeover"`
-	Stuck    bool          `json:"stuck,omitempty"` // zawieszonego panelu nie udało się ożywić
+	Stuck    bool          `json:"stuck,omitempty"`  // zawieszonego panelu nie udało się ożywić
+	Logo     bool          `json:"logo,omitempty"`   // da się zmienić logo startowe panelu
+	Replug   bool          `json:"replug,omitempty"` // zapis logo się nie udał i trzeba wyjąć wtyczkę
 	Saver    bool          `json:"saver,omitempty"`
 	Locked   bool          `json:"locked,omitempty"`
 	Editing  bool          `json:"editing,omitempty"` // trwa ustawianie na panelu
@@ -573,8 +575,33 @@ func (e *Engine) View() View {
 	v.Stuck = e.stuck
 	if e.dev != nil {
 		v.Panel, v.Hold = e.dev.Name(), e.dev.SendsRelease()
+		if usb, ok := e.dev.(*panel.Panel); ok {
+			v.Logo, v.Replug = usb.CanLogo(), usb.Muted()
+		}
 	}
 	return v
+}
+
+// SetLogo zapisuje w panelu logo startowe KlikarOS.
+func (e *Engine) SetLogo() error {
+	e.mu.Lock()
+	usb, _ := e.dev.(*panel.Panel)
+	err := e.free()
+	if usb == nil {
+		err = errors.New(lang.T("panel nie jest podłączony"))
+	}
+	if err == nil {
+		e.wake()
+	}
+	e.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	err = usb.SetLogo()
+	e.mu.Lock()
+	e.redraw() // logo zajęło cały ekran
+	e.mu.Unlock()
+	return err
 }
 
 // Takeover zajmuje wszystkie ekrany, np. kodem dostępu. nil oddaje je stronom.
