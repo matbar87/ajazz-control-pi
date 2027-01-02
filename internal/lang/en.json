@@ -451,5 +451,6 @@
  "najpierw wyjmij wtyczkę USB panelu i włóż ją ponownie, bo nie potwierdził zapisu logo": "first unplug the USB cable of the panel and plug it in again, because it did not confirm saving the logo",
  "trwa zapis logo w panelu, spróbuj za chwilę": "the logo is being saved in the panel, try again in a moment",
  "panel nie zdążył narysować klawiszy, spróbuj jeszcze raz": "the panel has not drawn the keys yet, try again",
- "panel: zapis logo nie powiódł się (%v)": "panel: saving the logo failed (%v)"
+ "panel: zapis logo nie powiódł się (%v)": "panel: saving the logo failed (%v)",
+ "nie ma takiego logo": "there is no such logo"
 }

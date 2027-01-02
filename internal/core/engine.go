@@ -584,8 +584,8 @@ func (e *Engine) View() View {
 	return v
 }
 
-// SetLogo zapisuje w panelu logo startowe KlikarOS.
-func (e *Engine) SetLogo() error {
+// SetLogo zapisuje w panelu logo startowe z obrazka PNG.
+func (e *Engine) SetLogo(picture []byte) error {
 	e.mu.Lock()
 	usb, _ := e.dev.(*panel.Panel)
 	err := e.free()
@@ -620,7 +620,7 @@ func (e *Engine) SetLogo() error {
 			return errors.New(lang.T("panel nie zdążył narysować klawiszy, spróbuj jeszcze raz"))
 		}
 	}
-	return usb.SetLogo()
+	return usb.SetLogo(picture)
 }
 
 func (e *Engine) drawn() bool {

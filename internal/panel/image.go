@@ -58,25 +58,25 @@ const MaxImage = 8192
 // Sharp to jakość JPEG, od której na napisach nie widać strat.
 const Sharp = 75
 
-// pack zapisuje obrazek jako JPEG najlepszej jakości, przy której mieści się w buforze panelu, i zwraca tę jakość.
-func pack(im image.Image) ([]byte, int, error) {
+// pack zapisuje obrazek jako JPEG najlepszej jakości, przy której mieści się w limicie, i zwraca tę jakość.
+func pack(im image.Image, limit int) ([]byte, int, error) {
 	var b bytes.Buffer
 	for q := 90; ; {
 		b.Reset()
 		if err := jpeg.Encode(&b, im, &jpeg.Options{Quality: q}); err != nil {
 			return nil, q, err
 		}
-		if b.Len() <= MaxImage {
+		if b.Len() <= limit {
 			return b.Bytes(), q, nil
 		}
 		if q == 1 {
-			return nil, q, fmt.Errorf(lang.T("obrazek ma %d bajtów, a panel przyjmuje najwyżej %d"), b.Len(), MaxImage)
+			return nil, q, fmt.Errorf(lang.T("obrazek ma %d bajtów, a panel przyjmuje najwyżej %d"), b.Len(), limit)
 		}
 		step := 5
 		switch { // kodowanie trwa, więc daleko od celu krok jest większy
-		case b.Len() > MaxImage*2:
+		case b.Len() > limit*2:
 			step = 30
-		case b.Len() > MaxImage*3/2:
+		case b.Len() > limit*3/2:
 			step = 15
 		}
 		q = max(q-step, 1)
@@ -86,6 +86,10 @@ func pack(im image.Image) ([]byte, int, error) {
 // Encode wycina część ekranu i zapisuje ją w położeniu, w jakim oczekuje jej panel: obróconą o 90° w prawo.
 // Zwraca też jakość, bo szczegółowy obraz całego ekranu mieści się tylko mocno skompresowany.
 func (s *Screen) Encode(src *image.RGBA, r image.Rectangle) ([]byte, int, error) {
+	return s.encode(src, r, MaxImage)
+}
+
+func (s *Screen) encode(src *image.RGBA, r image.Rectangle, limit int) ([]byte, int, error) {
 	dst := image.NewRGBA(image.Rect(0, 0, r.Dy(), r.Dx()))
 	for y := range r.Dy() {
 		for x := range r.Dx() {
@@ -93,7 +97,7 @@ func (s *Screen) Encode(src *image.RGBA, r image.Rectangle) ([]byte, int, error)
 			copy(dst.Pix[dst.PixOffset(r.Dy()-1-y, x):], src.Pix[i:i+4])
 		}
 	}
-	return pack(dst)
+	return pack(dst, limit)
 }
 
 // Encode obraca kwadratowy obrazek o boku Size i zapisuje go jako JPEG.
@@ -117,6 +121,6 @@ func (f ImageFormat) Encode(src *image.RGBA) ([]byte, error) {
 			}
 		}
 	}
-	b, _, err := pack(dst)
+	b, _, err := pack(dst, MaxImage)
 	return b, err
 }

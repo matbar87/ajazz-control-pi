@@ -67,7 +67,8 @@ If the images are rotated or shifted, change the drawing method and rotation, or
 The logo that the panel shows before the system starts is saved with the `LOG` command: the length in 4 bytes, the byte `01`, then a 320 × 240 JPEG
 rotated 90° clockwise. The panel should answer with a report with code 0, and only then may `STP` be sent. Without an answer it gets no more
 images until it is unplugged, because `STP` would leave a black logo. The method comes from a description of a related panel, `5548:1001`, and from
-the ajazz-sdk library, and has not been tested on an AKP03E yet. The picture is in `internal/panel/logo.png`.
+the ajazz-sdk library, and has not been tested on an AKP03E yet. The ready pictures are in `internal/panel/logo/`; the Ajazz logo
+is redrawn from a photo of the factory one. A larger picture is cropped, and the file has at most 20 kB.
 
 The AKP153 and AKP153E (`0300:1010`, `0300:3010`) use the same protocol, but count keys in columns from the right, and the images are larger:
 85 × 85 in the older revision, 95 × 95 in the newer one (82 × 82 on the small screens at the side). The data comes from the projects mirajazz

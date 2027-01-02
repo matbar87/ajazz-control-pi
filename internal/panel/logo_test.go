@@ -2,7 +2,10 @@ package panel
 
 import (
 	"bytes"
+	"image"
+	"image/color"
 	"image/jpeg"
+	"image/png"
 	"io"
 	"os"
 	"path/filepath"
@@ -65,6 +68,10 @@ func (d *deck) sent() string { d.mu.Lock(); defer d.mu.Unlock(); return strings.
 func TestLogo(t *testing.T) {
 	LogoTimes.After, LogoTimes.Pause, LogoTimes.Reply = 0, time.Millisecond, 50*time.Millisecond
 	rev, _ := RevisionFor(0x0300, 0x3002)
+	ours, err := LogoPNG("klikaros")
+	if err != nil {
+		t.Fatal(err)
+	}
 	open := func(mute bool) (*deck, *Panel) {
 		d := &deck{in: make(chan []byte, 4), mute: mute}
 		p := New(d, rev)
@@ -76,7 +83,7 @@ func TestLogo(t *testing.T) {
 		return d, p
 	}
 	d, p := open(false)
-	if err := p.SetLogo(); err != nil {
+	if err := p.SetLogo(ours); err != nil {
 		t.Fatal(err)
 	}
 	if got := d.sent(); got != "LOG STP" {
@@ -90,11 +97,11 @@ func TestLogo(t *testing.T) {
 	}
 
 	d, p = open(true)
-	if err := p.SetLogo(); err != errNoReply || !p.Muted() {
+	if err := p.SetLogo(ours); err != errNoReply || !p.Muted() {
 		t.Errorf("bez potwierdzenia: %v", err)
 	}
 	_, _, _ = p.Show(map[int][]byte{0: {1}}), p.Clear(), p.SetBrightness(50)
-	if err := p.SetLogo(); err != errNoReply {
+	if err := p.SetLogo(ours); err != errNoReply {
 		t.Error(err)
 	}
 	_ = p.command("CONNECT")
@@ -117,7 +124,7 @@ func TestLogo(t *testing.T) {
 	num("5")
 	d, p = open(false)
 	d.fail, p.plug = true, plug("1-1")
-	if err := p.SetLogo(); err != errNoReply || !Waiting("1-1") {
+	if err := p.SetLogo(ours); err != errNoReply || !Waiting("1-1") {
 		t.Errorf("po błędzie zapisu: %v", err)
 	}
 	if num("6"); Waiting("1-1") || Waiting("") {
@@ -126,7 +133,73 @@ func TestLogo(t *testing.T) {
 
 	rev, _ = RevisionFor(0x0300, 0x3010)
 	d, p = open(false)
-	if err := p.SetLogo(); err == nil || d.sent() != "" {
+	if err := p.SetLogo(ours); err == nil || d.sent() != "" {
 		t.Errorf("nieznany sposób zapisu: %v, %s", err, d.sent())
+	}
+}
+
+func TestLogoImage(t *testing.T) {
+	for _, n := range []string{"klikaros", "ajazz"} {
+		b, err := LogoPNG(n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if jpg, err := screen2.logoImage(b); err != nil || len(jpg) > maxLogo {
+			t.Errorf("%s: %d B, %v", n, len(jpg), err)
+		}
+	}
+	if _, err := LogoPNG("../logo/ajazz"); err == nil {
+		t.Error("ścieżka w nazwie")
+	}
+	file := func(w, h int, at func(x, y int) color.Color) []byte {
+		im := image.NewNRGBA(image.Rect(0, 0, w, h))
+		for y := range h {
+			for x := range w {
+				im.Set(x, y, at(x, y))
+			}
+		}
+		var b bytes.Buffer
+		if err := png.Encode(&b, im); err != nil {
+			t.Fatal(err)
+		}
+		return b.Bytes()
+	}
+	red, green := color.NRGBA{255, 0, 0, 255}, color.NRGBA{0, 255, 0, 255}
+	// Z szerokiego obrazka zostaje środek, a przezroczyste miejsca są czarne. Panel dostaje go obróconego w prawo.
+	jpg, err := screen2.logoImage(file(1000, 240, func(x, y int) color.Color {
+		switch {
+		case x < 330 || x > 670:
+			return red
+		case y > 120:
+			return color.NRGBA{}
+		}
+		return green
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	im, err := jpeg.Decode(bytes.NewReader(jpg))
+	if err != nil || im.Bounds().Size() != image.Pt(240, 320) {
+		t.Fatalf("%v %v", im.Bounds(), err)
+	}
+	for p, want := range map[image.Point]color.NRGBA{{230, 5}: green, {230, 315}: green, {10, 160}: {A: 255}} {
+		r, g, b, _ := im.At(p.X, p.Y).RGBA()
+		if max(int(r>>8)-int(want.R), int(g>>8)-int(want.G), int(b>>8)-int(want.B), int(want.G)-int(g>>8)) > 40 {
+			t.Errorf("%v: %d %d %d", p, r>>8, g>>8, b>>8)
+		}
+	}
+	// Szum to najgorszy przypadek dla JPEG, a mimo to ma się zmieścić.
+	k := uint32(1)
+	noise := file(320, 240, func(int, int) color.Color {
+		k = k*1664525 + 1013904223
+		return color.NRGBA{uint8(k >> 24), uint8(k >> 16), uint8(k >> 8), 255}
+	})
+	if jpg, err := screen2.logoImage(noise); err != nil || len(jpg) > maxLogo {
+		t.Errorf("szum: %d B, %v", len(jpg), err)
+	}
+	for _, b := range [][]byte{nil, []byte("nie"), file(2000, 10, func(int, int) color.Color { return red })} {
+		if _, err := screen2.logoImage(b); err == nil {
+			t.Error("przyjęty zły plik")
+		}
 	}
 }

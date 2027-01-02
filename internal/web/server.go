@@ -184,10 +184,15 @@ func (s *Server) Handler() http.Handler {
 		static.ServeHTTP(w, r)
 	})
 	pub.HandleFunc("GET /manifest.json", s.manifest)
-	pub.HandleFunc("GET /logo.png", func(w http.ResponseWriter, _ *http.Request) {
+	pub.HandleFunc("GET /logo/{name}", func(w http.ResponseWriter, r *http.Request) {
+		b, err := panel.LogoPNG(strings.TrimSuffix(r.PathValue("name"), ".png"))
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
 		w.Header().Set("Content-Type", "image/png")
 		w.Header().Set("Cache-Control", "no-cache")
-		_, _ = w.Write(panel.LogoPNG)
+		_, _ = w.Write(b)
 	})
 	pub.HandleFunc("GET /api/session", s.json(func(r *http.Request) (any, error) {
 		first, visible := s.password() == "", s.Engine.Visible()
@@ -540,7 +545,14 @@ func (s *Server) private(m *http.ServeMux) {
 		if s.updateState().Stage != "" { // ponowne uruchomienie przerwałoby zapis
 			return nil, errors.New(lang.T("aktualizacja już trwa"))
 		}
-		return nil, e.SetLogo()
+		picture, err := io.ReadAll(io.LimitReader(r.Body, 2<<20))
+		if name := r.URL.Query().Get("name"); name != "" && err == nil {
+			picture, err = panel.LogoPNG(name)
+		}
+		if err != nil {
+			return nil, err
+		}
+		return nil, e.SetLogo(picture)
 	})
 	post("/api/input", func(r *http.Request) (any, error) {
 		var q struct {

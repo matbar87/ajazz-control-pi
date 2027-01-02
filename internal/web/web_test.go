@@ -867,8 +867,13 @@ func TestApp(t *testing.T) {
 			t.Errorf("%s: %s %v", i.Src, got, err)
 		}
 	}
-	if c, err := png.DecodeConfig(get("/logo.png").Body); err != nil || c.Width != 320 || c.Height != 240 {
-		t.Errorf("logo %+v %v", c, err)
+	for _, n := range []string{"klikaros", "ajazz"} {
+		if c, err := png.DecodeConfig(get("/logo/" + n + ".png").Body); err != nil || c.Width != 320 || c.Height != 240 {
+			t.Errorf("logo %s %+v %v", n, c, err)
+		}
+	}
+	if x := get("/logo/inne.png"); x.StatusCode != 404 {
+		t.Errorf("nieznane logo: %d", x.StatusCode)
 	}
 	c := browser()
 	r.call(c, "POST", "/api/logo", nil, 401)

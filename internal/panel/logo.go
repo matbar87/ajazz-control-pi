@@ -2,7 +2,7 @@ package panel
 
 import (
 	"bytes"
-	_ "embed"
+	"embed"
 	"errors"
 	"image"
 	"image/draw"
@@ -14,13 +14,56 @@ import (
 	"sync"
 	"time"
 
+	xdraw "golang.org/x/image/draw"
+
 	"github.com/matbar87/klikaros/internal/lang"
 )
 
-// LogoPNG to logo startowe KlikarOS, rozłożone na sześć klawiszy.
+// Gotowe loga startowe, rozłożone na sześć klawiszy. Ajazz jest narysowany od nowa według zdjęcia fabrycznego,
+// bo panel nie pozwala go odczytać.
 //
-//go:embed logo.png
-var LogoPNG []byte
+//go:embed logo/*.png
+var logos embed.FS
+
+// LogoPNG zwraca gotowe logo o podanej nazwie: klikaros albo ajazz.
+func LogoPNG(name string) ([]byte, error) {
+	b, err := logos.ReadFile("logo/" + name + ".png")
+	if err != nil {
+		return nil, errors.New(lang.T("nie ma takiego logo"))
+	}
+	return b, nil
+}
+
+// maxLogo to największy plik logo. Panel tej samej rodziny przyjął 22 kB.
+const maxLogo = 20 << 10
+
+// logoImage przygotowuje obrazek PNG do zapisu: wypełnia nim ekran, a to, co wystaje, przycina.
+func (s *Screen) logoImage(b []byte) ([]byte, error) {
+	c, err := png.DecodeConfig(bytes.NewReader(b))
+	if err != nil {
+		return nil, errors.New(lang.T("to nie jest obrazek PNG"))
+	}
+	if c.Width < 8 || c.Height < 8 || c.Width > 1024 || c.Height > 1024 {
+		return nil, errors.New(lang.T("obrazek musi mieć od 8 do 1024 pikseli"))
+	}
+	src, err := png.Decode(bytes.NewReader(b))
+	if err != nil {
+		return nil, errors.New(lang.T("obrazek PNG jest uszkodzony"))
+	}
+	all := image.Rectangle{Max: s.Size}
+	dst := image.NewRGBA(all)
+	draw.Draw(dst, all, image.Black, image.Point{}, draw.Src)
+	from := src.Bounds()
+	if from.Size() == s.Size {
+		draw.Draw(dst, all, src, from.Min, draw.Over)
+	} else {
+		w, h := min(c.Width, c.Height*s.Size.X/s.Size.Y), min(c.Height, c.Width*s.Size.Y/s.Size.X)
+		o := from.Min.Add(image.Pt((c.Width-w)/2, (c.Height-h)/2))
+		xdraw.CatmullRom.Scale(dst, all, src, image.Rectangle{Min: o, Max: o.Add(image.Pt(max(w, 1), max(h, 1)))}, draw.Over, nil)
+	}
+	jpg, _, err := s.encode(dst, all, maxLogo)
+	return jpg, err
+}
 
 // Odstępy przy zapisie logo. Sprawdzone na panelu tej samej rodziny: zapis udaje się, gdy na klawiszach coś już jest,
 // a między ostatnią porcją obrazka i potwierdzeniem nic innego nie idzie do panelu.
@@ -59,19 +102,12 @@ func (p *Panel) CanLogo() bool { return p.Rev.Screen != nil }
 // Muted mówi, że po nieudanym zapisie logo panel czeka na wyjęcie wtyczki.
 func (p *Panel) Muted() bool { return p.muted.Load() }
 
-// SetLogo zapisuje w pamięci panelu obraz, który pokazuje on po włączeniu. Poprzedniego nie da się odczytać.
-func (p *Panel) SetLogo() error {
+// SetLogo zapisuje w pamięci panelu obrazek PNG, który pokazuje on po włączeniu. Poprzedniego nie da się odczytać.
+func (p *Panel) SetLogo(picture []byte) error {
 	if !p.CanLogo() {
 		return errors.New(lang.T("w tym panelu nie umiem zmienić logo"))
 	}
-	im, err := png.Decode(bytes.NewReader(LogoPNG))
-	if err != nil {
-		return err
-	}
-	all := image.Rectangle{Max: p.Rev.Screen.Size}
-	rgba := image.NewRGBA(all)
-	draw.Draw(rgba, all, im, im.Bounds().Min, draw.Src)
-	jpg, _, err := p.Rev.Screen.Encode(rgba, all)
+	jpg, err := p.Rev.Screen.logoImage(picture)
 	if err != nil {
 		return err
 	}

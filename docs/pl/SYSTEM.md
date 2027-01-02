@@ -67,7 +67,8 @@ Jeśli obrazki są obrócone albo przesunięte, zmień sposób rysowania i obró
 Logo, które panel pokazuje przed uruchomieniem systemu, zapisuje polecenie `LOG`: długość w 4 bajtach, bajt `01`, a potem JPEG 320 × 240
 obrócony o 90° w prawo. Panel powinien odpowiedzieć raportem z kodem 0 i dopiero wtedy wolno wysłać `STP`. Bez odpowiedzi nie dostaje już żadnych
 obrazków, aż do wyjęcia wtyczki, bo `STP` zostawiłoby czarne logo. Sposób pochodzi z opisu pokrewnego panelu `5548:1001` i z biblioteki ajazz-sdk,
-a na AKP03E nie był jeszcze sprawdzony. Obraz jest w `internal/panel/logo.png`.
+a na AKP03E nie był jeszcze sprawdzony. Gotowe obrazy są w `internal/panel/logo/`; logo Ajazz
+jest narysowane według zdjęcia fabrycznego. Większy obrazek jest przycinany, a plik ma najwyżej 20 kB.
 
 AKP153 i AKP153E (`0300:1010`, `0300:3010`) mówią tym samym protokołem, ale liczą klawisze kolumnami od prawej, a obrazki są większe:
 85 × 85 w starszej rewizji, 95 × 95 w nowszej (82 × 82 na małych ekranikach z boku). Dane pochodzą z projektów mirajazz

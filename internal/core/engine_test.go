@@ -1881,8 +1881,12 @@ func TestCalib(t *testing.T) {
 // Logo zapisuje się dopiero, gdy na klawiszach coś jest, a po nieudanym zapisie nie wolno uruchamiać systemu ponownie.
 func TestLogo(t *testing.T) {
 	panel.LogoTimes.After, panel.LogoTimes.Pause, panel.LogoTimes.Reply = 0, time.Millisecond, 50*time.Millisecond
+	ours, err := panel.LogoPNG("ajazz")
+	if err != nil {
+		t.Fatal(err)
+	}
 	e, _, _ := setup(t, true)
-	if err := e.SetLogo(); err == nil {
+	if err := e.SetLogo(ours); err == nil {
 		t.Error("zapis bez sterownika logo")
 	}
 	rev, _ := panel.RevisionFor(0x0300, 0x3002)
@@ -1902,7 +1906,7 @@ func TestLogo(t *testing.T) {
 	e.mu.Lock()
 	e.pcfg.Rotate = &turn
 	e.mu.Unlock()
-	if err := e.SetLogo(); err == nil || e.View().Logo {
+	if err := e.SetLogo(ours); err == nil || e.View().Logo {
 		t.Errorf("zapis przy zmienionym obrocie: %v", err)
 	}
 	e.mu.Lock()
@@ -1916,7 +1920,7 @@ func TestLogo(t *testing.T) {
 	if err := e.LogoBusy(); err != nil {
 		t.Error(err)
 	}
-	if err := e.SetLogo(); err == nil { // ten panel nie potwierdza zapisu
+	if err := e.SetLogo(ours); err == nil { // ten panel nie potwierdza zapisu
 		t.Error("zapis bez potwierdzenia")
 	}
 	u.mu.Lock()
@@ -1927,7 +1931,7 @@ func TestLogo(t *testing.T) {
 	if bat < 0 || logo < bat || after {
 		t.Errorf("klawisze %d, logo %d, odświeżenie po logo: %v", bat, logo, after)
 	}
-	if v := e.View(); !v.Replug || e.LogoBusy() != errReplug || e.SetLogo() != errReplug {
+	if v := e.View(); !v.Replug || e.LogoBusy() != errReplug || e.SetLogo(ours) != errReplug {
 		t.Errorf("po nieudanym zapisie %+v, %v", v, e.LogoBusy())
 	}
 }
