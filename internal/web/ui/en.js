@@ -634,6 +634,6 @@ export default {
  "Otwórz menu ⋮ przeglądarki i wybierz „Dodaj do ekranu głównego”.": "Open the browser menu ⋮ and choose “Add to Home screen”.",
  "Ikona na telefonie": "Icon on your phone",
  "Skrót na ekranie głównym": "Home screen shortcut",
- "Karta pamięci przestała działać, więc nic się teraz nie zapisuje. Odłącz zasilacz Raspberry Pi na 10 sekund i podłącz go ponownie.": "The memory card stopped working, so nothing is being saved now. Unplug the Raspberry Pi power supply for 10 seconds and plug it in again.",
+ "Karta pamięci przestała działać, więc nic się teraz nie zapisuje. Odłącz zasilacz Raspberry Pi, sprawdź, czy karta jest włożona do końca, i podłącz go ponownie.": "The memory card stopped working, so nothing is being saved now. Unplug the Raspberry Pi power supply, check that the card is fully inserted and plug it in again.",
  "Jeśli to się powtarza, użyj mocniejszego zasilacza i innego kabla. Gdy to nie pomoże, wymień kartę.": "If this keeps happening, use a stronger power supply and another cable. If that does not help, replace the card.",
 };

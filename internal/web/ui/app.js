@@ -261,7 +261,7 @@ function draw() {
   const old = document.querySelector('.pane'), top = old ? old.scrollTop : 0;
   const dot = h('span.dot', { 'aria-hidden': 'true' }), st = h('span');
   live.push(() => { dot.className = 'dot' + (view.panel && !lost ? ' on' : ''); st.textContent = lost ? tr('Brak połączenia z panelem') : view.replug ? tr('Wyjmij i włóż wtyczkę panelu') : view.panel ? tr('Panel podłączony') : view.stuck ? tr('Panel zawieszony') : tr('Panel odłączony'); });
-  const cardBar = h('div.locked.cardbar', { role: 'alert' }, h('span', null, tr('Karta pamięci przestała działać, więc nic się teraz nie zapisuje. Odłącz zasilacz Raspberry Pi na 10 sekund i podłącz go ponownie.')), h('p.hint', null, tr('Jeśli to się powtarza, użyj mocniejszego zasilacza i innego kabla. Gdy to nie pomoże, wymień kartę.')));
+  const cardBar = h('div.locked.cardbar', { role: 'alert' }, h('span', null, tr('Karta pamięci przestała działać, więc nic się teraz nie zapisuje. Odłącz zasilacz Raspberry Pi, sprawdź, czy karta jest włożona do końca, i podłącz go ponownie.')), h('p.hint', null, tr('Jeśli to się powtarza, użyj mocniejszego zasilacza i innego kabla. Gdy to nie pomoże, wymień kartę.')));
   live.push(() => { cardBar.hidden = !view.cardFailed; });
   const main = { uklad: drawLayout, urzadzenia: drawDevices, sklep: drawShop, system: drawSystem }[tab]();
   put(app, h('header', null, h('b', null, h('img', { src: 'icon.svg', alt: '', width: 32, height: 32 }), 'KlikarOS' + (cfg.home.name ? ' · ' + cfg.home.name : '')),
