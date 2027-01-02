@@ -789,10 +789,12 @@ function logoCard() {
   view2.onpointerup = view2.onpointercancel = () => { from = null; };
   view2.onkeydown = e => { const d = { ArrowLeft: [-4, 0], ArrowRight: [4, 0], ArrowUp: [0, -4], ArrowDown: [0, 4] }[e.key]; if (d && kind === 'own') { e.preventDefault(); x += d[0]; y += d[1]; show(); } };
   const send = async (query, data, done) => {
-    try { await api('POST', 'logo' + query, data); cfg.panel.ownLogo = query !== '?name=ajazz'; if (document.querySelector('.bootcard')) draw(); toast(done); } catch (e) {
+    const p = cfg.panel, here = () => cfg.panel === p && document.querySelector('.bootcard'); // zapis trwa, więc ktoś mógł przejść gdzie indziej
+    try { await api('POST', 'logo' + query, data); p.ownLogo = query !== '?name=ajazz'; if (here()) draw(); toast(done); } catch (e) {
+      if (cfg.panel !== p) throw e;
       await loadState().catch(() => {});
-      if (!view.replug || !document.querySelector('.bootcard')) throw e; // ktoś mógł przejść do innego działu
-      cfg.panel.ownLogo = true; draw(); // to samo mówi teraz karta
+      if (!view.replug || !document.querySelector('.bootcard')) throw e;
+      p.ownLogo = true; draw(); // to samo mówi teraz karta
     }
   };
   const save = act(gpio ? tr('Zapisz') : tr('Zapisz w panelu'), 'main', async () => {

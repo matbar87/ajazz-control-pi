@@ -82,7 +82,8 @@ func (p *Panel) mute() {
 	}
 }
 
-var errNoReply error = lang.Err("panel nie potwierdził zapisu logo. Wyjmij jego wtyczkę USB i włóż ponownie, a zobaczysz, czy logo się zmieniło")
+// ErrNoReply znaczy, że nie wiadomo, które logo jest teraz w panelu.
+var ErrNoReply error = lang.Err("panel nie potwierdził zapisu logo. Wyjmij jego wtyczkę USB i włóż ponownie, a zobaczysz, czy logo się zmieniło")
 
 // CanLogo mówi, czy znamy sposób zapisu logo w tej odmianie panelu.
 func (p *Panel) CanLogo() bool { return p.Rev.Screen != nil }
@@ -107,12 +108,15 @@ func (p *Panel) SetLogo(picture []byte) error {
 	p.mu.Lock() // do końca zapisu nikt inny nie może nic wysłać, nawet podtrzymania
 	defer p.mu.Unlock()
 	if p.Muted() {
-		return errNoReply
+		return ErrNoReply
 	}
 	time.Sleep(LogoTimes.Pause)
 	n := len(jpg)
 	if err := p.commandLocked("LOG", byte(n>>24), byte(n>>16), byte(n>>8), byte(n), 1); err != nil {
-		return err // panel nie dostał polecenia, więc zostaje stare logo i zwykła naprawa połączenia wystarczy
+		if !errors.Is(err, os.ErrClosed) { // mimo błędu polecenie mogło dojść
+			p.mute()
+		}
+		return err
 	}
 	for len(jpg) > 0 && err == nil {
 		k := min(len(jpg), p.Rev.Packet)
@@ -127,23 +131,25 @@ func (p *Panel) SetLogo(picture []byte) error {
 	if err != nil {
 		p.mute() // panel czeka na resztę obrazu i każde polecenie wziąłby za jego część
 		log.Printf(lang.T("panel: zapis logo nie powiódł się (%v)"), err)
-		return errNoReply
+		return ErrNoReply
 	}
 	select {
 	case <-p.ack:
 		time.Sleep(LogoTimes.Pause) // gdyby to była jeszcze odpowiedź na samo polecenie; zapis trwa do 0,3 s
 	case <-p.closed:
 		p.mute()
-		return errNoReply
+		return ErrNoReply
 	case <-time.After(LogoTimes.Reply):
 		// Odświeżenie ekranu po niepotwierdzonym zapisie zostawia w panelu czarne logo, więc aż do wyjęcia wtyczki
 		// nie dostanie już żadnego obrazka.
 		p.mute()
-		return errNoReply
+		return ErrNoReply
 	}
-	err = p.commandLocked("STP")
+	if err := p.commandLocked("STP"); err != nil { // logo jest już zapisane, a połączenie naprawi się samo
+		log.Printf("panel: %v", err)
+	}
 	time.Sleep(LogoTimes.Pause)
-	return err
+	return nil
 }
 
 // logoReplied rozpoznaje potwierdzenie zapisu: raport z kodem 0 albo z nazwą polecenia.

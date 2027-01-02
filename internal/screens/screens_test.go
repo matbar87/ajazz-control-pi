@@ -213,6 +213,43 @@ func TestScreens(t *testing.T) {
 	}
 	m.Kick()
 	until(t, "usunięty", func() bool { return e.Screen(g.ID) == nil })
+
+	// Zmiana i usunięcie działają od razu, także gdy widać jeszcze obraz startowy.
+	stop()
+	<-done
+	m.splash = time.Hour
+	ctx, stop = context.WithCancel(context.Background())
+	defer stop()
+	done = make(chan struct{})
+	go func() { m.Run(ctx); close(done) }()
+	g.ID = ""
+	if err := m.Add(&g, ""); err != nil {
+		t.Fatal(err)
+	}
+	m.Kick()
+	shown := func(model string) func() bool {
+		return func() bool {
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			r := m.on[g.ID]
+			return r != nil && r.d.Name() == model
+		}
+	}
+	until(t, "obraz startowy", shown("ws35a"))
+	edit(func(s *config.Screen) { s.Model, s.Grid = "ws32b", "3x2" })
+	until(t, "zmiana w trakcie", shown("ws32b"))
+	edit(func(s *config.Screen) { s.Logo = "0" }) // nowy obraz, więc znowu go widać
+	until(t, "nowy obraz", func() bool {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		r := m.on[g.ID]
+		return r != nil && r.conf == conf(&config.Screen{Model: "ws32b", Grid: "3x2", Logo: "0"})
+	})
+	if err := cfg.Update(func(c *config.Config) error { c.Screens = c.Screens[:2]; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	m.Kick()
+	until(t, "usunięty w trakcie", func() bool { m.mu.Lock(); defer m.mu.Unlock(); return m.on[g.ID] == nil })
 }
 
 // Panel, który nie odpowiada albo zniknął, jest resetowany, a potem podłączany od nowa, coraz rzadziej.

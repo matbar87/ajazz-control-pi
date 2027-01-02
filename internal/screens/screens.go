@@ -87,7 +87,11 @@ type running struct {
 	conf string      // ustawienia ekranu GPIO, z którymi go otwarto
 	logo *image.RGBA // pokaż najpierw ten obraz
 	d    panel.Device
+	off  chan struct{} // zamknięty razem z ekranem GPIO
+	once sync.Once
 }
+
+func (r *running) close() { r.once.Do(func() { close(r.off); r.d.Close() }) }
 
 func New(cfg *config.Store, e *core.Engine) *Manager {
 	return &Manager{Cfg: cfg, Engine: e, on: map[string]*running{}, errs: map[string]string{}, touched: map[string]string{}, kick: make(chan struct{}, 1), find: panel.Find,
@@ -178,6 +182,13 @@ func (m *Manager) check() {
 			m.mu.Unlock()
 		}
 	}
+	m.mu.Lock()
+	for id, r := range m.on { // ekran z obrazem startowym silnik jeszcze nie zna, więc sam go nie zamknie
+		if id != "" && !ids[id] && r.dev == "" {
+			r.close()
+		}
+	}
+	m.mu.Unlock()
 	m.checkUSB(&c)
 }
 
@@ -188,8 +199,7 @@ func (m *Manager) checkGPIO(e *core.Engine, s *config.Screen) {
 	want := conf(s)
 	if r != nil {
 		if r.conf != want {
-			r.d.Close() // otworzy się w następnym przejściu, gdy silnik go odda
-			m.Kick()
+			r.close() // otworzy się od nowa, gdy attach go odda
 		}
 		return
 	}
@@ -206,7 +216,7 @@ func (m *Manager) checkGPIO(e *core.Engine, s *config.Screen) {
 	}
 	delete(m.errs, s.ID)
 	m.mu.Unlock()
-	r = &running{conf: want, d: d}
+	r = &running{conf: want, d: d, off: make(chan struct{})}
 	if was, ok := m.greeted[s.ID]; !ok || was != s.Logo { // przy starcie i od razu po zmianie obrazu
 		m.greeted[s.ID] = s.Logo
 		if r.logo, err = m.picture(s, d.Size()); err != nil {
@@ -268,11 +278,14 @@ func (m *Manager) attach(e *core.Engine, r *running) {
 	go func() {
 		if c, ok := r.d.(panel.Canvas); ok && r.logo != nil {
 			if err := c.Draw(r.logo, []image.Rectangle{r.logo.Rect}); err == nil { // błąd powtórzy się przy rysowaniu klawiszy
-				time.Sleep(m.splash)
+				select {
+				case <-time.After(m.splash):
+				case <-r.off:
+				}
 			}
 			r.logo = nil
 		}
-		e.Attach(r.d)
+		e.Attach(r.d) // zamknięty oddaje od razu
 		m.mu.Lock()
 		delete(m.on, e.ID)
 		m.mu.Unlock()

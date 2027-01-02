@@ -641,7 +641,7 @@ func (s *Server) private(m *http.ServeMux) {
 			}
 		}
 		err = e.SetLogo(picture)
-		if err == nil || e.View().Replug { // po niepotwierdzonym zapisie w panelu może być już nowe logo
+		if err == nil || errors.Is(err, panel.ErrNoReply) { // po niepotwierdzonym zapisie w panelu może być już nowe logo
 			if err := s.Cfg.Update(func(c *config.Config) error {
 				if at, ok := c.Of(e.ID); ok {
 					at.Panel.OwnLogo = name != "ajazz" || err != nil

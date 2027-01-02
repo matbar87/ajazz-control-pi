@@ -22,8 +22,8 @@ type deck struct {
 	logo  []byte
 	left  int
 	mute  bool
-	fail  bool // zapis obrazu kończy się błędem
-	dead  bool // panel nie przyjmuje już niczego
+	fail  bool  // zapis obrazu kończy się błędem
+	dead  error // panel nie przyjmuje już niczego
 	in    chan []byte
 	once  sync.Once
 }
@@ -40,8 +40,8 @@ func (d *deck) Write(b []byte) (int, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	p := b[1:]
-	if d.dead {
-		return 0, io.ErrClosedPipe
+	if d.dead != nil {
+		return 0, d.dead
 	}
 	if d.left > 0 {
 		if d.fail {
@@ -101,11 +101,11 @@ func TestLogo(t *testing.T) {
 	}
 
 	d, p = open(true)
-	if err := p.SetLogo(ours); err != errNoReply || !p.Muted() {
+	if err := p.SetLogo(ours); err != ErrNoReply || !p.Muted() {
 		t.Errorf("bez potwierdzenia: %v", err)
 	}
 	_, _, _ = p.Show(map[int][]byte{0: {1}}), p.Clear(), p.SetBrightness(50)
-	if err := p.SetLogo(ours); err != errNoReply {
+	if err := p.SetLogo(ours); err != ErrNoReply {
 		t.Error(err)
 	}
 	_ = p.command("CONNECT")
@@ -115,7 +115,7 @@ func TestLogo(t *testing.T) {
 
 	// Po ponownym otwarciu ten sam panel nadal czeka, a po włożeniu wtyczki numer w USB jest już inny.
 	old := usbDevices
-	defer func() { usbDevices = old }()
+	defer func() { usbDevices = old; waiting.Clear() }()
 	usbDevices = t.TempDir()
 	num := func(n string) {
 		if err := os.MkdirAll(filepath.Join(usbDevices, "1-1"), 0o700); err != nil {
@@ -128,7 +128,7 @@ func TestLogo(t *testing.T) {
 	num("5")
 	d, p = open(false)
 	d.fail, p.plug = true, plug("1-1")
-	if err := p.SetLogo(ours); err != errNoReply || !Waiting("1-1") || !AnyWaiting() {
+	if err := p.SetLogo(ours); err != ErrNoReply || !Waiting("1-1") || !AnyWaiting() {
 		t.Errorf("po błędzie zapisu: %v", err)
 	}
 	if num("6"); Waiting("1-1") || Waiting("") || AnyWaiting() {
@@ -137,9 +137,13 @@ func TestLogo(t *testing.T) {
 
 	// Panel, do którego nie doszło nawet polecenie, ma stare logo i wystarczy go otworzyć ponownie.
 	d, p = open(false)
-	d.dead, p.plug = true, plug("1-1")
-	if err := p.SetLogo(ours); err == nil || err == errNoReply || p.Muted() || AnyWaiting() {
+	d.dead, p.plug = os.ErrClosed, plug("1-1")
+	if err := p.SetLogo(ours); err == nil || err == ErrNoReply || p.Muted() || AnyWaiting() {
 		t.Errorf("bez polecenia: %v", err)
+	}
+	d.dead = io.ErrNoProgress // a tu mogło dojść
+	if err := p.SetLogo(ours); err == nil || !p.Muted() || !AnyWaiting() {
+		t.Errorf("polecenie z błędem: %v", err)
 	}
 
 	rev, _ = RevisionFor(0x0300, 0x3010)
