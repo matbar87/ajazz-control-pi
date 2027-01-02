@@ -1,3 +1,10 @@
+2.5.0
+- Nowa zakładka Reguły: gdy coś się stanie, panel pokaże komunikat, zamiga klawiszem, zagra sygnał na głośniku albo wykona polecenia. Na przykład pralka skończy, na Sonosie gra sygnał, a jej klawisz miga, aż ktoś go naciśnie.
+- Reguła może reagować na włączenie i wyłączenie, temperaturę i inne liczby, utratę łączności oraz na zdarzenia z modułów, jak koniec prania czy powrót domownika. Warunek może też musieć potrwać, na przykład 10 minut.
+- Na ekranie sterowania naciśnięcie klawisza z poziomem albo listą, na przykład Playlista, podpowiada, którym pokrętłem kręcić.
+- W sklepie są nowe moduły: codzienne zadania, lista zakupów, ostrzeżenia pogodowe, kto jest w domu, stan internetu, odliczanie dni i kursy walut.
+- Zadania i zakupy odhaczysz na klawiszach albo w telefonie: Urządzenia, Otwórz listę.
+
 2.4.2
 - Gdy karta pamięci przestanie działać, konfigurator od razu to pokaże i powie, co zrobić. Wcześniej system działał dalej, ale po cichu nie zapisywał zmian.
 - Dziennik pokazuje też błędy karty pamięci, więc łatwiej znaleźć przyczynę zawieszenia.

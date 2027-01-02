@@ -1,12 +1,14 @@
 package core
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/matbar87/klikaros/internal/config"
 	"github.com/matbar87/klikaros/internal/panel"
+	"github.com/matbar87/klikaros/internal/render"
 )
 
 // ruled ustawia reguły i udaje, że moduł m działa już dawno.
@@ -225,5 +227,33 @@ func TestRuleLoop(t *testing.T) {
 	e.Reload()
 	if len(e.Rules()) != 0 {
 		t.Error("reguły należą do panelu głównego")
+	}
+}
+
+// Lista do odhaczania: jej klawisz pokazuje pozycje, a przytrzymana pozycja otwiera całą listę.
+func TestChecklist(t *testing.T) {
+	e, m, _ := setup(t, true)
+	item := func(id, name, state string) Entity {
+		return Entity{ID: id, Of: "all", Part: name, Name: name, Kind: "check", Icon: "pill", State: state, Actions: []Choice{{ID: "toggle"}, {ID: "done"}}}
+	}
+	e.say(Entity{ID: "all", Name: "Zadania", Kind: "checklist", State: "info", Big: "1/2", Actions: []Choice{{ID: "clear"}}, Checks: []Check{{"a", "Leki", false}}}, item("a", "Leki", "info"), item("b", "Pies", "on"))
+	e.mu.Lock()
+	x := e.entities["m:all"]
+	e.mu.Unlock()
+	if a := x.own(); a == nil || a.Do != "@panel" {
+		t.Fatalf("naciśnięcie listy: %+v", a)
+	}
+	for _, id := range []string{"m:all", "m:a"} {
+		if err := e.Do(config.Action{Entity: id, Do: "@panel"}); err != nil {
+			t.Fatal(err)
+		}
+		l := e.View().Looks
+		i := slices.IndexFunc(l, func(k render.Look) bool { return k.Label == "Leki" })
+		if i < 0 || !strings.Contains(looks(e), "Pies") {
+			t.Fatalf("%s: %s", id, looks(e))
+		}
+		e.press(panel.Key, i, 0)
+		expect(t, m, "a toggle")
+		e.press(panel.Key, 3, 0)
 	}
 }

@@ -145,6 +145,8 @@ A panel named "Kitchen" opens at `http://klikaros-kitchen.local`, and `http://kl
 - **Your own timer:** press its key, set the minutes with a knob, press the knob, set the seconds and press again.
   Pressing the key while it runs stops it.
 - **Scenes** run several commands at once.
+- **Rules** in the *Rules* tab: when something happens, the panel shows a message, blinks a key, plays a chime on a Sonos or Chromecast speaker
+  or runs commands. For example, when the washing is done the washer's key blinks until someone presses it, and a cold room triggers a warning.
 - **Icon on your phone:** choose “Add to Home screen” in the browser menu ⋮. The panel gets its own icon.
 - **The logo at power-on** of an AKP03E revision 2 can be changed in *System → Panel*: to KlikarOS or your own picture. Later you can restore the Ajazz logo. A screen on GPIO shows KlikarOS or your picture while starting.
 - **Settings backup** is saved to a file. It also contains device keys, passwords and access to accounts from modules, so treat it like a password.
@@ -179,6 +181,13 @@ From the store:
 | Pi-hole and AdGuard | ad blocking and pausing it | an address and a password |
 | Air quality (Poland) | measurements from the Polish GIOŚ stations | the name of a town in Poland |
 | Waste collection | dates from an iCal calendar or entered by hand | a schedule |
+| Weather warnings (Poland) | official IMGW warnings for a Polish county | the name of a county |
+| Daily tasks | things to do every day, starting over each morning | a list of tasks |
+| Shopping list | products added with a key, the list on your phone | nothing, a Todoist account is optional |
+| Who is home | people recognised by their phones on the Wi-Fi | phones on the same network |
+| Internet status | whether it works, response time, outages | nothing |
+| Day countdown | days to a holiday, a birthday or a car inspection | dates |
+| Exchange rates | average rates of the Polish central bank (NBP) | nothing |
 | Departures | next departures from a stop | a stop name |
 | Custom addresses | your own HTTP addresses under a key | an address |
 
@@ -190,6 +199,7 @@ From the store:
 - The hOn module uses an unofficial connection to the Haier server, so it may stop working if they change something.
 - Sonos albums are the ones in your favourites in the Sonos app, and Spotify albums are the ones saved in your library.
 - The Xiaomi module does not show the camera picture. To clean a chosen room from a key, make a scene for it in the Xiaomi Home app.
+- Weather warnings come from the Polish Institute of Meteorology and Water Management (IMGW-PIB) and have been processed.
 - Energy used today is counted by the panel, so it covers only the time when the panel was running.
 - The older panel revision (USB `0300:1001`–`1003`) does not report key releases, so it has no "when held" action.
 

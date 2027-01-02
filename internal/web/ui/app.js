@@ -233,7 +233,7 @@ function loginGate() {
 }
 
 // ---- rama ----
-const TABS = [['uklad', tr('Układ')], ['urzadzenia', tr('Urządzenia')], ['sklep', tr('Sklep')], ['system', 'System']];
+const TABS = [['uklad', tr('Układ')], ['urzadzenia', tr('Urządzenia')], ['reguly', tr('Reguły')], ['sklep', tr('Sklep')], ['system', 'System']];
 // Na telefonie i tablecie ustawienia otwierają się jako arkusz nad stroną; przycisk Wstecz go zamyka.
 const small = matchMedia('(max-width:1180px)'), touchy = matchMedia('(pointer:coarse)');
 let part = ''; // otwarty dział zakładki System
@@ -249,7 +249,8 @@ window.addEventListener('popstate', () => { if (sheet) { setSheet(false); sessio
 
 function route() {
   const [to, sub] = location.hash.slice(1).split('/');
-  tab = TABS.some(t => t[0] === to) ? to : 'uklad'; part = sub || '';
+  tab = to === 'lista' || TABS.some(t => t[0] === to) ? to : 'uklad'; part = sub ? decodeURIComponent(sub) : '';
+  if (tab !== 'reguly') rule = null;
   setSheet(false);
   draw();
   scrollTo(0, 0);
@@ -263,16 +264,16 @@ function draw() {
   live.push(() => { dot.className = 'dot' + (view.panel && !lost ? ' on' : ''); st.textContent = lost ? tr('Brak połączenia z panelem') : view.replug ? tr('Wyjmij i włóż wtyczkę panelu') : view.panel ? tr('Panel podłączony') : view.stuck ? tr('Panel zawieszony') : tr('Panel odłączony'); });
   const cardBar = h('div.locked.cardbar', { role: 'alert' }, h('span', null, tr('Karta pamięci przestała działać, więc nic się teraz nie zapisuje. Odłącz zasilacz Raspberry Pi, sprawdź, czy karta jest włożona do końca, i podłącz go ponownie.')), h('p.hint', null, tr('Jeśli to się powtarza, użyj mocniejszego zasilacza i innego kabla. Gdy to nie pomoże, wymień kartę.')));
   live.push(() => { cardBar.hidden = !view.cardFailed; });
-  const main = { uklad: drawLayout, urzadzenia: drawDevices, sklep: drawShop, system: drawSystem }[tab]();
+  const main = { uklad: drawLayout, urzadzenia: drawDevices, reguly: drawRules, lista: drawList, sklep: drawShop, system: drawSystem }[tab]();
   put(app, h('header', null, h('b', null, h('img', { src: 'icon.svg', alt: '', width: 32, height: 32 }), 'KlikarOS' + (cfg.home.name ? ' · ' + cfg.home.name : '')),
-    h('nav', { 'aria-label': tr('Główna') }, TABS.map(t => h('a', { href: '#' + t[0], 'aria-current': t[0] === tab ? 'page' : undefined }, t[1]))),
-    h('span.st', null, dot, st)), cardBar, tab !== 'system' && screenBar(), main);
+    h('nav', { 'aria-label': tr('Główna') }, TABS.map(t => h('a', { href: '#' + t[0], 'aria-current': t[0] === tab || t[0] === 'urzadzenia' && tab === 'lista' ? 'page' : undefined }, t[1]))),
+    h('span.st', null, dot, st)), cardBar, (tab === 'uklad' || tab === 'urzadzenia') && screenBar(), main);
   for (const f of live) f();
   const pane = document.querySelector('.pane'); if (pane) pane.scrollTop = top;
 }
-// Wybór ekranu, gdy jest ich kilka. W Sklepie nie ma znaczenia, bo moduły są wspólne.
+// Wybór ekranu, gdy jest ich kilka. Moduły, reguły i listy są wspólne dla wszystkich.
 function screenBar() {
-  if (cfg.screens.length < 2 || tab === 'sklep') return null;
+  if (cfg.screens.length < 2) return null;
   return h('div.screens', { role: 'group', 'aria-label': tr('Ekran') }, cfg.screens.map(x => h('button', { type: 'button', 'aria-pressed': String(x.id === screen), onclick: () => x.id !== screen && openScreen(x.id).catch(e => toast(e.message, true)) }, x.name)));
 }
 window.addEventListener('hashchange', () => cfg && route());
@@ -1008,6 +1009,7 @@ function finder(name, label, filters, draw, group) {
 const song = e => e.detail === tr('playlista') || e.detail === tr('ulubione Sonos');
 const partsOf = e => ents.filter(x => x.of === e.id);
 const toggler = e => (e.actions || []).some(a => a.id === 'toggle') && e.state !== 'offline' ? act(tr('Przełącz'), 'small', () => api('POST', 'do', { entity: e.id, do: 'toggle' }), { 'aria-label': tr('Przełącz: ') + e.name }) : null;
+const lister = e => e.kind === 'checklist' && h('a.btn.small', { href: '#lista/' + encodeURIComponent(e.id) }, tr('Otwórz listę'));
 // Urządzenia jednego modułu, na żywo: od razu widać, co już się połączyło, a co nie i dlaczego.
 function devicesOf(id, changed) {
   const rows = h('div.col.kept'), sum = h('summary'), box = h('details.step', null, sum, rows);
@@ -1017,7 +1019,7 @@ function devicesOf(id, changed) {
     if (key === last) return;
     if (!ids && list.length) box.open = list.length <= 8 && list.some(e => e.kind !== 'value'); // długa lista odsunęłaby ustawienia
     last = key; box.hidden = !list.length; sum.textContent = tr`Urządzenia i odczyty: ${list.length}`;
-    put(rows, list.map(e => h('div.row.between', null, h('span.grow', null, e.name, h('small', null, [e.link, e.state === 'offline' ? '' : e.detail, partsOf(e).length && tr`odczyty i ustawienia: ${partsOf(e).length}`].filter(Boolean).join(', '))), h('span.tag', { class: e.state }, e.status || STATES[e.state] || ''), toggler(e))));
+    put(rows, list.map(e => h('div.row.between', null, h('span.grow', null, e.name, h('small', null, [e.link, e.state === 'offline' ? '' : e.detail, partsOf(e).length && tr`odczyty i ustawienia: ${partsOf(e).length}`].filter(Boolean).join(', '))), h('span.tag', { class: e.state }, e.status || STATES[e.state] || ''), lister(e), toggler(e))));
     const now = list.map(e => e.id).join('|');
     if (changed && ids && ids !== now) changed();
     ids = now;
@@ -1050,7 +1052,7 @@ function drawDevices() {
       return h('tr', { class: (keyed(e) ? '' : 'loose') + (sub ? ' inner' : '') }, h('th', { scope: 'row' }, sub ? e.part || e.name : e.name, ' ', h('span.dim', { style: 'font-weight:500' }, e.orig || e.detail || ''),
         n > 0 && h('button.parts', { type: 'button', 'data-of': e.id, 'aria-expanded': String(spread.has(e.id)), onclick: () => { spread.has(e.id) ? spread.delete(e.id) : spread.add(e.id); fill(); const b = body.querySelector(`[data-of="${CSS.escape(e.id)}"]`); if (b) b.focus(); } }, tr`Odczyty i ustawienia: ${n}`)), h('td', null, modName(e.id)), h('td', null, e.link || ''),
         h('td', null, h('span.tag', { class: e.state }, e.status || '')), h('td.on', null, h('div.row', null, on && h('span', null, on), !keyed(e) && h('button.btn.small', { type: 'button', onclick: () => pickPage(e) }, tr('Dodaj do układu')))),
-        h('td', null, h('div.row', { style: 'flex-wrap:nowrap' }, act(tr('Zmień nazwę'), 'small', () => rename(e)), toggler(e))));
+        h('td', null, h('div.row', { style: 'flex-wrap:nowrap' }, act(tr('Zmień nazwę'), 'small', () => rename(e)), lister(e), toggler(e))));
     }));
   };
   const table = h('div.tw', null, h('table', null, h('thead', null, h('tr', null, [tr('Nazwa'), tr('Moduł'), tr('Połączenie'), tr('Stan'), tr('Strona'), ''].map(t => h('th', { scope: 'col' }, t)))), body));
@@ -1099,6 +1101,102 @@ function place(e, p = layout.pages.findIndex(room)) {
   const i = layout.pages[p].keys.slice(0, mainKeys()).findIndex(k => !k);
   layout.pages[p].keys[i] = { entity: e.id, name: e.name, icon: e.icon, press: pressOf(e), looks: {} };
   page = p; sel = { t: 'k', i }; look = null; dirty = wantSheet = true; location.hash = '#uklad';
+}
+
+// ---- lista do odhaczania ----
+function drawList() {
+  const id = part, name = h('h1'), rows = h('div.col.checks'), bar = h('progress', { max: 1 }), said = h('p.dim', { role: 'status' });
+  const send = (what, value) => api('POST', 'do', { entity: id, do: what, value });
+  const text = h('input', { type: 'text', maxlength: 60, placeholder: tr('Co dopisać?'), 'aria-label': tr('Co dopisać?'), enterkeyhint: 'done', autocomplete: 'off' });
+  const plus = act(tr('Dopisz'), 'main', async () => { if (!text.value.trim()) return text.focus(); await send('add', text.value); text.value = ''; text.focus(); });
+  const form = h('form.row', { onsubmit: e => { e.preventDefault(); plus.click(); } }, text, plus);
+  const clear = act(((byId[id] || {}).actions || []).filter(a => a.id === 'clear').map(a => a.label)[0] || '', 'small', () => send('clear'));
+  const words = () => ((byId[id] || {}).checks || []).filter(x => !x.done).map(x => '• ' + x.name).join('\n');
+  const sms = h('a.btn.small', null, 'SMS'), wa = h('a.btn.small', { target: '_blank', rel: 'noopener' }, 'WhatsApp');
+  const share = h('div.row', { role: 'group', 'aria-label': tr('Wyślij listę') }, h('span.dim', null, tr('Wyślij listę:')), sms, wa, h('button.btn.small', { type: 'button', onclick: () => copy(byId[id].name + '\n' + words()) }, tr('Kopiuj')));
+  let last = '';
+  live.push(() => {
+    const e = byId[id] || { name: tr('Nie ma takiej listy'), checks: [], state: 'offline' }, all = e.checks || [], left = all.filter(x => !x.done), shop = (e.actions || []).some(a => a.id === 'clear'), key = JSON.stringify([e.name, all, e.state]);
+    if (key === last) return;
+    const at = document.activeElement && document.activeElement.dataset.id; last = key;
+    name.textContent = e.name; bar.value = all.length ? 1 - left.length / all.length : 0; bar.hidden = shop || !all.length;
+    form.hidden = !shop; clear.hidden = all.length === left.length; clear.parentNode.hidden = !shop || clear.hidden; share.hidden = !shop || !left.length;
+    said.textContent = !all.length ? e.status || '' : left.length ? shop ? '' : tr`Zrobione ${all.length - left.length} z ${all.length}` : shop ? '' : tr('Wszystko zrobione');
+    const body = e.name + '\n' + words(); if (!share.hidden) { sms.href = 'sms:?body=' + encodeURIComponent(body); wa.href = 'https://wa.me/?text=' + encodeURIComponent(body); }
+    put(rows, (shop ? left.concat(all.filter(x => x.done)) : all).map(x => h('button.tick', { type: 'button', role: 'checkbox', 'data-id': x.id, 'aria-checked': String(!!x.done), onclick: () => send('check', x.id).catch(f => toast(f.message, true)) }, h('span', null, x.name))));
+    if (at) { const b = [...rows.children].find(x => x.dataset.id === at); if (b) b.focus(); }
+  });
+  return h('main.wrap', null, h('a.btn.small.up', { href: '#urzadzenia' }, tr('Urządzenia')), h('section.card.list', null, name, bar, said, form, rows, h('div.row', null, clear), share));
+}
+
+// ---- reguły ----
+let rules = null, ruleInfo = {}, rule = null; // rule to reguła otwarta w edytorze
+const NUMBER = /^[^\d:-]*-?\d+([.,]\d+)?[^\d:]*$/, ONOFF = ['light', 'switch', 'speaker', 'player', 'screen', 'climate'];
+const isNumber = e => NUMBER.test((e.big || '').replace('\u2212', '-').replace(/\s/g, ''));
+// Na co można czekać: najpierw zdarzenia nazwane przez moduł, potem to, co ma każde urządzenie.
+function happenings(e, is) {
+  const own = (e.when || []).map(w => ['@' + w.id, w.label]), out = own.slice();
+  const add = (id, name, ok) => { if (ok || is === id) out.push([id, name]); };
+  const turns = !own.length && (ONOFF.includes(e.kind) || ['on', 'off'].includes(e.state) || (e.actions || []).some(a => a.id === 'toggle'));
+  add('on', tr('Włączy się'), turns); add('off', tr('Wyłączy się'), turns);
+  const num = isNumber(e) || !e.big && !own.length && !turns && e.kind === 'value';
+  add('above', tr('Pokaże więcej niż'), num); add('below', tr('Pokaże mniej niż'), num);
+  add('text', tr('Pokaże napis'), true); add('offline', tr('Straci łączność'), true);
+  if (is && !out.some(o => o[0] === is)) out.unshift([is, tr('Zdarzenie, którego już nie ma')]);
+  return out;
+}
+const lower = s => s ? s[0].toLowerCase() + s.slice(1) : s;
+function ruleName(r) {
+  const e = byId[r.when.entity] || { name: tr('urządzenie, którego nie ma') }, c = (happenings(e, r.when.is).find(o => o[0] === r.when.is) || [])[1] || '';
+  return e.name + ': ' + lower(c) + (['above', 'below'].includes(r.when.is) ? ' ' + r.when.value : r.when.is === 'text' ? ` „${r.when.value || ''}”` : '') + (r.when.minutes ? tr`, przez ${r.when.minutes} min` : '');
+}
+const doneBy = a => { const e = byId[a.entity], l = e && ((e.actions || []).find(x => x.id === a.do) || (e.levels || []).filter(x => 'level:' + x.id === a.do).map(x => ({ label: x.label + ' ' + a.value }))[0]); return (e ? e.name : tr('urządzenie, którego nie ma')) + (l ? ': ' + lower(l.label) : ''); };
+const ruleDoes = r => [r.alert && tr('komunikat na panelu'), r.blink && tr('migający klawisz'), r.sound && tr('sygnał: ') + ((byId[r.sound] || {}).name || '?'), ...(r.steps || []).map(doneBy)].filter(Boolean).join(', ') || tr('nic nie robi');
+const ago = t => { const d = new Date(t), today = new Date(); return d.toLocaleString(lang, d.toDateString() === today.toDateString() ? { hour: '2-digit', minute: '2-digit' } : { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); };
+function drawRules() {
+  const top = cfg.home.main;
+  if (top) return h('main.wrap', null, h('h1', null, tr('Reguły')), h('section.card', null, h('p', null, tr`Reguły działają na panelu głównym ${top.name || top.addr}.`), h('a.btn.main', { href: `http://${top.addr}/#reguly` }, tr('Otwórz panel główny'))));
+  const body = h('div.col');
+  const keep = j => { rules = j.rules; ruleInfo = j.info || {}; };
+  const save = async list => keep(await api('PUT', 'rules', list));
+  const fresh = () => api('GET', 'rules').then(j => { keep(j); if (!rule && tab === 'reguly') paint(); });
+  const edit = r => { rule = r; paint(); scrollTo(0, 0); };
+  const listed = () => [h('p.dim', null, tr('Gdy coś się stanie, panel może o tym powiedzieć, zagrać sygnał albo włączyć coś innego.')),
+    rules.map((r, i) => { const info = ruleInfo[r.id] || {}; return h('section.card.rule', { class: r.off ? 'off' : '' },
+      h('div.row.between', null, h('div.grow', null, h('h2', null, r.name || ruleName(r)), r.name && h('div.dim', null, ruleName(r)), h('div', null, '→ ' + ruleDoes(r))),
+        h('label.check', null, h('input', { type: 'checkbox', checked: !r.off, 'aria-label': tr('Włączona: ') + (r.name || ruleName(r)), onchange: async x => { const l = clone(rules); l[i].off = !x.target.checked; try { await save(l); } catch (e) { toast(e.message, true); } paint(); } }), r.off ? tr('Wyłączona') : tr('Włączona'))),
+      info.at > 0 && h('div.dim', null, tr('Ostatnio: ') + ago(info.at)), info.err && h('p.err', null, cap(info.err)),
+      h('div.row', null, h('button.btn.small', { type: 'button', onclick: () => edit(clone(r)) }, tr('Zmień')), act(tr('Wypróbuj'), 'small', () => tryIt(r)))); }),
+    !rules.length && h('p.card', null, tr('Na przykład: pralka skończy → na Sonosie gra sygnał, a jej klawisz miga, aż ktoś go naciśnie.')),
+    h('div', null, h('button.btn.main', { type: 'button', onclick: () => edit({ id: '', name: '', when: { entity: '', is: '' }, alert: true, steps: [] }) }, tr('Dodaj regułę')))];
+  const tryIt = async r => { await api('POST', 'rules/try', r); toast(tr('Gotowe')); };
+  const form = () => {
+    const r = rule, w = r.when, e = byId[w.entity], set = f => { f(); paint(); }, tick = (on, label, f) => h('label.check', null, h('input', { type: 'checkbox', checked: !!on, onchange: x => set(() => f(x.target.checked)) }), label);
+    const list = e && happenings(e, w.is), num = ['above', 'below'].includes(w.is), sounds = ents.filter(x => (x.actions || []).some(a => a.id === 'chime')), old = rules.some(x => x.id === r.id);
+    const unit = num && e ? (e.big || '').replace(/^[^\d]*[\d.,\s]+/, '').trim() : '';
+    return [h('section.card', null, h('h2', null, tr('Gdy')),
+      h('div.f', null, h('span', null, tr('Urządzenie')), entityPick(tr('Urządzenie'), w.entity, id => set(() => { const x = byId[id]; r.when = { entity: id, is: x ? happenings(x)[0][0] : '' }; }), x => MODULE(x.id) !== 'core' && !song(x), tr('Wybierz'))),
+      list && field(tr('Co się stanie'), select(list, w.is, v => set(() => { w.is = v; w.value = undefined; }))),
+      num && field(unit ? tr`Ile (${unit})` : tr('Ile'), h('input', { inputmode: 'decimal', value: w.value || '', placeholder: (e.big || '').replace(/[^\d.,\u2212-]/g, ''), onchange: x => { w.value = x.target.value; } })),
+      w.is === 'text' && field(tr('Napis'), h('input', { value: w.value || '', maxlength: 40, placeholder: e.status || '', onchange: x => { w.value = x.target.value; } })),
+      e && field(tr('Dopiero gdy potrwa to co najmniej'), select([[0, tr('od razu')], [1, '1 min'], [5, '5 min'], [10, '10 min'], [15, '15 min'], [30, '30 min'], [60, '1 h'], [120, '2 h'], [240, '4 h']].concat([0, 1, 5, 10, 15, 30, 60, 120, 240].includes(w.minutes || 0) ? [] : [[w.minutes, w.minutes + ' min']]), w.minutes || 0, v => { w.minutes = +v || undefined; })),
+      e && h('p.hint', null, tr('Teraz: ') + (e.status || e.big || STATES[e.state] || ''))),
+    h('section.card', null, h('h2', null, tr('Panel zrobi to')),
+      tick(r.alert, tr('Pokaż komunikat na całym panelu'), v => { r.alert = v; }),
+      r.alert && field(tr('Treść komunikatu'), h('input', { value: r.text || '', maxlength: 60, placeholder: r.name || (e || {}).name || '', onchange: x => { r.text = x.target.value.trim(); } })),
+      tick(r.blink, tr('Migaj klawiszem urządzenia, aż ktoś go naciśnie'), v => { r.blink = v; }),
+      sounds.length > 0 && field(tr('Zagraj sygnał'), select([['', tr('nie')]].concat(sounds.map(x => [x.id, x.name]), r.sound && !sounds.some(x => x.id === r.sound) ? [[r.sound, (byId[r.sound] || { name: r.sound }).name]] : []), r.sound || '', v => set(() => { r.sound = v || undefined; }))),
+      r.sound && tick(r.night, tr('Sygnał także w nocy'), v => { r.night = v; }),
+      r.steps.map((a, i) => h('div.step', null, actionEditor(tr`Polecenie ${i + 1}`, a, v => set(() => { if (v) r.steps[i] = v; else r.steps.splice(i, 1); })))),
+      h('div.step', null, actionEditor(tr('Dodaj polecenie'), null, v => v && set(() => { r.steps.push(v); })))),
+    h('section.card', null, field(tr('Nazwa reguły'), h('input', { value: r.name || '', maxlength: 60, placeholder: w.entity ? ruleName(r) : '', onchange: x => { r.name = x.target.value.trim(); } })),
+      h('div.row', null, act(tr('Zapisz'), 'main', async () => { await save(old ? rules.map(x => x.id === r.id ? r : x) : rules.concat(r)); rule = null; paint(); scrollTo(0, 0); toast(tr('Zapisano')); }), act(tr('Wypróbuj'), '', () => tryIt(r), { disabled: !w.entity }),
+        h('button.btn', { type: 'button', onclick: () => edit(null) }, tr('Anuluj')), old && act(tr('Usuń regułę'), 'danger', async () => { if (!confirm(tr('Usunąć tę regułę?'))) return; await save(rules.filter(x => x.id !== r.id)); edit(null); })))];
+  };
+  const paint = () => put(body, rule ? form() : rules ? listed() : h('p.dim', null, tr('Wczytuję')));
+  paint(); fresh().catch(e => toast(e.message, true));
+  let at = Date.now(); live.push(() => { if (!rule && Date.now() - at > 5000) { at = Date.now(); fresh().catch(() => {}); } });
+  return h('main.wrap', null, h('h1', null, rule && rule.id ? tr('Zmiana reguły') : rule ? tr('Nowa reguła') : tr('Reguły')), body);
 }
 
 // ---- sklep ----

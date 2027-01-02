@@ -52,7 +52,7 @@ module.exports = {
 |---|---|
 | `id` | małe litery, cyfry i myślniki, 2–31 znaków, zaczyna się literą |
 | `version` | `1.2.3`; sklep proponuje aktualizację, gdy numer wzrośnie |
-| `api` | `1`; `2`, gdy moduł używa rzeczy oznaczonych niżej jako *api 2*, i podobnie `3`–`9`. Starszy system poprosi wtedy o aktualizację |
+| `api` | `1`; `2`, gdy moduł używa rzeczy oznaczonych niżej jako *api 2*, i podobnie `3`–`13`. Starszy system poprosi wtedy o aktualizację |
 | `description`, `about`, `needs` | krótki opis, dłuższy opis, czego potrzebuje użytkownik |
 | `permissions.http` | serwery w internecie, tylko HTTPS: `["api.example.com", "*.example.com"]` |
 | `permissions.lan` | `true`, gdy moduł łączy się z urządzeniami w domu |
@@ -87,7 +87,7 @@ bez zmian, więc moduł może też być tylko po angielsku. Zmiana języka uruch
 | `level(id, level, value)` | pokrętło lub suwak ustawia poziom; wysyłana jest zawsze ostatnia wartość |
 | `play(id, media)` | *api 2*: inny moduł chce odtworzyć `media.url` (`type`, `title`) na głośniku, który ma `plays: true` |
 | `suggest(field, text, form)` | użytkownik pisze w polu z `suggest: true`; zwróć listę `{ value, label, note, row }` albo `null`, gdy tekst jest za krótki. `field` to `id` pola, a w liście z `columns` `id.numer`, wtedy `form.row` to cały wiersz, a `row` w podpowiedzi wypełnia go w całości |
-| `setup(step, input)` | użytkownik nacisnął przycisk z `setup`; zwróć `{ message: '…' }` albo `{ message, open: 'https://…' }`; *api 3*: `{ message, qr: 'tekst', then: 'krok' }` pokazuje kod QR i co 2,5 s woła `setup('krok')`, dopóki ten zwraca `{ wait: true }`; `help` dopisuje pod kodem, gdzie go zeskanować. Telefon może w tym czasie zamknąć stronę panelu, więc na zgodę czekaj w samym module, a `setup('krok')` niech tylko zwraca stan |
+| `setup(step, input)` | użytkownik nacisnął przycisk z `setup`; *api 13*: `input['@ip']` to adres telefonu lub komputera, na którym to zrobił; zwróć `{ message: '…' }` albo `{ message, open: 'https://…' }`; *api 3*: `{ message, qr: 'tekst', then: 'krok' }` pokazuje kod QR i co 2,5 s woła `setup('krok')`, dopóki ten zwraca `{ wait: true }`; `help` dopisuje pod kodem, gdzie go zeskanować. Telefon może w tym czasie zamknąć stronę panelu, więc na zgodę czekaj w samym module, a `setup('krok')` niech tylko zwraca stan |
 
 Polecenie musi skończyć się w 10 sekund. Moduł, który zajmie procesor na dłużej niż 30 sekund, zostanie zatrzymany
 i uruchomiony ponownie.
@@ -113,11 +113,15 @@ i uruchomiony ponownie.
 | `of`, `part` | *api 10*: odczyt albo ustawienie innego urządzenia modułu: `of` to jego `id`, `part` to krótka nazwa, np. `Pobór mocy`. `name` podaj nadal w całości. Takie pozycje konfigurator zwija pod urządzeniem |
 | `skip` | *api 11*: `true`, gdy ekran sterowania ma tej pozycji nie pokazywać, bo to samo mówi już inna. Starsze systemy to pole pomijają |
 | `wrap` | *api 12*: `true`, gdy najważniejszy jest długi `label`, np. nazwa wydarzenia. Klawisz pokazuje go wtedy w kilku wierszach, a `big` małym napisem pod nim. Starsze systemy to pole pomijają |
+| `when` | *api 13*: zdarzenia, na które użytkownik może ustawić regułę: `[{ id: 'done', label: 'Skończy program', on: true }]`. `on` mówi, że zdarzenie właśnie trwa; reguła rusza, gdy zmieni się z `false` na `true`, i nie rusza od stanu zastanego po starcie modułu. Bez `when` reguły i tak znają włączenie, wyłączenie, liczbę i napis z klawisza oraz utratę łączności |
+| `checks` | *api 13*: pozycje listy do odhaczania, `[{ id, name, done }]`, dla `kind: 'checklist'`. Konfigurator pokazuje je pod „Otwórz listę” i wysyła polecenie `check` z `id` pozycji jako wartością. Gdy w `actions` jest `clear`, jest tam też pole, które wysyła `add` z wpisanym tekstem, przycisk usuwania odhaczonych i wysyłanie listy. Pozycje na klawiszach to urządzenia `kind: 'check'` z `of` listy |
 | `lists` | *api 4*: listy do przeglądania pokrętłem: `[{ id: 'albums', label: 'Wybór albumu', at: 3, items: [{ id, name, detail, art }] }]`. `at` to numer bieżącej pozycji (`-1`, gdy żadna), najwyżej 100 pozycji. Wybór wywołuje `action(id, 'pick:albums', <id pozycji>)`. *api 9*: `empty` to napis, gdy lista jest pusta |
 
 Pierwsze polecenie z `actions` trafia na klawisz jako domyślne. Co gra, niech ma polecenia `toggle`, `next`, `prev` i `mute` oraz poziomy `volume` i `position`. Z nich konfigurator układa gotowe zestawy dla pokręteł. *Api 4*: polecenie `@cover` pokazuje dużą okładkę z `card` i nie trafia do modułu.
 
 **Polecenia dla klawiszy.** Każdy poziom i każda lista dostają też polecenia, które robią to samo co obrót pokrętła: `@up:<poziom>`, `@down:<poziom>`, `@next:<lista>` i `@prev:<lista>`. Moduł nie musi ich obsługiwać: przychodzą do niego jako `level` i `pick:<lista>`. Nie ma ich, gdy moduł ma własne `volup`, `warmer` albo `next`.
+
+**Sygnał dla reguł** (*api 13*). Głośnik z poleceniem `chime` pojawia się w regułach na liście „Zagraj sygnał”. Po sygnale powinien wrócić do tego, co grał.
 
 **Ekran sterowania** (przytrzymanie klawisza) powstaje sam z `levels`, `lists` i `actions`. Pierwszy poziom trafia na duże pokrętło, drugi na lewe, trzeci na prawe. Polecenia o znanych nazwach dostają ikonę i krótki napis: `toggle power open stop close start pause dock fan find mode:next prev next mute like motion led quiet turbo eco sleep swing light`. Pozostałe widać pod ich `label`, a gdy zawiera dwukropek, pod tym, co jest po nim. „Wyłącz za” pojawia się przy włączonych urządzeniach, które mają `toggle` lub `power` oraz `off`, `pause` albo `stop`.
 
@@ -128,6 +132,8 @@ heater gate power note playlist cloud rain storm fog sun moon snow wind drop nex
 heart scene clock key puzzle check alert`, a w *api 2* także `trash bus computer shield radio leaf send`, w *api 4* `washer`.
 
 *Api 7*, ikony pogody: `sun-cloud moon-cloud clouds drizzle downpour showers sleet snowfall`.
+
+*Api 13*: `pill tooth paw cart bell people user globe coins gift list`.
 
 ## Funkcje
 
@@ -143,8 +149,10 @@ heart scene clock key puzzle check alert`, a w *api 2* także `trash bus compute
 | `net.udp(port, (dane, ip, port) => …)` | gniazdo z `send(dane, ip, port)` i `close()`; port `0` wybiera system |
 | `net.alive(ip)` | *api 2*: obietnica `{ state, mac }`; `up` odpowiada, `silent` jest w sieci, ale zapora milczy, `down` nie ma go |
 | `net.addresses()` | *api 8*: adresy IPv4 panelu w domowej sieci |
+| `net.devices()` | *api 13*: urządzenia, które panel widzi teraz w sieci: `[{ ip, mac }]` |
+| `net.gateway()` | *api 13*: adres routera albo pusty tekst |
 | `net.scan(port)` | *api 2*: obietnica adresów w domowej sieci, które przyjmują połączenia na tym porcie; trwa kilka sekund, więc używaj go w `setup` |
-| `ws({ host, port, path, tls, timeout })` | *api 2*: obietnica połączenia WebSocket: `send(tekst)`, `close()`, `onMessage`, `onClose` |
+| `ws({ host, port, path, tls, timeout })` | *api 2*: obietnica połączenia WebSocket: `send(tekst)`, `close()`, `onMessage`, `onClose`; *api 13*: `headers` dodaje nagłówki |
 | `players.list()` | *api 2*: głośniki i ekrany `{ id, name, state, media }` |
 | `players.play(id, { url, type, title })`, `players.action(id, polecenie)` | *api 2*: odtwarza adres albo wydaje polecenie, np. `stop` |
 | `net.mdns('_usluga._tcp', s => …)` | wykrywanie: `s.name`, `s.ip`, `s.port`, `s.txt`; zwraca funkcję, która kończy szukanie |
@@ -154,6 +162,7 @@ heart scene clock key puzzle check alert`, a w *api 2* także `trash bus compute
 | `time.parts(ms, strefa)`, `time.from(rok, miesiąc, dzień, godz, min, s, strefa)` | data w strefie, np. `Europe/Warsaw`; pusty tekst to strefa użytkownika; `weekday` 0 to niedziela |
 | `time.mono()` | milisekundy, na które nie wpływa przestawienie zegara; po restarcie panelu liczą od nowa, a `time.boot` się zmienia |
 | `boards.set(id, nazwa, { title, note, items })`, `boards.list()`, `boards.url(id, ip)` | plansza na telewizor; `items`: `{ icon, big, label }` |
+| `boards.chime(ip)` | *api 13*: adres krótkiego sygnału WAV dla urządzenia o tym adresie |
 | `bytes.*` | `from`, `text`, `hex`, `fromHex`, `b64`, `fromB64`, `concat`, `u32`, `readU32`, `equal` |
 | `xml.*` | `tag(s, nazwa)`, `attr(s, nazwa)`, `encode`, `decode` |
 | `crypto.*` | `random`, `md5`, `sha1`, `sha256`, `hmac`, `rc4`, `ecbEncrypt/Decrypt`, `cbcEncrypt/Decrypt`, `gcmEncrypt/Decrypt`, `ccmDecrypt` (AES) |

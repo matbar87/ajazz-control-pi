@@ -52,7 +52,7 @@ module.exports = {
 |---|---|
 | `id` | lowercase letters, digits and hyphens, 2–31 characters, starting with a letter |
 | `version` | `1.2.3`; the store offers an update when the number grows |
-| `api` | `1`; `2` if the module uses anything marked below as *api 2*, and likewise `3`–`9`. An older system then asks for an update |
+| `api` | `1`; `2` if the module uses anything marked below as *api 2*, and likewise `3`–`13`. An older system then asks for an update |
 | `description`, `about`, `needs` | short description, longer description, what the user needs |
 | `permissions.http` | servers on the internet, HTTPS only: `["api.example.com", "*.example.com"]` |
 | `permissions.lan` | `true` if the module connects to devices at home |
@@ -88,7 +88,7 @@ Changing the language restarts the module. Do not translate anything that goes i
 | `level(id, level, value)` | a knob or slider sets a level; only the latest value is sent |
 | `play(id, media)` | *api 2*: another module wants to play `media.url` (`type`, `title`) on a speaker that has `plays: true` |
 | `suggest(field, text, form)` | the user is typing in a field with `suggest: true`; return a list of `{ value, label, note, row }`, or `null` if the text is too short. `field` is the field's `id`, and in a list with `columns` it is `id.number`; then `form.row` is the whole row, and `row` in a suggestion fills all of it |
-| `setup(step, input)` | the user pressed a button from `setup`; return `{ message: '…' }` or `{ message, open: 'https://…' }`; *api 3*: `{ message, qr: 'text', then: 'step' }` shows a QR code and calls `setup('step')` every 2.5 s as long as it returns `{ wait: true }`; `help` adds a note under the code saying where to scan it. The phone may close the panel's page in the meantime, so wait for the confirmation in the module itself and let `setup('step')` only return the state |
+| `setup(step, input)` | the user pressed a button from `setup`; *api 13*: `input['@ip']` is the address of the phone or computer they used; return `{ message: '…' }` or `{ message, open: 'https://…' }`; *api 3*: `{ message, qr: 'text', then: 'step' }` shows a QR code and calls `setup('step')` every 2.5 s as long as it returns `{ wait: true }`; `help` adds a note under the code saying where to scan it. The phone may close the panel's page in the meantime, so wait for the confirmation in the module itself and let `setup('step')` only return the state |
 
 A command has to finish within 10 seconds. A module that keeps the processor busy for more than 30 seconds is stopped
 and started again.
@@ -114,11 +114,15 @@ and started again.
 | `of`, `part` | *api 10*: a reading or a setting of another device of the module: `of` is that device's `id`, `part` is a short name, e.g. `Power use`. Still give the full `name`. The configurator folds such items under the device |
 | `skip` | *api 11*: `true` when the control screen should leave this item out, because another one already says the same. Older systems ignore this field |
 | `wrap` | *api 12*: `true` when a long `label` matters most, e.g. the name of an event. The key then shows it in several lines, with `big` in small text below. Older systems ignore this field |
+| `when` | *api 13*: events the user can build a rule on: `[{ id: 'done', label: 'Finishes the programme', on: true }]`. `on` says that the event is happening now; the rule runs when it changes from `false` to `true`, and not for a state found when the module starts. Without `when`, rules still know turning on and off, the number and text on the key, and a lost connection |
+| `checks` | *api 13*: items of a checklist, `[{ id, name, done }]`, for `kind: 'checklist'`. The configurator shows them under "Open list" and sends the `check` action with the item's `id` as the value. When `actions` has `clear`, it also shows a field that sends `add` with the typed text, a button that removes the ticked items, and ways to send the list. Items on keys are devices with `kind: 'check'` and `of` set to the list |
 | `lists` | *api 4*: lists to browse with a knob: `[{ id: 'albums', label: 'Pick an album', at: 3, items: [{ id, name, detail, art }] }]`. `at` is the number of the current item (`-1` if none), at most 100 items. Choosing one calls `action(id, 'pick:albums', <item id>)`. *api 9*: `empty` is what to show when the list has no items |
 
 The first command in `actions` becomes the default one on a key. Anything that plays should have the commands `toggle`, `next`, `prev` and `mute` and the levels `volume` and `position`. The configurator builds ready-made knob sets from them. *Api 4*: the `@cover` command shows the large cover from `card` and does not reach the module.
 
 **Commands for keys.** Every level and list also gets commands that do the same as turning a knob: `@up:<level>`, `@down:<level>`, `@next:<list>` and `@prev:<list>`. You do not have to handle them: they arrive as `level` and `pick:<list>`. They are left out when the module has its own `volup`, `warmer` or `next`.
+
+**A chime for rules** (*api 13*). A speaker with a `chime` action appears in rules under "Play a chime". After the chime it should go back to what it was playing.
 
 **The control screen** (holding a key) is built automatically from `levels`, `lists` and `actions`. The first level goes to the large knob, the second to the left one, the third to the right one. Commands with known names get an icon and a short text: `toggle power open stop close start pause dock fan find mode:next prev next mute like motion led quiet turbo eco sleep swing light`. Others are shown under their `label`, and if it contains a colon, under what follows it. "Turn off in" appears for devices that are on and have `toggle` or `power`, and `off`, `pause` or `stop`.
 
@@ -129,6 +133,8 @@ heater gate power note playlist cloud rain storm fog sun moon snow wind drop nex
 heart scene clock key puzzle check alert`, in *api 2* also `trash bus computer shield radio leaf send`, in *api 4* `washer`.
 
 *Api 7*, weather icons: `sun-cloud moon-cloud clouds drizzle downpour showers sleet snowfall`.
+
+*Api 13*: `pill tooth paw cart bell people user globe coins gift list`.
 
 ## Functions
 
@@ -144,8 +150,10 @@ heart scene clock key puzzle check alert`, in *api 2* also `trash bus computer s
 | `net.udp(port, (data, ip, port) => …)` | a socket with `send(data, ip, port)` and `close()`; with port `0` the system chooses one |
 | `net.alive(ip)` | *api 2*: a promise of `{ state, mac }`; `up` answers, `silent` is on the network but its firewall is silent, `down` is not there |
 | `net.addresses()` | *api 8*: the panel's IPv4 addresses on the home network |
+| `net.devices()` | *api 13*: devices the panel can see on the network now: `[{ ip, mac }]` |
+| `net.gateway()` | *api 13*: the router's address or an empty string |
 | `net.scan(port)` | *api 2*: a promise of home network addresses that accept connections on this port; it takes a few seconds, so use it in `setup` |
-| `ws({ host, port, path, tls, timeout })` | *api 2*: a promise of a WebSocket connection: `send(text)`, `close()`, `onMessage`, `onClose` |
+| `ws({ host, port, path, tls, timeout })` | *api 2*: a promise of a WebSocket connection: `send(text)`, `close()`, `onMessage`, `onClose`; *api 13*: `headers` adds headers |
 | `players.list()` | *api 2*: speakers and screens `{ id, name, state, media }` |
 | `players.play(id, { url, type, title })`, `players.action(id, command)` | *api 2*: plays an address or gives a command, e.g. `stop` |
 | `net.mdns('_service._tcp', s => …)` | discovery: `s.name`, `s.ip`, `s.port`, `s.txt`; returns a function that ends the search |
@@ -155,6 +163,7 @@ heart scene clock key puzzle check alert`, in *api 2* also `trash bus computer s
 | `time.parts(ms, zone)`, `time.from(year, month, day, hour, min, s, zone)` | a date in a time zone, e.g. `Europe/Warsaw`; an empty text is the user's zone; `weekday` 0 is Sunday |
 | `time.mono()` | milliseconds that are not affected by setting the clock; they start again when the panel restarts, and `time.boot` changes then |
 | `boards.set(id, name, { title, note, items })`, `boards.list()`, `boards.url(id, ip)` | a board for the TV; `items`: `{ icon, big, label }` |
+| `boards.chime(ip)` | *api 13*: the address of a short WAV chime for the device with that IP |
 | `bytes.*` | `from`, `text`, `hex`, `fromHex`, `b64`, `fromB64`, `concat`, `u32`, `readU32`, `equal` |
 | `xml.*` | `tag(s, name)`, `attr(s, name)`, `encode`, `decode` |
 | `crypto.*` | `random`, `md5`, `sha1`, `sha256`, `hmac`, `rc4`, `ecbEncrypt/Decrypt`, `cbcEncrypt/Decrypt`, `gcmEncrypt/Decrypt`, `ccmDecrypt` (AES) |

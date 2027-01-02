@@ -43,7 +43,7 @@ function tick() {
     checks: today.map(x => ({ id: x.id, name: x.name, done: done(x, t) })), when: [{ id: 'all', label: tr('Wszystko będzie zrobione'), on: today.length > 0 && !left }] });
   for (const x of list) {
     const on = done(x, t), n = streak(x, t), row = n > 1 ? tr`, ${n} z rzędu` : '';
-    rows.push({ id: x.id, of: 'all', part: x.name, name: x.name, kind: 'switch', detail: tr('zadanie'), icon: on ? 'check' : x.icon, state: on ? 'on' : due(x, t) ? 'info' : 'off', color: on ? '#1E7B34' : '',
+    rows.push({ id: x.id, of: 'all', part: x.name, name: x.name, kind: 'check', detail: tr('zadanie'), icon: on ? 'check' : x.icon, state: on ? 'on' : due(x, t) ? 'info' : 'off', color: on ? '#1E7B34' : '',
       status: (on ? tr('Zrobione') : due(x, t) ? tr('Do zrobienia') : tr('Dziś nie wypada')) + row, when: [{ id: 'done', label: tr('Zostanie zrobione'), on }], actions: [{ id: 'toggle', label: tr('Zrobione lub cofnij') }, { id: 'done', label: tr('Zrobione') }] });
   }
   const s = JSON.stringify(rows);

@@ -325,6 +325,9 @@ func (e *Engine) replace(module string, list []Entity) {
 		}
 		if x.steered() || x.grouped() && (len(e.parts[x.ID]) > 0 || known[x.Of]) {
 			x.Actions = append(slices.Clip(x.Actions), controlChoice())
+			if x.Kind == "checklist" { // naciśnięcie listy pokazuje ją na klawiszach
+				x.Actions = append([]Choice{controlChoice()}, x.Actions[:len(x.Actions)-1]...)
+			}
 		}
 		x.Actions = append(slices.Clip(x.Actions), x.turns()...)
 		e.entities[x.ID] = x

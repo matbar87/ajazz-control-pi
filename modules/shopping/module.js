@@ -12,7 +12,7 @@ function publish() {
     when: [{ id: 'some', label: tr('Coś trafi na pustą listę'), on: todo.length > 0 }] }];
   for (const g of goods) {
     const on = todo.some(x => same(x.name, g));
-    rows.push({ id: 'g.' + g, of: 'list', part: g, name: g, kind: 'switch', icon: on ? 'check' : 'cart', detail: tr('produkt'), state: on ? 'on' : 'off', status: on ? tr('Na liście') : tr('Nie ma na liście'), actions: [{ id: 'toggle', label: tr('Dopisz lub wykreśl') }, { id: 'on', label: tr('Dopisz') }, { id: 'off', label: tr('Wykreśl') }] });
+    rows.push({ id: 'g.' + g, of: 'list', part: g, name: g, kind: 'check', icon: on ? 'check' : 'cart', detail: tr('produkt'), state: on ? 'on' : 'off', status: on ? tr('Na liście') : tr('Nie ma na liście'), actions: [{ id: 'toggle', label: tr('Dopisz lub wykreśl') }, { id: 'add', label: tr('Dopisz') }, { id: 'remove', label: tr('Wykreśl') }] });
   }
   const s = JSON.stringify(rows);
   if (s !== shown) { shown = s; entities.set(rows); }
@@ -69,8 +69,8 @@ module.exports = {
     } else {
       const name = goods.find(g => 'g.' + g === id), on = name && list.find(x => !x.done && same(x.name, name));
       if (!name) throw new Error(tr('Nie ma już tego produktu'));
-      if (!on && what !== 'off') put(name);
-      else if (on && what !== 'on') { if (on.far) on.done = true; else list = list.filter(x => x !== on); }
+      if (!on && what !== 'remove') put(name);
+      else if (on && what !== 'add') { if (on.far) on.done = true; else list = list.filter(x => x !== on); }
     }
     save(); publish(); run();
   }

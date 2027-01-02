@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -17,6 +18,8 @@ import (
 	"github.com/matbar87/klikaros/internal/core"
 	"github.com/matbar87/klikaros/internal/lang"
 	"github.com/matbar87/klikaros/internal/mdns"
+	"github.com/matbar87/klikaros/internal/panel"
+	"github.com/matbar87/klikaros/internal/render"
 )
 
 type lamp struct {
@@ -170,6 +173,25 @@ func TestHome(t *testing.T) {
 	b.relay(nil)
 	b.Engine.Hush()
 	until(t, "zdjęte przypomnienie", func() bool { return a.Engine.Idle(0) })
+	// Migający klawisz miga na obu panelach, a uspokojony na jednym przestaje na obu.
+	a.Engine.Alert(core.Alert{Blink: "dom:lampa"})
+	blinks := func(x *core.Engine) bool {
+		return slices.ContainsFunc(x.View().Looks, func(l render.Look) bool { return l.Bg == "#FFB020" })
+	}
+	for _, x := range []*node{a, b} {
+		if err := x.Cfg.Update(func(c *config.Config) error { c.Pages[0].Keys[0] = &config.Key{Entity: "dom:lampa"}; return nil }); err != nil {
+			t.Fatal(err)
+		}
+		x.Engine.Reload()
+		until(t, "miganie", func() bool { return blinks(x.Engine) })
+	}
+	b.Engine.Input(panel.Event{Kind: panel.Key, Down: true})
+	time.Sleep(500 * time.Millisecond)
+	for end := time.Now().Add(2200 * time.Millisecond); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
+		if blinks(a.Engine) || blinks(b.Engine) {
+			t.Fatal("klawisz dalej miga")
+		}
+	}
 	// Wyłączony moduł znika.
 	a.Engine.SetProvider("inny", l)
 	a.Engine.SetEntities("inny", []core.Entity{{ID: "x", Name: "X", Kind: "value"}})

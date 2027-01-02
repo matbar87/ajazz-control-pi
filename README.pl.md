@@ -147,6 +147,8 @@ Panel o nazwie „Kuchnia” otwiera się pod `http://klikaros-kuchnia.local`, a
 - **Własny minutnik:** naciśnij jego klawisz, pokrętłem ustaw minuty, naciśnij pokrętło, ustaw sekundy i naciśnij jeszcze raz.
   Naciśnięcie klawisza w trakcie odliczania zatrzymuje je.
 - **Sceny** wykonują kilka poleceń naraz.
+- **Reguły** w zakładce *Reguły*: gdy coś się stanie, panel pokaże komunikat, zamiga klawiszem, zagra sygnał na głośniku Sonos lub Chromecast
+  albo wykona polecenia. Na przykład po skończonym praniu klawisz pralki miga, aż ktoś go naciśnie, a zimno w pokoju włącza ostrzeżenie.
 - **Ikona na telefonie:** w menu ⋮ przeglądarki wybierz „Dodaj do ekranu głównego”. Panel dostanie własną ikonę.
 - **Logo po włączeniu** w AKP03E rewizji 2 zmienisz w *System → Panel*: na KlikarOS albo własny obrazek. Potem możesz przywrócić logo Ajazz. Ekran na GPIO pokazuje przy starcie KlikarOS albo Twój obrazek.
 - **Kopia ustawień** zapisuje się do pliku. Są w niej też klucze urządzeń, hasła i dostęp do kont z modułów, więc przechowuj ją jak hasło.
@@ -181,6 +183,13 @@ Ze sklepu:
 | Pi-hole i AdGuard | blokada reklam, przerwa w blokowaniu | adresu i hasła |
 | Jakość powietrza | pomiary GIOŚ | nazwy miejscowości |
 | Wywóz śmieci | terminy z kalendarza iCal albo wpisane ręcznie | harmonogramu |
+| Ostrzeżenia pogodowe | ostrzeżenia IMGW dla powiatu | nazwy powiatu |
+| Codzienne zadania | rzeczy do zrobienia każdego dnia, od rana od nowa | listy zadań |
+| Lista zakupów | produkty dopisywane klawiszem, lista w telefonie | niczego, konto Todoist opcjonalnie |
+| Kto jest w domu | domownicy rozpoznawani po telefonach w Wi-Fi | telefonów w tej samej sieci |
+| Stan internetu | czy działa, czas odpowiedzi, przerwy | niczego |
+| Odliczanie dni | dni do wakacji, urodzin, przeglądu | dat |
+| Kursy walut | średnie kursy NBP | niczego |
 | Odjazdy | najbliższe odjazdy z przystanku | nazwy przystanku |
 | Własne adresy | własne adresy HTTP pod klawiszem | adresu |
 
@@ -192,6 +201,7 @@ Ze sklepu:
 - Moduł hON korzysta z nieoficjalnego połączenia z serwerem Haier, więc może przestać działać po zmianie po ich stronie.
 - Albumy Sonos to albumy z ulubionych w aplikacji Sonos, a albumy Spotify to zapisane w bibliotece.
 - Moduł Xiaomi nie pokazuje obrazu z kamery. Aby z klawisza sprzątać wybrany pokój, utwórz w aplikacji Xiaomi Home scenę.
+- Ostrzeżenia pogodowe pochodzą z Instytutu Meteorologii i Gospodarki Wodnej – Państwowego Instytutu Badawczego i zostały przetworzone.
 - Energię zużytą dziś liczy panel, więc obejmuje ona tylko czas, gdy był włączony.
 - Starsza rewizja panelu (USB `0300:1001`–`1003`) nie zgłasza puszczenia klawisza, więc nie ma w niej akcji „po przytrzymaniu”.
 

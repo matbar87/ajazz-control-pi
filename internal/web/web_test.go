@@ -694,6 +694,12 @@ func TestCalibrateAPI(t *testing.T) {
 	}
 }
 
+// mute to moduł, który przyjmuje każde polecenie.
+type mute struct{}
+
+func (mute) Action(context.Context, string, string, string) error { return nil }
+func (mute) Level(context.Context, string, string, float64) error { return nil }
+
 func TestServe(t *testing.T) {
 	addr := os.Getenv("UI_ADDR")
 	if addr == "" {
@@ -708,6 +714,26 @@ func TestServe(t *testing.T) {
 	}
 	go r.s.Screens.Run(context.Background())
 	http.HandleFunc("/kod", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, r.shown()) })
+	// Skrypt strony może dołożyć moduły ze sklepu i wymyślone urządzenia modułu „proba”.
+	http.HandleFunc("/modul", func(w http.ResponseWriter, q *http.Request) {
+		pkgs, _ := modules.LoadDir(os.DirFS("../../modules"))
+		for _, p := range pkgs {
+			if p.Manifest.ID == q.FormValue("id") {
+				b, _ := json.Marshal(p)
+				if err := r.s.Modules.Install(b); err != nil {
+					http.Error(w, err.Error(), 400)
+				}
+			}
+		}
+	})
+	http.HandleFunc("/proba", func(w http.ResponseWriter, q *http.Request) {
+		var list []core.Entity
+		if err := json.NewDecoder(q.Body).Decode(&list); err != nil {
+			http.Error(w, err.Error(), 400)
+		}
+		r.s.Engine.SetEntities("proba", list)
+	})
+	r.s.Engine.SetProvider("proba", mute{})
 	go http.ListenAndServe(cmp.Or(os.Getenv("UI_KOD"), "127.0.0.1:18091"), nil)
 	time.Sleep(9 * time.Minute)
 }

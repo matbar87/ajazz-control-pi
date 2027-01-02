@@ -94,14 +94,16 @@ func (x *Entity) can(do string) bool {
 // steered mówi, czy urządzenie ma ekran sterowania.
 func (x *Entity) steered() bool {
 	switch x.Kind {
-	case "value", "button", "page", "scene", "timer":
+	case "value", "button", "page", "scene", "timer", "check", "checklist":
 		return false
 	}
 	return !strings.HasPrefix(x.ID, "core:") && (len(x.Levels)+len(x.Lists) > 0 || len(x.Actions) > 1)
 }
 
 // grouped mówi, czy to może pokazać ekran z odczytami i ustawieniami urządzenia: swoimi albo tego, do którego należy.
-func (x *Entity) grouped() bool { return x.Kind == "value" || x.Kind == "button" }
+func (x *Entity) grouped() bool {
+	return slices.Contains([]string{"value", "button", "check", "checklist"}, x.Kind)
+}
 
 // own to polecenie, które dostaje nowy klawisz. Sam odczyt nie dostaje ekranu sterowania, bo otwiera go przytrzymanie.
 func (x *Entity) own() *config.Action {
