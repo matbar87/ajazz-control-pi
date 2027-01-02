@@ -130,7 +130,7 @@ Panel o nazwie „Kuchnia” otwiera się pod `http://klikaros-kuchnia.local`, a
   W „Gotowych zestawach” ustawisz jednym ruchem na przykład głośność z wyciszaniem na naciśnięcie.
 - **Wszystko, co robi pokrętło,** może też robić klawisz: głośniej, ciemniej, 15 sekund dalej, następny album, playlista albo pozycja z ulubionych.
 - **Okładki** z Sonos i Spotify: okładka tego, co gra, może być na klawiszu, a przy wybieraniu utworu lub albumu
-  pokrętłem zajmuje cztery klawisze, obok tytułu i wykonawcy.
+  pokrętłem zajmuje cztery klawisze, obok tytułu i wykonawcy. Klawisz playlisty, albumu albo ulubionego Sonos też ma swoją okładkę.
 - **Wygaszacz** po minucie bez używania pokazuje datę, godzinę, pogodę i okładkę. Klawisze, czas i jasność w dzień
   oraz w nocy zmienisz w „Układ”, „Wygaszacz”. Naciśnięcie czegokolwiek wraca na ostatnią stronę,
   a naciśnięcie klawisza z okładką powiększa ją i pokazuje tytuł. Duża okładka może też pojawiać się sama, gdy gra muzyka.

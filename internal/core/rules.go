@@ -26,13 +26,14 @@ const (
 // rule to reguła i to, co o niej wiadomo.
 type rule struct {
 	config.Rule
-	value float64
-	known bool // warunek był już sprawdzony
-	armed bool // warunek nie był spełniony, więc spełnienie coś znaczy
-	met   bool
-	since time.Time // od kiedy met się nie zmienia
-	fired []time.Time
-	err   string
+	value    float64
+	known    bool // warunek był już sprawdzony
+	armed    bool // warunek nie był spełniony, więc spełnienie coś znaczy
+	met      bool
+	since    time.Time // od kiedy met się nie zmienia
+	fired    []time.Time
+	err      string
+	blinking bool // to ta reguła zaczęła migać klawiszem
 }
 
 // RuleInfo to ostatnie uruchomienie reguły, dla konfiguratora.
@@ -77,7 +78,7 @@ func (e *Engine) watch(module string) {
 		}
 		met, known := r.test(x, ok)
 		if !known { // brak łączności niczego nie zmienia, ale czas trwania liczy się potem od nowa
-			r.since = now
+			r.since, r.known = now, r.known && ok // urządzenie, którego nie było, zaczyna od nowa
 			continue
 		}
 		if !r.known || met != r.met {
@@ -88,8 +89,11 @@ func (e *Engine) watch(module string) {
 		}
 		r.known, r.met = true, met
 		if !met {
-			if e.blinks[r.When.Entity] && r.Blink && r.past(x, now) {
-				e.calm(r.When.Entity)
+			if r.blinking && r.past(x, now) { // miga dalej, jeśli zaczęła to inna reguła albo użytkownik
+				r.blinking = false
+				if e.blinks[r.When.Entity] && !slices.ContainsFunc(e.rules, func(y *rule) bool { return y.blinking && y.When.Entity == r.When.Entity }) {
+					e.calm(r.When.Entity)
+				}
 			}
 			r.armed = r.armed || r.past(x, now)
 			continue
@@ -166,7 +170,7 @@ func (e *Engine) fire(r *rule, x Entity, now time.Time) {
 		}
 		return
 	}
-	r.fired, r.err = append(r.fired, now), ""
+	r.fired, r.err, r.blinking = append(r.fired, now), "", r.Blink
 	do := r.Rule
 	go func() {
 		err := e.RunRule(do)

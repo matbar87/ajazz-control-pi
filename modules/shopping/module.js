@@ -1,7 +1,7 @@
 // Lista leży na panelu, a z kluczem Todoist w projekcie na tym koncie, który wtedy jest jedynym źródłem prawdy.
 const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase(), token = String(settings.token || '').trim();
 const goods = []; for (const x of String(settings.items || '').split('\n').map(s => s.trim()).filter(Boolean)) if (!goods.some(y => same(x, y))) goods.push(x);
-let list = store.get('list') || []; // {id, name, done, far}; far to numer zadania w Todoist
+let list = (store.get('list') || []).map(x => token ? x : Object.assign(x, { far: '' })); // {id, name, done, far}; far to numer zadania w Todoist
 let project = '', error = '', shown = '', busy = Promise.resolve();
 const save = () => store.set('list', list);
 const uid = () => bytes.hex(crypto.random(4));
@@ -22,7 +22,7 @@ function publish() {
 // ---- Todoist ----
 async function cloud(method, path, body) {
   const r = await http({ method, url: 'https://api.todoist.com/api/v1/' + path, headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : '', timeout: 15000 });
-  if (r.status === 401 || r.status === 403) throw Object.assign(new Error(tr('Todoist nie przyjął klucza')), { final: true });
+  if (r.status === 401 || r.status === 403) throw new Error(tr('Todoist nie przyjął klucza'));
   if (r.status >= 300 && !(r.status === 404 && /close|DELETE/.test(method + path))) throw new Error(tr('Todoist odpowiada błędem ') + r.status);
   return r.body && r.status < 300 ? JSON.parse(r.body) : null;
 }
@@ -39,7 +39,11 @@ async function sync() {
   const want = String(settings.project || '').trim() || tr('Zakupy');
   if (!project) project = ((await pages('projects')).find(p => same(p.name, want)) || await cloud('POST', 'projects', { name: want })).id;
   for (const x of list.filter(x => x.done && x.far)) { await cloud('POST', `tasks/${x.far}/close`); x.far = ''; }
-  for (const x of list.filter(x => !x.done && !x.far)) { x.far = (await cloud('POST', 'tasks', { content: x.name, project_id: project })).id; save(); }
+  for (const x of list.filter(x => !x.done && !x.far)) {
+    x.far = (await cloud('POST', 'tasks', { content: x.name, project_id: project })).id;
+    if (!list.includes(x)) await cloud('POST', `tasks/${x.far}/close`); // ktoś zdążył wykreślić
+    save();
+  }
   const far = await pages('tasks?project_id=' + project), closing = list.filter(x => x.done && x.far); // lista mogła się zmienić w trakcie rozmowy z serwerem
   const next = far.filter(t => !closing.some(x => x.far === t.id)).map(t => ({ id: (list.find(x => x.far === t.id) || { id: 'z' + t.id }).id, name: t.content, far: t.id })).concat(closing, list.filter(x => !x.done && !x.far)), was = JSON.stringify(list);
   list = next;
@@ -47,13 +51,14 @@ async function sync() {
   error = '';
 }
 // Zmiany idą po kolei, żeby odczyt nie cofnął właśnie dopisanego produktu.
-const run = () => token ? busy = busy.then(async () => { try { await sync(); } catch (e) { error = String(e.message || e); if (e.final) project = ''; } publish(); }) : null;
+const run = () => token ? busy = busy.then(async () => { try { await sync(); } catch (e) { error = String(e.message || e); project = ''; } publish(); }) : null;
 
 function put(name) {
   name = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 60);
   if (!name) throw new Error(tr('Wpisz nazwę produktu'));
   const x = list.find(y => same(y.name, name));
   if (x && !x.done) return;
+  if (x && x.far) { x.done = false; return; } // to samo zadanie w Todoist, więc nie powstanie drugie
   if (list.length >= 100) throw new Error(tr('Lista jest pełna'));
   list = list.filter(y => y !== x).concat({ id: uid(), name });
 }

@@ -285,13 +285,15 @@ func TestTasks(t *testing.T) {
 }
 
 func TestCountdown(t *testing.T) {
-	s := newSim(t, "countdown", "2027-02-20 10:00", obj{"before": "1", "dates": "Urodziny Kasi | 22.02.2017\nWakacje | 26.06\nPrzegląd auta | 1.02.2027\nRok przestępny | 29.02\nŹle | 31.04\nRocznica | 2000-03-01"}).start()
+	s := newSim(t, "countdown", "2027-02-20 10:00", obj{"before": "1", "dates": "Urodziny Kasi | 22.02.2017\nWakacje | 26.06\nPrzegląd auta | 1.02.2027\nRok przestępny | 29.02\nŹle | 31.04\nRocznica | 2000-03-01\nUrodziny babci | 14.03.1950\nPrzegląd | 29.02.2027"}).start()
 	s.want("next", "info", "2 dni", "Za 2 dni, 22.02, 10. urodziny")
 	s.want("d.Urodziny Kasi", "info", "2 dni", "Za 2 dni, 22.02, 10. urodziny")
 	s.want("d.Wakacje", "info", "126 dni", "Za 126 dni, 26.06")
 	s.want("d.Przegląd auta", "info", "po terminie", "19 dni po terminie, 1.02 2027")
 	s.want("d.Rok przestępny", "info", "8 dni", "Za 8 dni, 28.02")
 	s.want("d.Rocznica", "info", "9 dni", "Za 9 dni, 1.03, 27. rocznica")
+	s.want("d.Urodziny babci", "info", "22 dni", "Za 22 dni, 14.03, 77. urodziny")
+	s.want("d.Przegląd", "info", "8 dni", "Za 8 dni, 28.02")
 	if s.status != "Nie rozumiem daty: Źle" {
 		t.Error(s.status)
 	}
@@ -511,6 +513,23 @@ world.http = async o => {
 		t.Errorf("po zmianach: %s", tasks())
 	}
 	s.want("list", "info", "2", "Ser, Chleb")
+	// Szybka pomyłka nie zostawia zadania na serwerze, a cofnięta bez internetu nie robi drugiego.
+	s.ask("action", "g.Mleko", "toggle", "")
+	s.run(50 * time.Millisecond)
+	s.ask("action", "g.Mleko", "toggle", "")
+	s.run(time.Minute + 5*time.Second)
+	if s.want("list", "info", "2", "Ser, Chleb"); tasks() != "Ser,Inne,Chleb" {
+		t.Errorf("po pomyłce: %s", tasks())
+	}
+	s.js("world.http0 = world.http; world.http = () => { throw new Error('brak sieci'); }")
+	s.ask("action", "g.Chleb", "toggle", "")
+	s.run(time.Second)
+	s.ask("action", "g.Chleb", "toggle", "")
+	s.js("world.http = world.http0")
+	s.run(3 * time.Minute)
+	if s.want("list", "info", "2", "Ser, Chleb"); tasks() != "Ser,Inne,Chleb" {
+		t.Errorf("po przerwie: %s", tasks())
+	}
 	s.js("world.calls = []")
 	s.run(10 * time.Minute)
 	if s.js("world.calls.length").ToInteger() != 0 {
@@ -522,4 +541,13 @@ world.http = async o => {
 		t.Error(s.status)
 	}
 	s.want("list", "info", "2", "Ser, Chleb")
+
+	// Bez klucza lista zostaje, a kupione da się usunąć.
+	s.boot(obj{"items": "Mleko\nChleb"})
+	s.start()
+	s.ask("action", "list", "check", s.ent("list").Checks[0].ID)
+	s.ask("action", "list", "clear", "")
+	if c := s.ent("list").Checks; len(c) != 1 || c[0].Name != "Chleb" {
+		t.Errorf("po usunięciu klucza: %+v", c)
+	}
 }

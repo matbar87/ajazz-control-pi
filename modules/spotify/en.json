@@ -60,5 +60,8 @@
  "Zacznij od przycisku „Zaloguj do Spotify”": "Start with the “Sign in to Spotify” button",
  "Spotify nie dostało zgody": "Spotify did not get your permission",
  "To nie jest adres z ostatniego logowania": "This address is not from your last sign-in",
- "Połączono ze Spotify.": "Connected to Spotify."
+ "Połączono ze Spotify.": "Connected to Spotify.",
+ "album": "album",
+ "Odtwórz album": "Play the album",
+ "Nie ma już tego albumu": "This album is no longer there"
 }

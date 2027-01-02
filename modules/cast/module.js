@@ -130,7 +130,8 @@ class Screen {
     });
   }
   async chime() {
-    if (this.media && this.media.playerState !== 'PAUSED') throw new Error(tr('Na tym głośniku teraz coś gra'));
+    if (this.media) // także wstrzymana muzyka, bo sygnał zamknąłby jej aplikację
+      throw new Error(tr('Na tym głośniku teraz coś gra'));
     await this.load(boards.chime(this.ip), 'audio/wav', tr('Sygnał'));
     for (let i = 0; i < 16; i++) { await sleep(500); if (!this.media && i > 3) break; }
     const url = ((this.media || {}).media || {}).contentId || '';

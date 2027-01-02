@@ -348,7 +348,7 @@ func (e *Engine) replace(module string, list []Entity) {
 // same pomija miejsce w utworze, które zmienia się cały czas i nie jest nigdzie pokazane.
 func same(a, b Entity) bool {
 	return a.ID == b.ID && a.Name == b.Name && a.Kind == b.Kind && a.Detail == b.Detail && a.Link == b.Link &&
-		a.State == b.State && a.Status == b.Status && a.Icon == b.Icon && a.Big == b.Big && a.Label == b.Label && a.Color == b.Color && a.Plays == b.Plays && a.Swap == b.Swap && a.Of == b.Of && a.Part == b.Part && a.Skip == b.Skip && a.Wrap == b.Wrap && a.Media == b.Media &&
+		a.State == b.State && a.Status == b.Status && a.Icon == b.Icon && a.Big == b.Big && a.Label == b.Label && a.Color == b.Color && a.Plays == b.Plays && a.Swap == b.Swap && a.Of == b.Of && a.Part == b.Part && a.Skip == b.Skip && a.Wrap == b.Wrap && a.Art == b.Art && a.Media == b.Media &&
 		slices.Equal(a.When, b.When) && slices.Equal(a.Checks, b.Checks) &&
 		(a.Card == b.Card || a.Card != nil && b.Card != nil && *a.Card == *b.Card) &&
 		slices.EqualFunc(a.Lists, b.Lists, func(x, y List) bool {
@@ -393,6 +393,8 @@ func (e *Engine) Entities() []Entity {
 		x, _ := e.entity(id)
 		if x.Card != nil {
 			x.Cover = e.picture(id, x.Card.Art)
+		} else if x.Art != "" { // playlist bywa sto, więc okładki pobiera dopiero klawisz
+			x.Cover, _ = render.Covers.Get(x.Art)
 		}
 		x.Lists = slices.Clone(x.Lists)
 		for i := range x.Lists { // konfiguratorowi wystarczy, że lista jest
@@ -445,8 +447,12 @@ func (e *Engine) resolve(k *config.Key, state string) render.Look {
 	if l.State == "off" || l.State == "offline" {
 		l.Big = ""
 	}
-	if x.Kind == "cover" && x.Card != nil && l.State != "offline" && !step {
-		if n := e.picture(k.Entity, x.Card.Art); n != "" {
+	art := x.Art
+	if x.Kind == "cover" && x.Card != nil {
+		art = x.Card.Art
+	}
+	if art != "" && l.State != "offline" && !step {
+		if n := e.picture(k.Entity, art); n != "" {
 			l.Icon, l.Big, l.Full = n, "", true
 		}
 	}

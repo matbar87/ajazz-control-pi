@@ -2,7 +2,7 @@
 const DAY = 86400000;
 const day = (y, m, d) => { const x = new Date(Date.UTC(y, m - 1, d)); return x.getUTCMonth() === m - 1 && x.getUTCDate() === d ? x.getTime() / DAY : NaN; };
 // Rocznica 29 lutego wypada w zwykłym roku 28 lutego.
-const yearly = (y, m, d) => { const n = day(y, m, d); return n >= 0 ? n : m === 2 && d === 29 ? day(y, 2, 28) : NaN; };
+const yearly = (y, m, d) => { const n = day(y, m, d); return !isNaN(n) ? n : m === 2 && d === 29 ? day(y, 2, 28) : NaN; };
 const plain = s => s.toLowerCase().replace(/[ąćęłńóśźż]/g, c => 'acelnoszz'['ąćęłńóśźż'.indexOf(c)]);
 const ICONS = [[/urodzin|imienin|prezent|birthday|swiet|wigili|christmas|mikolaj/, 'gift'], [/rocznic|slub|anniversar|wedding/, 'heart'], [/wakac|urlop|ferie|plaz|holiday|vacation/, 'sun'], [/szkol|egzamin|matur|school|exam/, 'calendar'], [/wyjazd|lot|podroz|trip|travel/, 'send'], [/auto|samoch|przeglad|ubezpiecz|oc\b|car|insur|inspect/, 'alert']];
 const BIRTH = /urodzin|birthday/, AGAIN = /rocznic|anniversar|slub|wedding/;
@@ -10,14 +10,14 @@ const list = [], bad = [], used = {};
 for (const l of String(settings.dates || '').split('\n').map(x => x.trim()).filter(Boolean)) {
   const [name, ...rest] = l.split('|').map(x => x.trim()), text = rest.join('').replace(/\s+/g, ''), iso = /^(\d{4})-(\d\d?)-(\d\d?)$/.exec(text), m = /^(\d{1,2})[./](\d{1,2})[./]?(\d{4})?$/.exec(text);
   const [y, mo, d] = iso ? [+iso[1], +iso[2], +iso[3]] : m ? [+m[3] || 0, +m[2], +m[1]] : [NaN];
-  if (!name || !(day(y || 2028, mo, d) >= 0 || yearly(y || 2028, mo, d) >= 0)) { bad.push(name || text); continue; }
+  if (!name || isNaN(yearly(y || 2028, mo, d))) { bad.push(name || text); continue; }
   const p = plain(name), id = used[name] ? name + '+' : name;
   used[name] = true;
   list.push({ id, name, y, m: mo, d, birth: BIRTH.test(p), round: BIRTH.test(p) || AGAIN.test(p), icon: (ICONS.find(x => x[0].test(p)) || [0, 'calendar'])[1] });
 }
 const today = () => { const p = time.parts(Date.now(), ''); return { n: day(p.year, p.month, p.day), year: p.year, hour: p.hour }; };
 function next(x, t) { // {at, years}: najbliższy termin i która to rocznica
-  const once = x.y ? day(x.y, x.m, x.d) : NaN;
+  const once = x.y ? yearly(x.y, x.m, x.d) : NaN;
   if (x.y && (!x.round || once >= t.n)) return { at: once, years: 0 };
   const y = yearly(t.year, x.m, x.d) >= t.n ? t.year : t.year + 1;
   return { at: yearly(y, x.m, x.d), years: x.y ? y - x.y : 0 };

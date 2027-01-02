@@ -156,7 +156,7 @@ function publish() {
       actions: [{ id: 'toggle', label: tr('Odtwórz lub wstrzymaj') }, { id: '@cover', label: tr('Pokaż dużą okładkę') }, { id: 'next', label: tr('Następny utwór') }, { id: 'prev', label: tr('Poprzedni utwór') }] });
   }
   for (const f of favs) list.push({
-    id: 'fav.' + f.id, name: f.title, kind: 'button', detail: tr('ulubione Sonos'), state: 'info', icon: 'playlist', link: tr('Lokalnie'),
+    id: 'fav.' + f.id, name: f.title, art: f.art, kind: 'button', detail: tr('ulubione Sonos'), state: 'info', icon: 'playlist', link: tr('Lokalnie'),
     actions: rooms().map(z => ({ id: 'play:' + z.uuid, label: tr('Włącz w: ') + z.name }))
   });
   entities.set(list);
@@ -250,11 +250,14 @@ module.exports = {
     } catch (e) { /* starszy głośnik dostaje nagranie z panelu */ }
     if (s.playing) throw new Error(tr('Ten głośnik nie umie zagrać sygnału w trakcie muzyki'));
     const was = await av(c.ip, 'GetMediaInfo'), at = await av(c.ip, 'GetPositionInfo'), uri = xml.tag(was, 'CurrentURI');
-    await av(c.ip, 'SetAVTransportURI', { CurrentURI: boards.chime(c.ip), CurrentURIMetaData: '' });
-    await av(c.ip, 'Play', { Speed: 1 });
-    await sleep(3500);
-    if (!uri) return;
-    await av(c.ip, 'SetAVTransportURI', { CurrentURI: uri, CurrentURIMetaData: xml.tag(was, 'CurrentURIMetaData') }); // potem głośnik ma grać to, co przedtem
+    if (/^x-sonos-vli:/.test(uri)) throw new Error(tr('Ten głośnik nie umie zagrać sygnału w trakcie muzyki')); // połączenia z aplikacją Spotify nie da się przywrócić
+    try {
+      await av(c.ip, 'SetAVTransportURI', { CurrentURI: boards.chime(c.ip), CurrentURIMetaData: '' });
+      await av(c.ip, 'Play', { Speed: 1 });
+      await sleep(3500);
+    } finally { // potem głośnik ma mieć to, co przedtem
+      if (uri) await av(c.ip, 'SetAVTransportURI', { CurrentURI: uri, CurrentURIMetaData: xml.tag(was, 'CurrentURIMetaData') });
+    }
     if (/^x-rincon-queue:/.test(uri)) try { await av(c.ip, 'Seek', { Unit: 'TRACK_NR', Target: xml.tag(at, 'Track') }); await av(c.ip, 'Seek', { Unit: 'REL_TIME', Target: xml.tag(at, 'RelTime') }); } catch (e) { /* pusta kolejka */ }
   },
   async level(id, what, v) {

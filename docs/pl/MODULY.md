@@ -109,6 +109,7 @@ i uruchomiony ponownie.
 | `actions` | `[{ id: 'toggle', label: 'Przełącz' }]`; `on: true` przy poleceniu, które włącza funkcję, np. tryb cichy, oznacza, że teraz działa |
 | `levels` | `[{ id: 'volume', label: 'Głośność', value: 32 }]`; inny zakres: `min`, `max`, `unit`, np. `16`, `30`, `'°'`. Miejsce w utworze ma `id: 'position'`, `unit: 'time'`, `value` i `max` w sekundach (`max: 0`, gdy nie da się przewijać) oraz `at`: chwilę odczytu w ms, jeśli utwór gra. *Api 3*: `step` to stała zmiana na jeden ząbek; taki poziom ustawia się tylko pokrętłem, bo może zmieniać znaczenie |
 | `card` | *api 4*: co teraz gra: `{ name, detail, art }`, czyli tytuł, wykonawca i adres okładki. Obrazek pobiera panel, więc jego adres musi być objęty zgodą `http` |
+| `art` | *api 13*: adres obrazka, który zastępuje ikonę na klawiszu, np. okładki playlisty. Pobiera go panel dopiero wtedy, gdy klawisz jest widoczny, a jego adres musi być w uprawnieniach. Starsze systemy to pole pomijają i pokazują `icon` |
 | `dial` | *api 5*: ustawiony czas minutnika w sekundach. Polecenie `step` otwiera wtedy na panelu ustawianie minut i sekund pokrętłem, a wybrany czas przychodzi jako `action(id, 'start', '150')`. Gdy `state` to `on`, `step` trafia do modułu |
 | `of`, `part` | *api 10*: odczyt albo ustawienie innego urządzenia modułu: `of` to jego `id`, `part` to krótka nazwa, np. `Pobór mocy`. `name` podaj nadal w całości. Takie pozycje konfigurator zwija pod urządzeniem |
 | `skip` | *api 11*: `true`, gdy ekran sterowania ma tej pozycji nie pokazywać, bo to samo mówi już inna. Starsze systemy to pole pomijają |
@@ -133,7 +134,7 @@ heart scene clock key puzzle check alert`, a w *api 2* także `trash bus compute
 
 *Api 7*, ikony pogody: `sun-cloud moon-cloud clouds drizzle downpour showers sleet snowfall`.
 
-*Api 13*: `pill tooth paw cart bell people user globe coins gift list`.
+*Api 13*: `pill tooth paw cart bell people user globe coins gift list bolt`.
 
 ## Funkcje
 

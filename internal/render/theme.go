@@ -84,7 +84,7 @@ var hues = map[string]string{
 	"cast": "#7048E8", "tv": "#7048E8", "film": "#9C36B5", "image": "#9C36B5", "moon": "#4C51BF", "speaker": "#AE3EC9", "volume": "#AE3EC9",
 	"mute": "#AE3EC9", "coffee": "#8A5A2B", "gate": "#5F6B75", "clock": "#0B7285", "timer": "#0B7285", "calendar": "#C92A2A", "thermometer": "#D9480F", "ac": "#1098AD", "vacuum": "#2B8A3E", "camera": "#4C6E8A", "wifi": "#1C7ED6",
 	"trash": "#5F6B75", "bus": "#1C7ED6", "computer": "#4C51BF", "shield": "#2B8A3E", "radio": "#AE3EC9", "leaf": "#2B8A3E", "send": "#C2410C",
-	"pill": "#D6336C", "tooth": "#1098AD", "paw": "#8A5A2B", "cart": "#C2410C", "bell": "#CC7A00", "people": "#1C7ED6", "user": "#1C7ED6", "globe": "#1C7ED6", "coins": "#B7791F", "gift": "#D6336C", "list": "#0B7285",
+	"pill": "#D6336C", "tooth": "#1098AD", "paw": "#8A5A2B", "cart": "#C2410C", "bell": "#CC7A00", "people": "#1C7ED6", "user": "#1C7ED6", "globe": "#1C7ED6", "coins": "#B7791F", "gift": "#D6336C", "list": "#0B7285", "bolt": "#CC7A00",
 }
 
 // Ink dobiera do tła czytelny kolor napisu.
@@ -102,9 +102,27 @@ func bright(c color.RGBA) color.RGBA {
 	return color.RGBA{f(c.R), f(c.G), f(c.B), 255}
 }
 
+// sprite rysuje ikonę z pixels w kwadracie o boku size. Kratka ma całą liczbę punktów, więc wszystkie są równe.
+func sprite(im *image.RGBA, rows []string, x, y, size float64, fg color.RGBA) {
+	cell := max(1, int(size/16+0.5))
+	ox, oy := int(x+size/2)-len(rows[0])*cell/2, int(y+size/2)-len(rows)*cell/2
+	for j, row := range rows {
+		for i, c := range row {
+			r := image.Rect(ox+i*cell, oy+j*cell, ox+(i+1)*cell, oy+(j+1)*cell).Intersect(im.Bounds())
+			switch {
+			case r.Empty():
+			case c == '#':
+				fill(im, r, fg)
+			case c == 'o':
+				fill(im, r, mix(im.RGBAAt(r.Min.X, r.Min.Y), fg, 0.4))
+			}
+		}
+	}
+}
+
 func (t *Theme) icon(im *image.RGBA, d string, x, y, scale, width float64, fg color.RGBA) {
 	width *= t.width
-	if t.pixel { // rysunek na siatce 17 × 17, potem powiększony bez wygładzania
+	if t.pixel { // własna ścieżka modułu: siatka 17 × 17, potem powiększona bez wygładzania
 		const n = 17
 		cell := max(1, int(24*scale/n+0.5))
 		small := image.NewRGBA(image.Rect(0, 0, n, n))

@@ -110,6 +110,7 @@ and started again.
 | `actions` | `[{ id: 'toggle', label: 'Toggle' }]`; `on: true` on a command that enables a feature, e.g. quiet mode, means it is active now |
 | `levels` | `[{ id: 'volume', label: 'Volume', value: 32 }]`; for another range: `min`, `max`, `unit`, e.g. `16`, `30`, `'°'`. The position in a track has `id: 'position'`, `unit: 'time'`, `value` and `max` in seconds (`max: 0` if seeking is impossible) and `at`: the time of reading in ms if the track is playing. *Api 3*: `step` is a fixed change per click; such a level can be set only with a knob, because it may change its meaning |
 | `card` | *api 4*: what is playing now: `{ name, detail, art }`, that is the title, the artist and the cover's address. The panel downloads the image, so its address must be covered by the `http` permission |
+| `art` | *api 13*: the address of a picture that replaces the icon on the key, e.g. a playlist cover. The panel downloads it only when the key is visible, and its address must be covered by the permissions. Older systems ignore this field and show `icon` |
 | `dial` | *api 5*: the set time of a timer in seconds. The `step` command then opens setting minutes and seconds with a knob on the panel, and the chosen time arrives as `action(id, 'start', '150')`. When `state` is `on`, `step` goes to the module |
 | `of`, `part` | *api 10*: a reading or a setting of another device of the module: `of` is that device's `id`, `part` is a short name, e.g. `Power use`. Still give the full `name`. The configurator folds such items under the device |
 | `skip` | *api 11*: `true` when the control screen should leave this item out, because another one already says the same. Older systems ignore this field |
@@ -134,7 +135,7 @@ heart scene clock key puzzle check alert`, in *api 2* also `trash bus computer s
 
 *Api 7*, weather icons: `sun-cloud moon-cloud clouds drizzle downpour showers sleet snowfall`.
 
-*Api 13*: `pill tooth paw cart bell people user globe coins gift list`.
+*Api 13*: `pill tooth paw cart bell people user globe coins gift list bolt`.
 
 ## Functions
 

@@ -18,6 +18,8 @@ function publish() {
   if (s === shown) return;
   shown = s; entities.set(rows); status(rows[0].status, people.length ? !blind : 'stop');
 }
+// Inna lista domowników to nie czyjeś wyjście ani powrót, więc reguły dostają ten stan jako zastany.
+const renew = () => { shown = ''; entities.set([]); publish(); };
 function set(p, home) {
   if (p.sure && p.home === home) return;
   const change = p.home !== home;
@@ -43,7 +45,7 @@ function add(name, d) {
   if (!name) throw new Error(tr('Wpisz imię'));
   if (people.some(p => p.name === name && p.mac !== mac(d.mac))) throw new Error(tr('Ktoś o takim imieniu już jest na liście'));
   people = people.filter(p => p.mac !== mac(d.mac)).concat({ name, mac: mac(d.mac), ip: d.ip, home: true, at: 0, seen: time.mono(), sure: true });
-  save(); publish();
+  save(); renew();
   return { message: tr('Dodano: ') + name };
 }
 module.exports = {
@@ -55,7 +57,7 @@ module.exports = {
   async setup(step, q) {
     if (step === 'drop') {
       if (!people.some(p => p.name === q.name)) throw new Error(tr('Nie ma takiej osoby'));
-      people = people.filter(p => p.name !== q.name); save(); publish();
+      people = people.filter(p => p.name !== q.name); save(); renew();
       return { message: tr('Usunięto: ') + q.name };
     }
     if (step === 'me') {

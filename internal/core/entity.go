@@ -23,6 +23,7 @@ type Entity struct {
 	Actions []Choice `json:"actions,omitempty"`
 	Levels  []Level  `json:"levels,omitempty"`
 	Card    *Item    `json:"card,omitempty"`   // co teraz gra; kind „cover” pokazuje okładkę na klawiszu
+	Art     string   `json:"art,omitempty"`    // adres okładki, która zastępuje ikonę na klawiszu, np. playlisty
 	Lists   []List   `json:"lists,omitempty"`  // listy do przeglądania pokrętłem, np. utwory i albumy
 	Dial    int      `json:"dial,omitempty"`   // ustawiony czas minutnika w sekundach; polecenie „step” otwiera jego zmianę na panelu
 	Swap    string   `json:"swap,omitempty"`   // drugi odczyt tego samego czujnika, np. wilgotność; naciśnięcie klawisza pokazuje je na zmianę

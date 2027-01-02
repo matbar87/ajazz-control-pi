@@ -257,3 +257,54 @@ func TestChecklist(t *testing.T) {
 		e.press(panel.Key, 3, 0)
 	}
 }
+
+// Dwie reguły pilnują tej samej pralki: niespełniona nie gasi migania, które zaczęła druga.
+func TestRuleBlinks(t *testing.T) {
+	e, _, _ := setup(t, true)
+	wash := func(done, bad bool) Entity {
+		return Entity{ID: "pralka", Name: "Pralka", State: "info", When: []When{{ID: "done", On: done}, {ID: "bad", On: bad}}}
+	}
+	on := func() bool { e.mu.Lock(); defer e.mu.Unlock(); return e.blinks["m:pralka"] }
+	e.say(wash(false, false))
+	ruled(t, e, config.Rule{ID: "a", When: config.When{Entity: "m:pralka", Is: "@done"}, Blink: true}, config.Rule{ID: "b", When: config.When{Entity: "m:pralka", Is: "@bad"}, Blink: true})
+	e.say(wash(true, false))
+	until(t, "miganie", on)
+	e.beat()
+	e.beat()
+	if !on() {
+		t.Error("druga reguła zgasiła miganie")
+	}
+	e.say(wash(true, true))
+	time.Sleep(20 * time.Millisecond)
+	e.say(wash(false, true))
+	if time.Sleep(20 * time.Millisecond); !on() {
+		t.Error("błąd nadal trwa, więc klawisz ma migać")
+	}
+	e.say(wash(false, false))
+	until(t, "spokój", func() bool { return !on() })
+	// Urządzenie usunięte i dodane od nowa to nowy stan zastany, a nie zdarzenie.
+	e.say()
+	e.say(wash(true, false))
+	if time.Sleep(20 * time.Millisecond); on() {
+		t.Error("nowe urządzenie uruchomiło regułę")
+	}
+}
+
+// Klawisz playlisty pokazuje jej okładkę, a lista urządzeń nie pobiera wszystkich naraz.
+func TestKeyArt(t *testing.T) {
+	e, _, _ := setup(t, true)
+	asked := 0
+	e.Picture = func(_, url string) string { asked++; return "a:" + url }
+	e.say(Entity{ID: "pl", Name: "Do gotowania", Kind: "button", Icon: "playlist", State: "info", Art: "okladka"})
+	if e.Entities(); asked != 0 {
+		t.Error("lista urządzeń pobiera okładki")
+	}
+	k := &config.Key{Entity: "m:pl"}
+	if l := e.Resolve(k, ""); l.Icon != "a:okladka" || !l.Full || l.Label != "Do gotowania" {
+		t.Errorf("%+v", l)
+	}
+	k.Looks = map[string]config.Override{"info": {Icon: "note"}}
+	if l := e.Resolve(k, ""); l.Icon != "note" || l.Full {
+		t.Errorf("własna ikona: %+v", l)
+	}
+}

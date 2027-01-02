@@ -232,7 +232,7 @@ function publish() {
   for (const a of list || []) {
     const base = { kind: 'value', link: tr('Przez internet'), detail: KINDS[a.type].name.toLowerCase(), icon: 'washer', actions: act }, mode = ((seen[a.id] || {}).info || {}).mode;
     const event = (id, label) => ({ id, label, on: mode === id });
-    out.push(Object.assign({}, base, { id: a.id, name: a.name, when: [event('done', tr('Skończy program')), event('run', tr('Zacznie program')), event('pause', tr('Stanie na pauzie')), event('error', tr('Zgłosi błąd'))] }, look(a)));
+    out.push(Object.assign({}, base, { id: a.id, name: a.name, when: [{ id: 'done', label: tr('Skończy program'), on: !!(seen[a.id] || {}).done }, event('run', tr('Zacznie program')), event('pause', tr('Stanie na pauzie')), event('error', tr('Zgłosi błąd'))] }, look(a)));
     details(a, out);
   }
   entities.set(out);
@@ -255,8 +255,9 @@ async function poll() {
         const s = seen[a.id] = seen[a.id] || { over: 0 }, worked = s.on;
         s.miss = 0; s.info = info; s.par = values(ctx); quick = quick || info.mode === 'run' || info.mode === 'pause';
         // Po końcu serwer czasem na chwilę wraca do poprzedniego stanu; drugi raz nie powiadamiamy.
+        if (info.mode === 'run' && Date.now() - s.over > 600000) s.done = false;
         if (worked && (info.mode === 'done' || info.mode === 'ready' && s.left <= 5) && Date.now() - s.over > 600000) {
-          s.over = Date.now();
+          s.over = Date.now(); s.done = true;
           if (settings.alert !== false) alert({ icon: 'washer', big: tr('Koniec'), text: KINDS[a.type].done });
         }
         // Pauza i przerwa w Wi-Fi nie kończą prania.

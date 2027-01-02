@@ -538,6 +538,14 @@ func drawKey(l Look, n int) *image.RGBA {
 	}
 	glyph := func(x, y, size, width float64) {
 		if !own {
+			name := l.Icon
+			if Icons[name] == "" && iconPath(name) == Icons["puzzle"] {
+				name = "puzzle"
+			}
+			if rows := pixels[name]; t.pixel && rows != nil {
+				sprite(im, rows, x, y, size, ink)
+				return
+			}
 			t.icon(im, iconPath(l.Icon), x, y, size/24, width, ink)
 			return
 		}

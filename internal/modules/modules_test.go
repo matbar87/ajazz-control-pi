@@ -590,6 +590,10 @@ func TestSpotify(t *testing.T) {
 	}
 	r.do("spotify:player", "mute", "")
 	r.fails("spotify:pl.brak", "play", "Nie ma już")
+	if x := r.ent("spotify:al.a2"); x.Name != "Płyta 2" || !strings.HasPrefix(x.Art, "https://i.scdn.co/image/") || x.Status != "Zespół" {
+		t.Errorf("album: %+v", x)
+	}
+	r.do("spotify:al.a2", "play", "")
 	r.do("spotify:player", "level:position", "90.5")
 	if v := fake(t, nil)["spotify"]["pos"]; v != 90500.0 || r.ent("spotify:player").Levels[1].Max != 200 {
 		t.Errorf("przewijanie: %v", v)

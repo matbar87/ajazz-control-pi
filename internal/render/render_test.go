@@ -150,6 +150,22 @@ func TestBlack(t *testing.T) {
 	}
 }
 
+// Motyw „Piksele” ma własny rysunek każdej ikony.
+func TestPixels(t *testing.T) {
+	for n := range Icons {
+		if pixels[n] == nil {
+			t.Error("brak ikony", n)
+		}
+	}
+	for n, rows := range pixels {
+		for _, r := range rows {
+			if Icons[n] == "" || len(rows) > 16 || len(r) > 16 || len(r) != len(rows[0]) || strings.Trim(r, "#o.") != "" {
+				t.Errorf("%s: %q", n, r)
+			}
+		}
+	}
+}
+
 // Kolor ikony nie zmienia koloru napisu.
 func TestTint(t *testing.T) {
 	has := func(l Look, want color.RGBA, y0, y1 int) bool {

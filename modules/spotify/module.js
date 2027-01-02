@@ -138,7 +138,8 @@ function publish() {
     Object.assign({}, base, { id: 'next', name: tr('Dalej'), kind: 'button', icon: 'skip', state: 'info', actions: [{ id: 'next', label: tr('Następny utwór') }] }),
     Object.assign({}, base, { id: 'prev', name: tr('Wstecz'), kind: 'button', icon: 'back', state: 'info', actions: [{ id: 'prev', label: tr('Poprzedni utwór') }] }),
     Object.assign({}, base, { id: 'like', name: tr('Polub'), kind: 'button', icon: 'heart', state: liked && item ? 'on' : 'off', status: liked ? tr('Polubiony') : tr('Niepolubiony'), actions: [{ id: 'like', label: tr('Polub lub cofnij') }] })
-  ].concat(lists.map(p => Object.assign({}, base, { id: 'pl.' + p.id, name: p.name, kind: 'button', detail: tr('playlista'), icon: 'playlist', state: now && now.context && now.context.uri === p.uri && playing ? 'on' : 'info', actions: [{ id: 'play', label: tr('Odtwórz playlistę') }] }))));
+  ].concat(lists.map(p => Object.assign({}, base, { id: 'pl.' + p.id, name: p.name, kind: 'button', detail: tr('playlista'), icon: 'playlist', art: art(p), state: now && now.context && now.context.uri === p.uri && playing ? 'on' : 'info', actions: [{ id: 'play', label: tr('Odtwórz playlistę') }] })),
+    albums.map(a => Object.assign({}, base, { id: 'al.' + a.uri.split(':').pop(), name: a.name, kind: 'button', detail: tr('album'), status: people(a), icon: 'note', art: art(a), state: now && now.context && now.context.uri === a.uri && playing ? 'on' : 'info', actions: [{ id: 'play', label: tr('Odtwórz album') }] }))));
   status(failed || (dev ? tr`Połączono, gra na: ${dev.name}` : tr('Połączono')), !failed);
 }
 
@@ -165,6 +166,10 @@ module.exports = {
       const p = lists.find(x => 'pl.' + x.id === id);
       if (!p) throw new Error(tr('Nie ma już tej playlisty'));
       await start({ context_uri: p.uri });
+    } else if (id.startsWith('al.')) {
+      const a = albums.find(x => x.uri.endsWith(':' + id.slice(3)));
+      if (!a) throw new Error(tr('Nie ma już tego albumu'));
+      await start({ context_uri: a.uri });
     } else if (what === 'toggle') {
       if (now && now.is_playing) { await api('PUT', '/me/player/pause'); now.is_playing = false; }
       else { await start(); if (now) now.is_playing = true; }
