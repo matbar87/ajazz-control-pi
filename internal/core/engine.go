@@ -596,7 +596,7 @@ func (e *Engine) SetLogo(picture []byte) error {
 	case !e.canLogo(usb):
 		err = errors.New(lang.T("w tym panelu nie umiem zmienić logo"))
 	case e.saving:
-		err = errSaving
+		err = ErrSaving
 	}
 	if err != nil {
 		e.mu.Unlock()
@@ -635,7 +635,7 @@ func (e *Engine) canLogo(usb *panel.Panel) bool {
 }
 
 var (
-	errSaving error = lang.Err("trwa zapis logo w panelu, spróbuj za chwilę")
+	ErrSaving error = lang.Err("trwa zapis logo w panelu, spróbuj za chwilę")
 	errReplug error = lang.Err("najpierw wyjmij wtyczkę USB panelu i włóż ją ponownie, bo nie potwierdził zapisu logo")
 )
 
@@ -649,10 +649,13 @@ func (e *Engine) LogoBusy() error {
 		x.mu.Unlock()
 		switch {
 		case saving:
-			return errSaving
+			return ErrSaving
 		case usb != nil && usb.Muted():
 			return errReplug
 		}
+	}
+	if panel.AnyWaiting() { // ten panel może być właśnie zamknięty
+		return errReplug
 	}
 	return nil
 }

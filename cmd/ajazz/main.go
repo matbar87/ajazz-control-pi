@@ -128,7 +128,7 @@ func run(data, bootDir string, port int, pi bool, logs *ring) error {
 		}}
 
 	engine.Dismiss = srv.Dismiss
-	hm.Picture, hm.Check, hm.Update, hm.Lang, hm.Copy, hm.Restart = mgr.Picture, srv.Secret, srv.UpdateNow, srv.SetLang, srv.Accept, srv.Restart
+	hm.Picture, hm.Check, hm.Update, hm.Lang, hm.Copy, hm.Restart = mgr.Picture, srv.Secret, srv.UpdateNow, srv.SetLang, srv.Accept, srv.RestartWhenFree
 	hm.Trial, hm.Modules = boot.Trial, mgr.Active
 	go engine.Run(ctx)
 	go scr.Run(ctx)

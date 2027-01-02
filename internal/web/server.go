@@ -72,6 +72,9 @@ type Server struct {
 	upd UpdateState
 	rel *update.Release
 
+	gate           sync.Mutex // pilnuje, żeby zapis logo i ponowne uruchomienie się nie spotkały
+	leaving, logos int        // zaplanowane ponowne uruchomienia i trwające zapisy logo
+
 	faulty map[string]string         // wersje modułów, które się nie uruchomiły; używa ich tylko updateModules
 	busyAt atomic.Pointer[time.Time] // kiedy ktoś ostatnio coś zrobił w konfiguratorze
 }
@@ -136,6 +139,61 @@ func (s *Server) hold() error {
 		return errTrial
 	}
 	return s.Engine.LogoBusy()
+}
+
+// leave rezerwuje ponowne uruchomienie: od tej chwili nie zacznie się zapis logo. Gdy jednak do niego nie dojdzie, trzeba wywołać stay.
+func (s *Server) leave() (stay func(), err error) {
+	s.gate.Lock()
+	defer s.gate.Unlock()
+	if err := s.hold(); err != nil {
+		return nil, err
+	}
+	if s.logos > 0 {
+		return nil, core.ErrSaving
+	}
+	s.leaving++
+	return func() { s.gate.Lock(); s.leaving--; s.gate.Unlock() }, nil
+}
+
+// restartAfter wykonuje f i uruchamia system ponownie, gdy się udało.
+func (s *Server) restartAfter(f func() error) (any, error) {
+	stay, err := s.leave()
+	if err != nil {
+		return nil, err
+	}
+	if err := f(); err != nil {
+		stay()
+		return nil, err
+	}
+	time.AfterFunc(time.Second, s.Restart) // przeglądarka musi zdążyć dostać odpowiedź
+	return nil, nil
+}
+
+// RestartWhenFree uruchamia system ponownie, gdy skończy się zapis logo albo próba nowej wersji.
+func (s *Server) RestartWhenFree() {
+	for {
+		if _, err := s.leave(); err == nil {
+			s.Restart()
+			return
+		}
+		time.Sleep(time.Second)
+	}
+}
+
+// beginLogo zaczyna zapis logo, jeśli system nie ma się zaraz uruchomić ponownie.
+func (s *Server) beginLogo() (end func(), err error) {
+	s.gate.Lock()
+	defer s.gate.Unlock()
+	switch {
+	case s.Boot.Trial():
+		return nil, errTrial
+	case s.updateState().Stage != "":
+		return nil, errors.New(lang.T("aktualizacja już trwa"))
+	case s.leaving > 0:
+		return nil, errors.New(lang.T("system zaraz uruchomi się ponownie"))
+	}
+	s.logos++
+	return func() { s.gate.Lock(); s.logos--; s.gate.Unlock() }, nil
 }
 
 // inSetup mówi, czy panel działa jako własna sieć Wi-Fi.
@@ -262,17 +320,18 @@ func (s *Server) Handler() http.Handler {
 			if err := s.Home.SetName(q.Name); err != nil {
 				return nil, err
 			}
-			if err := s.Home.Join(r.Context(), q.ID, q.Addr, q.Password); err != nil {
-				return nil, err
-			}
-			h, err := s.setPassword(q.Password, "")
-			if err != nil {
-				return nil, err
-			}
-			s.hideCode()
-			s.login(w, h)
-			time.AfterFunc(time.Second, s.Restart)
-			return nil, nil
+			return s.restartAfter(func() error {
+				if err := s.Home.Join(r.Context(), q.ID, q.Addr, q.Password); err != nil {
+					return err
+				}
+				h, err := s.setPassword(q.Password, "")
+				if err != nil {
+					return err
+				}
+				s.hideCode()
+				s.login(w, h)
+				return nil
+			})
 		})(w, r)
 	})
 	pub.Handle("/api/link/", s.Home.Handler())
@@ -539,12 +598,11 @@ func (s *Server) private(m *http.ServeMux) {
 		if err != nil {
 			return nil, err
 		}
-		if s.Boot.Trial() {
-			return nil, errTrial
+		end, err := s.beginLogo()
+		if err != nil {
+			return nil, err
 		}
-		if s.updateState().Stage != "" { // ponowne uruchomienie przerwałoby zapis
-			return nil, errors.New(lang.T("aktualizacja już trwa"))
-		}
+		defer end()
 		picture, err := io.ReadAll(io.LimitReader(r.Body, 2<<20))
 		if name := r.URL.Query().Get("name"); name != "" && err == nil {
 			picture, err = panel.LogoPNG(name)
@@ -695,12 +753,17 @@ func (s *Server) private(m *http.ServeMux) {
 		if err := s.Boot.CanTry(); err != nil {
 			return nil, err
 		}
+		stay, err := s.leave()
+		if err != nil {
+			return nil, err
+		}
 		time.AfterFunc(time.Second, func() { // przeglądarka musi zdążyć dostać odpowiedź
 			if err := s.Cfg.Update(func(c *config.Config) error { c.Updates.Skip = s.Version; return nil }); err != nil {
 				log.Printf(lang.T("poprzednia wersja: %v"), err)
 			}
 			s.Prepare()
 			if err := s.Boot.Try(); err != nil {
+				stay()
 				log.Printf(lang.T("poprzednia wersja: %v"), err)
 				s.mu.Lock()
 				s.upd.Error = err.Error()
@@ -709,13 +772,7 @@ func (s *Server) private(m *http.ServeMux) {
 		})
 		return nil, nil
 	})
-	post("/api/restart", func(*http.Request) (any, error) {
-		if err := s.hold(); err != nil {
-			return nil, err
-		}
-		time.AfterFunc(time.Second, s.Restart)
-		return nil, nil
-	})
+	post("/api/restart", func(*http.Request) (any, error) { return s.restartAfter(func() error { return nil }) })
 	m.HandleFunc("GET /api/log", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		if r.URL.Query().Has("file") {
@@ -734,16 +791,19 @@ func (s *Server) private(m *http.ServeMux) {
 		_, _ = w.Write(b)
 	})
 	post("/api/restore", func(r *http.Request) (any, error) {
-		if err := s.hold(); err != nil {
+		b, err := io.ReadAll(io.LimitReader(r.Body, 32<<20))
+		if err != nil {
 			return nil, err
 		}
-		b, err := io.ReadAll(io.LimitReader(r.Body, 32<<20))
+		stay, err := s.leave()
 		if err != nil {
 			return nil, err
 		}
 		stopped, err := s.Backup.Import(b)
 		if stopped { // moduły już nie działają, więc restart jest potrzebny także po błędzie
 			time.AfterFunc(time.Second, s.Restart)
+		} else {
+			stay()
 		}
 		return nil, err
 	})

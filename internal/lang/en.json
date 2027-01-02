@@ -452,5 +452,6 @@
  "trwa zapis logo w panelu, spróbuj za chwilę": "the logo is being saved in the panel, try again in a moment",
  "panel nie zdążył narysować klawiszy, spróbuj jeszcze raz": "the panel has not drawn the keys yet, try again",
  "panel: zapis logo nie powiódł się (%v)": "panel: saving the logo failed (%v)",
- "nie ma takiego logo": "there is no such logo"
+ "nie ma takiego logo": "there is no such logo",
+ "system zaraz uruchomi się ponownie": "the system is about to restart"
 }

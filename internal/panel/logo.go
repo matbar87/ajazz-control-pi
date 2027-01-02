@@ -87,6 +87,16 @@ func plug(usb string) string {
 // Waiting mówi, że panel w tym miejscu USB po nieudanym zapisie logo czeka na wyjęcie wtyczki.
 func Waiting(usb string) bool { _, ok := waiting.Load(plug(usb)); return ok }
 
+// AnyWaiting mówi, że na wyjęcie wtyczki czeka którykolwiek panel, także chwilowo zamknięty.
+func AnyWaiting() (yes bool) {
+	waiting.Range(func(k, _ any) bool {
+		usb, _, _ := strings.Cut(k.(string), "/")
+		yes = plug(usb) == k
+		return !yes
+	})
+	return yes
+}
+
 func (p *Panel) mute() {
 	p.muted.Store(true)
 	if p.plug != "" {
@@ -123,7 +133,9 @@ func (p *Panel) SetLogo(picture []byte) error {
 	}
 	time.Sleep(LogoTimes.Pause)
 	n := len(jpg)
-	err = p.commandLocked("LOG", byte(n>>24), byte(n>>16), byte(n>>8), byte(n), 1)
+	if err := p.commandLocked("LOG", byte(n>>24), byte(n>>16), byte(n>>8), byte(n), 1); err != nil {
+		return err // panel nie dostał polecenia, więc zostaje stare logo i zwykła naprawa połączenia wystarczy
+	}
 	for len(jpg) > 0 && err == nil {
 		k := min(len(jpg), p.Rev.Packet)
 		if k == len(jpg) { // wcześniejsze odpowiedzi nie dotyczą całego obrazu

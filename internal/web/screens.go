@@ -261,28 +261,12 @@ func (s *Server) more(get, post func(string, api), m *http.ServeMux) {
 		if err := body(r, &q); err != nil {
 			return nil, err
 		}
-		if err := s.hold(); err != nil {
-			return nil, err
-		}
 		if s.Home.Joined() {
 			return nil, errors.New(lang.T("ten panel jest już dołączony"))
 		}
-		if err := s.Home.Join(r.Context(), q.ID, q.Addr, strings.TrimSpace(q.Secret)); err != nil {
-			return nil, err
-		}
-		time.AfterFunc(time.Second, s.Restart) // moduły ruszają tylko przy starcie
-		return nil, nil
+		return s.restartAfter(func() error { return s.Home.Join(r.Context(), q.ID, q.Addr, strings.TrimSpace(q.Secret)) }) // moduły ruszają tylko przy starcie
 	})
-	post("/api/home/leave", func(*http.Request) (any, error) {
-		if err := s.hold(); err != nil {
-			return nil, err
-		}
-		if err := s.Home.Leave(); err != nil {
-			return nil, err
-		}
-		time.AfterFunc(time.Second, s.Restart)
-		return nil, nil
-	})
+	post("/api/home/leave", func(*http.Request) (any, error) { return s.restartAfter(s.Home.Leave) })
 	get("/api/home/layouts", func(r *http.Request) (any, error) { return s.Home.Shares(r.Context()) })
 	m.HandleFunc("DELETE /api/home/members/{id}", s.json(func(r *http.Request) (any, error) { return nil, s.Home.Remove(r.PathValue("id")) }))
 	post("/api/home/members/{id}/copy", func(r *http.Request) (any, error) { return nil, s.Home.CopyTo(r.PathValue("id"), "") })

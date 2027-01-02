@@ -132,7 +132,7 @@ func newRig(t *testing.T, addr string) *rig {
 			}
 			e.Takeover(l)
 		}}
-	h.Picture, h.Check, h.Update, h.Lang, h.Copy, h.Restart = m.Picture, r.s.Secret, r.s.UpdateNow, r.s.SetLang, r.s.Accept, r.s.Restart
+	h.Picture, h.Check, h.Update, h.Lang, h.Copy, h.Restart = m.Picture, r.s.Secret, r.s.UpdateNow, r.s.SetLang, r.s.Accept, r.s.RestartWhenFree
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		t.Fatal(err)
@@ -880,4 +880,24 @@ func TestApp(t *testing.T) {
 	r.call(c, "POST", "/api/code", nil, 200)
 	r.call(c, "POST", "/api/password", map[string]string{"code": r.shown(), "password": "długiehasło"}, 200)
 	r.call(c, "POST", "/api/logo", nil, 400) // nie ma panelu
+
+	// Zapis logo i ponowne uruchomienie wykluczają się nawzajem.
+	end, err := r.s.beginLogo()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.call(c, "POST", "/api/restart", nil, 400)
+	end()
+	if _, err := r.s.restartAfter(func() error {
+		if _, err := r.s.beginLogo(); err == nil {
+			t.Error("zapis logo tuż przed ponownym uruchomieniem")
+		}
+		return errTrial
+	}); err != errTrial {
+		t.Error(err)
+	}
+	if end, err = r.s.beginLogo(); err != nil { // do uruchomienia nie doszło
+		t.Fatal(err)
+	}
+	end()
 }

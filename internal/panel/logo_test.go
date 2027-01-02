@@ -23,6 +23,7 @@ type deck struct {
 	left  int
 	mute  bool
 	fail  bool // zapis obrazu kończy się błędem
+	dead  bool // panel nie przyjmuje już niczego
 	in    chan []byte
 	once  sync.Once
 }
@@ -39,6 +40,9 @@ func (d *deck) Write(b []byte) (int, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	p := b[1:]
+	if d.dead {
+		return 0, io.ErrClosedPipe
+	}
 	if d.left > 0 {
 		if d.fail {
 			return 0, io.ErrClosedPipe
@@ -124,11 +128,18 @@ func TestLogo(t *testing.T) {
 	num("5")
 	d, p = open(false)
 	d.fail, p.plug = true, plug("1-1")
-	if err := p.SetLogo(ours); err != errNoReply || !Waiting("1-1") {
+	if err := p.SetLogo(ours); err != errNoReply || !Waiting("1-1") || !AnyWaiting() {
 		t.Errorf("po błędzie zapisu: %v", err)
 	}
-	if num("6"); Waiting("1-1") || Waiting("") {
+	if num("6"); Waiting("1-1") || Waiting("") || AnyWaiting() {
 		t.Error("po włożeniu wtyczki panel nadal czeka")
+	}
+
+	// Panel, do którego nie doszło nawet polecenie, ma stare logo i wystarczy go otworzyć ponownie.
+	d, p = open(false)
+	d.dead, p.plug = true, plug("1-1")
+	if err := p.SetLogo(ours); err == nil || err == errNoReply || p.Muted() || AnyWaiting() {
+		t.Errorf("bez polecenia: %v", err)
 	}
 
 	rev, _ = RevisionFor(0x0300, 0x3010)
