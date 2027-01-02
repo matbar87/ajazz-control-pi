@@ -82,6 +82,7 @@ type Screen struct {
 	Swap     bool        `json:"swap,omitempty"`  // zamień czerwony z niebieskim
 	Negative bool        `json:"negative,omitempty"`
 	Seen     bool        `json:"seen,omitempty"` // użytkownik potwierdził, że coś na nim widać
+	Logo     string      `json:"logo,omitempty"` // skrót własnego obrazu startowego na GPIO; "" = KlikarOS
 	Locked   bool        `json:"locked,omitempty"`
 	Panel    Panel       `json:"panel"`
 	Layout   Layout      `json:"layout"` // bez scen, bo te są wspólne

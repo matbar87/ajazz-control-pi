@@ -3,8 +3,10 @@ package web
 import (
 	"encoding/json"
 	"errors"
+	"image"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/matbar87/klikaros/internal/config"
 	"github.com/matbar87/klikaros/internal/lang"
@@ -16,14 +18,16 @@ import (
 type Backup struct {
 	Cfg     *config.Store
 	Modules *modules.Manager
+	Logo    string // plik z obrazem startowym ekranu na GPIO
 }
 
 type backupFile struct {
 	Format  int                        `json:"ajazzKopia"`
 	Config  config.Config              `json:"config"`
-	Data    map[string]json.RawMessage `json:"data"`     // dane modułów
-	Icons   map[string][]byte          `json:"icons"`    // własne ikony
-	Package map[string]json.RawMessage `json:"packages"` // moduły ze sklepu
+	Data    map[string]json.RawMessage `json:"data"`           // dane modułów
+	Icons   map[string][]byte          `json:"icons"`          // własne ikony
+	Package map[string]json.RawMessage `json:"packages"`       // moduły ze sklepu
+	Logo    []byte                     `json:"logo,omitempty"` // własny obraz startowy ekranu na GPIO
 }
 
 func (b *Backup) Export() ([]byte, error) {
@@ -49,6 +53,9 @@ func (b *Backup) Export() ([]byte, error) {
 		if x, err := render.Custom.File(n); err == nil {
 			f.Icons[n] = x
 		}
+	}
+	if slices.ContainsFunc(f.Config.Screens, func(x config.Screen) bool { return x.Logo != "" }) {
+		f.Logo, _ = os.ReadFile(b.Logo)
 	}
 	return json.MarshalIndent(f, "", " ")
 }
@@ -86,6 +93,11 @@ func (b *Backup) Import(raw []byte) (stopped bool, err error) {
 			return false, err
 		}
 	}
+	if len(f.Logo) > 0 {
+		if _, err := render.Picture(f.Logo, image.Pt(8, 8), false); err != nil {
+			return false, err
+		}
+	}
 	// Najpierw wszystko trafia na kartę pod tymczasowymi nazwami, bo zapis może się nie udać.
 	var staged []string
 	defer func() {
@@ -105,9 +117,20 @@ func (b *Backup) Import(raw []byte) (stopped bool, err error) {
 			}
 		}
 	}
+	if len(f.Logo) > 0 {
+		staged = append(staged, b.Logo)
+		if err := config.WriteFile(b.Logo+".nowy", f.Logo); err != nil {
+			return false, err
+		}
+	}
 	b.Modules.StopAll()
 	if err := b.Cfg.Update(func(c *config.Config) error {
 		pass, home := c.Password, c.Home
+		for _, x := range append([]config.Screen{{Panel: c.Panel}}, c.Screens...) { // logo zmienione po zrobieniu kopii nadal jest w panelu
+			if at, ok := f.Config.Of(x.ID); ok && x.Panel.OwnLogo {
+				at.Panel.OwnLogo = true
+			}
+		}
 		*c = f.Config
 		c.Password, c.Home = pass, home // kopia może pochodzić z innego panelu
 		return nil

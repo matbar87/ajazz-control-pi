@@ -454,5 +454,6 @@
  "panel: zapis logo nie powiódł się (%v)": "panel: saving the logo failed (%v)",
  "nie ma takiego logo": "there is no such logo",
  "system zaraz uruchomi się ponownie": "the system is about to restart",
- "ten panel ma nadal swoje logo": "this panel still has its own logo"
+ "ten panel ma nadal swoje logo": "this panel still has its own logo",
+ "ekran: obraz startowy: %v": "screen: start picture: %v"
 }

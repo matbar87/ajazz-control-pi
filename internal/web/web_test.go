@@ -118,7 +118,7 @@ func newRig(t *testing.T, addr string) *rig {
 	m.Init(pkgs)
 	r.s = &Server{Version: "1.0.0", Home: h, Screens: screens.New(cfg, e), Cfg: cfg, Engine: e, Modules: m, Boards: boards, Boot: boot,
 		Client: &update.Client{HTTP: http.DefaultClient, API: gh.URL, Web: gh.URL, Key: pub},
-		Backup: &Backup{Cfg: cfg, Modules: m}, Log: func() string { return "dziennik" }, Console: func(string) {}, Prepare: func() {}, Restart: func() { r.reboots <- "restart" },
+		Backup: &Backup{Cfg: cfg, Modules: m, Logo: r.dir + "/logo.png"}, Log: func() string { return "dziennik" }, Console: func(string) {}, Prepare: func() {}, Restart: func() { r.reboots <- "restart" },
 		Takeover: func(who string, l *core.Looks) {
 			r.mu.Lock()
 			defer r.mu.Unlock()
@@ -137,6 +137,8 @@ func newRig(t *testing.T, addr string) *rig {
 	if err != nil {
 		t.Fatal(err)
 	}
+	r.s.Screens.File = r.s.Backup.Logo
+
 	hs := &http.Server{Handler: r.s.Handler()}
 	go hs.Serve(ln)
 	r.url = "http://" + ln.Addr().String()
@@ -704,6 +706,7 @@ func TestServe(t *testing.T) {
 		rev, _ := panel.RevisionFor(0x0300, 0x3002)
 		go r.s.Engine.Attach(panel.New(quietUSB{make(chan struct{})}, rev))
 	}
+	go r.s.Screens.Run(context.Background())
 	http.HandleFunc("/kod", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, r.shown()) })
 	go http.ListenAndServe(cmp.Or(os.Getenv("UI_KOD"), "127.0.0.1:18091"), nil)
 	time.Sleep(9 * time.Minute)

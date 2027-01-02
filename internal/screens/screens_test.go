@@ -1,9 +1,15 @@
 package screens
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"image"
+	"image/color"
+	"image/draw"
+	"image/png"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -20,15 +26,22 @@ type device struct {
 	ev   chan panel.Event
 	once sync.Once
 	size image.Point
+	seen chan color.Color // kolor środka obrazu startowego
 }
 
-func (d *device) Name() string                                  { return d.name }
-func (d *device) SendsRelease() bool                            { return true }
-func (d *device) Events() <-chan panel.Event                    { return d.ev }
-func (d *device) SetBrightness(int) error                       { return nil }
-func (d *device) Close() error                                  { d.once.Do(func() { close(d.ev) }); return nil }
-func (d *device) Size() image.Point                             { return image.Pt(480, 320) }
-func (d *device) Draw(*image.RGBA, []image.Rectangle) error     { return nil }
+func (d *device) Name() string               { return d.name }
+func (d *device) SendsRelease() bool         { return true }
+func (d *device) Events() <-chan panel.Event { return d.ev }
+func (d *device) SetBrightness(int) error    { return nil }
+func (d *device) Close() error               { d.once.Do(func() { close(d.ev) }); return nil }
+func (d *device) Size() image.Point          { return image.Pt(480, 320) }
+func (d *device) Draw(im *image.RGBA, _ []image.Rectangle) error {
+	select {
+	case d.seen <- im.At(240, 120):
+	default:
+	}
+	return nil
+}
 func (d *device) Calibrate(context.Context) ([6]float64, error) { return [6]float64{1, 2, 3}, nil }
 
 func until(t *testing.T, what string, ok func() bool) {
@@ -55,6 +68,8 @@ func TestScreens(t *testing.T) {
 	var usb []panel.Found
 	open := map[string]*device{}
 	broken, opened := false, 0
+	seen := make(chan color.Color, 1)
+	m.splash, m.File = 50*time.Millisecond, filepath.Join(t.TempDir(), "logo.png")
 	m.find = func() ([]panel.Found, error) { mu.Lock(); defer mu.Unlock(); return usb, nil }
 	m.usb = func(f panel.Found, _ int) (panel.Device, error) {
 		d := &device{name: f.Dev, ev: make(chan panel.Event)}
@@ -70,7 +85,7 @@ func TestScreens(t *testing.T) {
 			return nil, errors.New("brak SPI")
 		}
 		opened++
-		d := &device{name: s.Model, ev: make(chan panel.Event)}
+		d := &device{name: s.Model, ev: make(chan panel.Event), seen: seen}
 		open["gpio"] = d
 		return d, nil
 	}
@@ -130,7 +145,48 @@ func TestScreens(t *testing.T) {
 	broken = false
 	mu.Unlock()
 	m.Kick()
+	first := func(what string, want color.Color) {
+		t.Helper()
+		select {
+		case c := <-seen:
+			if c != want {
+				t.Errorf("%s: %v", what, c)
+			}
+		case <-time.After(4 * time.Second):
+			t.Error("brak obrazu: " + what)
+		}
+	}
+	first("logo KlikarOS przy starcie", color.RGBA{255, 176, 46, 255})
 	until(t, "ekran", func() bool { return name(g.ID) == "ws35a" && m.Error(g.ID) == "" })
+	// Własny obraz widać od razu, a po powrocie do KlikarOS plik znika.
+	var file bytes.Buffer
+	own := image.NewRGBA(image.Rect(0, 0, 30, 20))
+	draw.Draw(own, own.Rect, image.NewUniform(color.RGBA{1, 2, 200, 255}), image.Point{}, draw.Src)
+	if err := png.Encode(&file, own); err != nil {
+		t.Fatal(err)
+	}
+	change := func(what string, png []byte, want color.Color) {
+		t.Helper()
+		mu.Lock()
+		seen = make(chan color.Color, 1)
+		mu.Unlock()
+		if err := m.SetLogo(g.ID, png); err != nil {
+			t.Fatal(err)
+		}
+		first(what, want)
+		until(t, what, func() bool { return name(g.ID) == "ws35a" })
+	}
+	change("własny obraz", file.Bytes(), color.RGBA{1, 2, 200, 255})
+	change("z powrotem KlikarOS", nil, color.RGBA{255, 176, 46, 255})
+	if _, err := os.Stat(m.File); err == nil {
+		t.Error("plik został")
+	}
+	if m.SetLogo(g.ID, []byte("nie")) == nil || m.SetLogo("", file.Bytes()) == nil {
+		t.Error("przyjęty zły obraz albo ekran")
+	}
+	mu.Lock()
+	opened = 1
+	mu.Unlock()
 	edit := func(f func(*config.Screen)) {
 		t.Helper()
 		if err := cfg.Update(func(c *config.Config) error { p, _ := c.Of(g.ID); f(p.Screen); return nil }); err != nil {

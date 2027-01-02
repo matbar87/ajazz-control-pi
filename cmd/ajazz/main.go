@@ -104,6 +104,7 @@ func run(data, bootDir string, port int, pi bool, logs *ring) error {
 		mgr.Remote = hm.Cover
 	}
 	scr := screens.New(cfg, engine)
+	scr.File = filepath.Join(data, "logo.png")
 
 	console := func(s string) {
 		if f, err := os.OpenFile("/dev/tty1", os.O_WRONLY, 0); pi && err == nil {
@@ -117,7 +118,7 @@ func run(data, bootDir string, port int, pi bool, logs *ring) error {
 	use := stats.New(data)
 	go use.Run(ctx)
 	srv := &web.Server{Version: version, Stats: use, Home: hm, Screens: scr, Cfg: cfg, Engine: engine, Modules: mgr, Boards: boards, Client: upd, Boot: boot,
-		Backup: &web.Backup{Cfg: cfg, Modules: mgr}, Log: logs.String, Takeover: take.set, Console: console, Prepare: h.remember, Failed: h.failed(),
+		Backup: &web.Backup{Cfg: cfg, Modules: mgr, Logo: scr.File}, Log: logs.String, Takeover: take.set, Console: console, Prepare: h.remember, Failed: h.failed(),
 		Restart: func() {
 			mgr.StopAll()
 			if !pi {

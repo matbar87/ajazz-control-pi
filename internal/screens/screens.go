@@ -3,9 +3,14 @@ package screens
 
 import (
 	"context"
+	"crypto/sha256"
+	_ "embed"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"image"
 	"log"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -16,11 +21,18 @@ import (
 	"github.com/matbar87/klikaros/internal/lang"
 	"github.com/matbar87/klikaros/internal/lcd"
 	"github.com/matbar87/klikaros/internal/panel"
+	"github.com/matbar87/klikaros/internal/render"
 )
+
+// Logo to obraz, który ekran na GPIO pokazuje przez chwilę po uruchomieniu systemu.
+//
+//go:embed logo.png
+var Logo []byte
 
 type Manager struct {
 	Cfg    *config.Store
 	Engine *core.Engine
+	File   string // własny obraz startowy ekranu na GPIO; taki ekran może być tylko jeden
 
 	// Podmieniane w testach.
 	find func() ([]panel.Found, error)
@@ -29,6 +41,7 @@ type Manager struct {
 	fix  repair
 
 	kernel func() []string // komunikaty jądra o USB
+	splash time.Duration   // tyle widać obraz startowy
 
 	mu      sync.Mutex
 	on      map[string]*running // ekran → urządzenie
@@ -39,7 +52,8 @@ type Manager struct {
 	said    string
 	rev     int // ustawienia, z których jest c
 	c       config.Config
-	lost    map[string]*lost // miejsce w USB, w którym był panel → od kiedy go nie ma; tylko dla Run
+	lost    map[string]*lost  // miejsce w USB, w którym był panel → od kiedy go nie ma; tylko dla Run
+	greeted map[string]string // ekran GPIO → obraz startowy, który już pokazał; tylko dla Run
 }
 
 // repair to sposoby na zawieszony panel.
@@ -68,15 +82,17 @@ type touchable interface {
 }
 
 type running struct {
-	dev  string // ścieżka urządzenia USB
-	usb  string // miejsce w USB
-	conf string // ustawienia ekranu GPIO, z którymi go otwarto
+	dev  string      // ścieżka urządzenia USB
+	usb  string      // miejsce w USB
+	conf string      // ustawienia ekranu GPIO, z którymi go otwarto
+	logo *image.RGBA // pokaż najpierw ten obraz
 	d    panel.Device
 }
 
 func New(cfg *config.Store, e *core.Engine) *Manager {
 	return &Manager{Cfg: cfg, Engine: e, on: map[string]*running{}, errs: map[string]string{}, touched: map[string]string{}, kick: make(chan struct{}, 1), find: panel.Find,
 		lost: map[string]*lost{}, fix: repair{panel.ResetUSB, panel.ReplugUSB, panel.AloneUSB}, kernel: panel.KernelUSB,
+		splash: 3 * time.Second, greeted: map[string]string{},
 		usb: func(f panel.Found, bright int) (panel.Device, error) {
 			p, err := panel.Open(f)
 			if err != nil {
@@ -134,7 +150,7 @@ func conf(s *config.Screen) string {
 	if s.Touch != nil {
 		t = fmt.Sprint(*s.Touch)
 	}
-	return fmt.Sprint(s.Model, s.Grid, s.Turn, s.Swap, s.Negative, t)
+	return fmt.Sprint(s.Model, s.Grid, s.Turn, s.Swap, s.Negative, t, s.Logo)
 }
 
 func (m *Manager) check() {
@@ -190,7 +206,59 @@ func (m *Manager) checkGPIO(e *core.Engine, s *config.Screen) {
 	}
 	delete(m.errs, s.ID)
 	m.mu.Unlock()
-	m.attach(e, &running{conf: want, d: d})
+	r = &running{conf: want, d: d}
+	if was, ok := m.greeted[s.ID]; !ok || was != s.Logo { // przy starcie i od razu po zmianie obrazu
+		m.greeted[s.ID] = s.Logo
+		if r.logo, err = m.picture(s, d.Size()); err != nil {
+			log.Printf(lang.T("ekran: obraz startowy: %v"), err)
+		}
+	}
+	m.attach(e, r)
+}
+
+// picture zwraca obraz startowy ekranu: własny albo logo KlikarOS.
+func (m *Manager) picture(s *config.Screen, size image.Point) (*image.RGBA, error) {
+	if s.Logo != "" {
+		b, err := os.ReadFile(m.File)
+		if err == nil {
+			var im *image.RGBA
+			if im, err = render.Picture(b, size, false); err == nil {
+				return im, nil
+			}
+		}
+		log.Printf(lang.T("ekran: obraz startowy: %v"), err)
+	}
+	return render.Picture(Logo, size, true)
+}
+
+// SetLogo zapisuje własny obraz startowy PNG ekranu na GPIO, a bez niego wraca do logo KlikarOS. Ekran od razu go pokazuje.
+func (m *Manager) SetLogo(id string, png []byte) error {
+	name := ""
+	if len(png) > 0 {
+		if _, err := render.Picture(png, image.Pt(8, 8), false); err != nil {
+			return err
+		}
+		h := sha256.Sum256(png)
+		name = hex.EncodeToString(h[:8])
+		if err := config.WriteFile(m.File, png); err != nil {
+			return err
+		}
+	}
+	if err := m.Cfg.Update(func(c *config.Config) error {
+		p, ok := c.Of(id)
+		if !ok || p.Screen == nil || p.Screen.Kind != config.GPIO {
+			return errors.New(lang.T("nie ma takiego ekranu"))
+		}
+		p.Screen.Logo = name
+		return nil
+	}); err != nil {
+		return err
+	}
+	if name == "" {
+		_ = os.Remove(m.File)
+	}
+	m.Kick()
+	return nil
 }
 
 func (m *Manager) attach(e *core.Engine, r *running) {
@@ -198,6 +266,12 @@ func (m *Manager) attach(e *core.Engine, r *running) {
 	m.on[e.ID] = r
 	m.mu.Unlock()
 	go func() {
+		if c, ok := r.d.(panel.Canvas); ok && r.logo != nil {
+			if err := c.Draw(r.logo, []image.Rectangle{r.logo.Rect}); err == nil { // błąd powtórzy się przy rysowaniu klawiszy
+				time.Sleep(m.splash)
+			}
+			r.logo = nil
+		}
 		e.Attach(r.d)
 		m.mu.Lock()
 		delete(m.on, e.ID)

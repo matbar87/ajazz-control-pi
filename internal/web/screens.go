@@ -33,6 +33,9 @@ type screenInfo struct {
 	Tuned    bool         `json:"tuned"` // dotyk był ustawiany
 	TouchErr string       `json:"touchError,omitempty"`
 	Shape    config.Shape `json:"shape"`
+	Logo     string       `json:"logo,omitempty"` // własny obraz startowy
+	W        int          `json:"w,omitempty"`    // wielkość obrazu na GPIO
+	H        int          `json:"h,omitempty"`
 }
 
 // screens wymienia ekrany. Panelu AKP03E, którego nigdy nie było, nie ma na liście, gdy jest coś innego.
@@ -44,8 +47,12 @@ func (s *Server) screens(c *config.Config) []screenInfo {
 	}
 	for i := range c.Screens {
 		x := &c.Screens[i]
+		size := lcd.Size(x.Model)
+		if x.Turn%180 != 0 {
+			size.X, size.Y = size.Y, size.X
+		}
 		out = append(out, screenInfo{x.ID, x.Kind, x.Name, x.Model, x.Grid, x.Turn, x.Swap, x.Negative, x.Seen || x.Kind != config.GPIO, on(x.ID),
-			s.Screens.Error(x.ID), s.Screens.Touching(x.ID), x.Touch != nil, s.Screens.TouchError(x.ID), x.Shape()})
+			s.Screens.Error(x.ID), s.Screens.Touching(x.ID), x.Touch != nil, s.Screens.TouchError(x.ID), x.Shape(), x.Logo, size.X, size.Y})
 	}
 	return out
 }

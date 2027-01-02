@@ -1,6 +1,8 @@
 package web
 
 import (
+	"bytes"
+	"encoding/base64"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -9,6 +11,7 @@ import (
 
 	"github.com/matbar87/klikaros/internal/config"
 	"github.com/matbar87/klikaros/internal/modules"
+	"github.com/matbar87/klikaros/internal/panel"
 )
 
 // Ekran na GPIO dodaje się, zmienia i usuwa w konfiguratorze, a układ ma własny.
@@ -52,6 +55,31 @@ func TestScreensAPI(t *testing.T) {
 	s := r.s.Cfg.Get().Screens[0]
 	if s.Grid != "3x2" || s.Turn != 180 || s.Name != "Biurko" || !s.Seen || at(id, 5) != "core:date" {
 		t.Errorf("po zmianie: %+v", s)
+	}
+	// Obraz startowy: własny, w kopii ustawień, a potem znowu KlikarOS. Logo Ajazz tu nie pasuje.
+	own, _ := panel.LogoPNG("klikaros")
+	r.s.Engine.Open(id) // zwykle robi to pętla ekranów
+	logo := func(query string, b []byte) int {
+		q, _ := http.NewRequest("POST", r.url+"/api/logo?screen="+id+query, bytes.NewReader(b))
+		q.Header.Set("X-Ajazz", "1")
+		x, err := c.Do(q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		x.Body.Close()
+		return x.StatusCode
+	}
+	if a, b, d := logo("", []byte("nie")), logo("&name=ajazz", nil), logo("", nil); a != 400 || b != 400 || d != 400 {
+		t.Error("przyjęte złe logo", a, b, d)
+	}
+	if logo("", own) != 200 || r.s.Cfg.Get().Screens[0].Logo == "" {
+		t.Error("własne logo nie zapisane")
+	}
+	if b, err := r.s.Backup.Export(); err != nil || !bytes.Contains(b, []byte(base64.StdEncoding.EncodeToString(own))) {
+		t.Error("brak logo w kopii", err)
+	}
+	if logo("&name=klikaros", nil) != 200 || r.s.Cfg.Get().Screens[0].Logo != "" {
+		t.Error("nie wróciło logo KlikarOS")
 	}
 	r.call(c, "PUT", screen, map[string]any{"model": "ws35a"}, 200)
 	if s := r.s.Cfg.Get().Screens[0]; s.Seen {

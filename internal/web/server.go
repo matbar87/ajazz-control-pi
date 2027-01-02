@@ -15,6 +15,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"os"
 	"runtime/debug"
 	"slices"
 	"strconv"
@@ -242,8 +243,11 @@ func (s *Server) Handler() http.Handler {
 		static.ServeHTTP(w, r)
 	})
 	pub.HandleFunc("GET /manifest.json", s.manifest)
-	pub.HandleFunc("GET /logo.png", func(w http.ResponseWriter, _ *http.Request) {
-		b, _ := panel.LogoPNG("klikaros")
+	pub.HandleFunc("GET /logo.png", func(w http.ResponseWriter, r *http.Request) {
+		b := screens.Logo
+		if !r.URL.Query().Has("gpio") {
+			b, _ = panel.LogoPNG("klikaros")
+		}
 		w.Header().Set("Content-Type", "image/png")
 		w.Header().Set("Cache-Control", "no-cache")
 		_, _ = w.Write(b)
@@ -590,27 +594,51 @@ func (s *Server) private(m *http.ServeMux) {
 		}
 		return nil, e.Calibrate(q.Do, q.Key, config.Fit{q.X, q.Y, q.W, q.H})
 	})
+	m.HandleFunc("GET /api/logo", func(w http.ResponseWriter, r *http.Request) { // własny obraz startowy ekranu na GPIO
+		b, err := os.ReadFile(s.Screens.File)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "image/png")
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = w.Write(b)
+	})
 	post("/api/logo", func(r *http.Request) (any, error) {
 		e, err := s.screen(r)
 		if err != nil {
 			return nil, err
+		}
+		cfg := s.Cfg.Get()
+		at, ok := cfg.Of(e.ID)
+		if !ok {
+			return nil, errScreen
+		}
+		name := r.URL.Query().Get("name")
+		if name == "ajazz" && !at.Panel.OwnLogo {
+			return nil, errors.New(lang.T("ten panel ma nadal swoje logo"))
+		}
+		picture, err := io.ReadAll(io.LimitReader(r.Body, 2<<20))
+		if err != nil {
+			return nil, err
+		}
+		if at.Screen != nil && at.Screen.Kind == config.GPIO { // tu obraz pokazuje system, a nie sam ekran
+			if name == "klikaros" {
+				return nil, s.Screens.SetLogo(e.ID, nil)
+			} else if len(picture) == 0 {
+				return nil, errors.New(lang.T("to nie jest obrazek PNG"))
+			}
+			return nil, s.Screens.SetLogo(e.ID, picture)
 		}
 		end, err := s.beginLogo()
 		if err != nil {
 			return nil, err
 		}
 		defer end()
-		name := r.URL.Query().Get("name")
-		cfg := s.Cfg.Get()
-		if at, ok := cfg.Of(e.ID); name == "ajazz" && (!ok || !at.Panel.OwnLogo) {
-			return nil, errors.New(lang.T("ten panel ma nadal swoje logo"))
-		}
-		picture, err := io.ReadAll(io.LimitReader(r.Body, 2<<20))
-		if name != "" && err == nil {
-			picture, err = panel.LogoPNG(name)
-		}
-		if err != nil {
-			return nil, err
+		if name != "" {
+			if picture, err = panel.LogoPNG(name); err != nil {
+				return nil, err
+			}
 		}
 		err = e.SetLogo(picture)
 		if err == nil || e.View().Replug { // po niepotwierdzonym zapisie w panelu może być już nowe logo

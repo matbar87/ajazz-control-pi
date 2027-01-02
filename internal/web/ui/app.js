@@ -731,11 +731,12 @@ async function toPNG(file) {
     return await new Promise(ok => c.toBlob(ok, 'image/png'));
   } finally { URL.revokeObjectURL(url); }
 }
-// Logo startowe panelu: gotowe albo własny obrazek, który można przesunąć i powiększyć. Podgląd pokazuje go tak, jak widać przez klawisze.
+// Logo startowe: gotowe albo własny obrazek, który można przesunąć i powiększyć. Podgląd panelu Ajazz pokazuje go tak, jak widać przez klawisze,
+// a na ekranie na GPIO widać całość, bo tam obraz rysuje sam system.
 const KEYS03 = [[16, 21], [120, 21], [226, 21], [16, 127], [120, 127], [226, 127]];
 function logoCard() {
-  const W = 320, H = 240, box = h('section.card.bootcard');
-  if (view.replug) {
+  const me = usb(), gpio = me.kind === 'gpio', W = gpio ? me.w : 320, H = gpio ? me.h : 240, box = h('section.card.bootcard');
+  if (!gpio && view.replug) {
     put(box, h('h2', null, tr('Logo po włączeniu')), h('p.err', null, tr('Panel nie potwierdził zapisu. Wyjmij jego wtyczkę USB i włóż ponownie, a zobaczysz, czy logo się zmieniło. Do tego czasu klawisze pokazują stary obraz.')));
     return box;
   }
@@ -748,27 +749,28 @@ function logoCard() {
     const im = kind === 'own' ? own : ready[kind];
     g.fillStyle = '#000'; g.fillRect(0, 0, W, H); g.imageSmoothingQuality = 'high';
     if (!im) return;
-    if (kind !== 'own') return g.drawImage(im, 0, 0);
+    if (kind !== 'own') { const k = Math.min(W / im.width, H / im.height), w = im.width * k, t = im.height * k; return g.drawImage(im, (W - w) / 2, (H - t) / 2, w, t); }
     const k = scale(), w = im.width * k, t = im.height * k, keep = (v, over) => Math.min(Math.max(v, -Math.max(over, 0) / 2), Math.max(over, 0) / 2);
     x = keep(x, w - W); y = keep(y, t - H);
     g.drawImage(im, (W - w) / 2 + x, (H - t) / 2 + y, w, t);
   };
   const show = () => {
-    const g = view2.getContext('2d'), c = canvas(''); paint(c.getContext('2d'));
-    g.globalAlpha = 1; g.fillStyle = '#1b2024'; g.fillRect(0, 0, W, H); g.globalAlpha = .18; g.drawImage(c, 0, 0); g.globalAlpha = 1;
-    for (const [a, b] of KEYS03) g.drawImage(c, a, b, 76, 76, a, b, 76, 76);
+    const g = view2.getContext('2d'), c = canvas(''); paint(gpio ? g : c.getContext('2d'));
+    if (!gpio) {
+      g.globalAlpha = 1; g.fillStyle = '#1b2024'; g.fillRect(0, 0, W, H); g.globalAlpha = .18; g.drawImage(c, 0, 0); g.globalAlpha = 1;
+      for (const [a, b] of KEYS03) g.drawImage(c, a, b, 76, 76, a, b, 76, 76);
+    }
     view2.classList.toggle('own', kind === 'own'); tools.hidden = kind !== 'own';
     view2.setAttribute('aria-label', kind === 'own' ? tr('Podgląd własnego logo. Strzałki je przesuwają.') : tr('Podgląd logo KlikarOS'));
-    note.textContent = kind === 'own' ? tr('Przesuń obrazek palcem. Jasne pola to klawisze, a tego, co między nimi, nie będzie widać.') : '';
+    note.textContent = kind !== 'own' ? '' : gpio ? tr('Przesuń obrazek palcem. To, co wystaje poza ramkę, zostanie przycięte.') : tr('Przesuń obrazek palcem. Jasne pola to klawisze, a tego, co między nimi, nie będzie widać.');
     for (const b of choice.children) b.setAttribute('aria-pressed', String(b.value === kind));
   };
-  const pick = k => { kind = k; if (k === 'own' || ready[k]) return show(); const im = new Image(); im.onload = () => { ready[k] = im; show(); }; im.src = 'logo.png'; show(); };
+  const pick = k => { kind = k; if (k === 'own' || ready[k]) return show(); const im = new Image(); im.onload = () => { ready[k] = im; show(); }; im.src = gpio ? 'logo.png?gpio' : 'logo.png'; show(); };
   const choice = h('div.pair', { role: 'group', 'aria-label': tr('Które logo') }, [['klikaros', 'KlikarOS'], ['own', tr('Własny obrazek')]].map(([k, name]) => h('button.btn.small', { type: 'button', value: k, onclick: () => k === 'own' && (!own || kind === 'own') ? file.click() : pick(k) }, name)));
-  file.onchange = async () => {
-    const f = file.files[0]; file.value = ''; if (!f) return;
+  const load = async f => {
     const im = new Image(), url = URL.createObjectURL(f);
     try {
-      im.src = url; await im.decode().catch(() => { throw new Error(tr('Przeglądarka nie umie odczytać pliku ') + f.name); });
+      im.src = url; await im.decode().catch(() => { throw new Error(tr('Przeglądarka nie umie odczytać pliku ') + (f.name || '')); });
       // Zmniejszanie po połowie daje gładszy obraz niż jeden duży skok. SVG bez wymiarów zgłasza zero.
       let c = h('canvas'), w = im.naturalWidth || W, t = im.naturalHeight || H; const k = Math.min(1, 2048 / Math.max(w, t));
       c.width = Math.max(1, w * k); c.height = Math.max(1, t * k); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
@@ -780,6 +782,7 @@ function logoCard() {
       pick('own');
     } catch (e) { toast(e.message, true); } finally { URL.revokeObjectURL(url); }
   };
+  file.onchange = () => { const f = file.files[0]; file.value = ''; if (f) load(f); };
   let from = null;
   view2.onpointerdown = e => { if (kind === 'own') { from = [e.clientX, e.clientY, x, y]; view2.setPointerCapture(e.pointerId); } };
   view2.onpointermove = e => { if (!from) return; const k = W / view2.getBoundingClientRect().width; x = from[2] + (e.clientX - from[0]) * k; y = from[3] + (e.clientY - from[1]) * k; show(); };
@@ -792,17 +795,22 @@ function logoCard() {
       cfg.panel.ownLogo = true; draw(); // to samo mówi teraz karta
     }
   };
-  const save = act(tr('Zapisz w panelu'), 'main', async () => {
-    if (!confirm(tr('Zapisać to logo w panelu? Zastąpi obecne. Nie wyjmuj wtyczki, dopóki zapis się nie skończy.'))) return;
+  const save = act(gpio ? tr('Zapisz') : tr('Zapisz w panelu'), 'main', async () => {
+    if (!gpio && !confirm(tr('Zapisać to logo w panelu? Zastąpi obecne. Nie wyjmuj wtyczki, dopóki zapis się nie skończy.'))) return;
     let data = ''; const c = canvas('');
     if (kind === 'own') { paint(c.getContext('2d')); data = await new Promise(ok => c.toBlob(ok, 'image/png')); }
+    if (gpio) {
+      await api('POST', 'logo' + (kind === 'own' ? '' : '?name=' + kind), data); me.logo = kind === 'own' ? '1' : '';
+      return toast(me.on ? tr('Zapisano. Ekran pokaże teraz nowe logo.') : tr('Zapisano. Ekran pokaże je, gdy się włączy.'));
+    }
     await send(kind === 'own' ? '' : '?name=' + kind, data, tr('Zapisano. Nowe logo zobaczysz, gdy wyjmiesz i włożysz wtyczkę panelu.'));
   });
-  const back = cfg.panel.ownLogo && act(tr('Przywróć logo Ajazz'), 'small', async () => {
+  const back = !gpio && cfg.panel.ownLogo && act(tr('Przywróć logo Ajazz'), 'small', async () => {
     if (confirm(tr('Przywrócić w panelu logo Ajazz? Jest odtworzone według fabrycznego. Nie wyjmuj wtyczki, dopóki zapis się nie skończy.'))) await send('?name=ajazz', '', tr('Przywrócono. Logo Ajazz zobaczysz, gdy wyjmiesz i włożysz wtyczkę panelu.'));
   });
-  put(box, h('h2', null, tr('Logo po włączeniu')), h('p.dim', null, tr('Ten obraz panel pokazuje, zanim system się uruchomi. Jest zapisany w pamięci panelu.')), choice, view2, tools, note, file, h('div', null, save), back && h('div', null, back));
+  put(box, h('h2', null, tr('Logo po włączeniu')), h('p.dim', null, gpio ? tr('Ten obraz widać na ekranie przez chwilę, gdy system się uruchamia.') : tr('Ten obraz panel pokazuje, zanim system się uruchomi. Jest zapisany w pamięci panelu.')), choice, view2, tools, note, file, h('div', null, save), back && h('div', null, back));
   pick('klikaros');
+  if (gpio && me.logo) fetch('/api/' + at('logo')).then(x => x.ok && x.blob()).then(b => b && load(b)).catch(() => {});
   return box;
 }
 function uploadButton(done) {
@@ -1416,7 +1424,7 @@ function drawSystem() {
     h('div.f', null, h('button.btn.small', { type: 'button', onclick: () => { page = SAVER; sel = { t: 'k', i: 0 }; look = null; location.hash = '#uklad'; } }, tr('Ustaw wygaszacz')), h('small', null, tr('Zegar, pogoda i okładka po chwili bezczynności. Otworzy się w zakładce Układ.')))),
     h('section.card', null, h('h2', null, tr('Ustawianie bez telefonu')), h('div', null, act(tr('Ustaw klawisze na samym panelu'), 'small', () => api('POST', 'do', { entity: 'core:panel', do: 'setup' }), { disabled: !view.panel })),
     h('p.dim', null, cfg.shape.rounds ? tr('To samo otwiera przytrzymanie środkowego okrągłego przycisku przez 2 sekundy.') : tr('To samo otwiera przytrzymanie pustego klawisza przez 2 sekundy.'))),
-    view.logo && logoCard(),
+    (view.logo || me.kind === 'gpio') && logoCard(),
     h('section.card', null, h('h2', null, tr('Obraz na klawiszach')), ajazz && field(tr('Ułożenie'), select([['', tr('Na całym klawiszu, wyśrodkowany')], ['osobno', tr('Wyśrodkowany, bez lewego i dolnego brzegu')], ['stary', tr('Jak w wersji 1.3')]], p.fill || '', async v => { await saveImage({ fill: v }); fillBox(); }), tr('Gdyby na całym klawiszu obraz się rozsypał, wybierz drugą możliwość.')), sizeBox,
     ajazz && old,
     me.kind !== 'gpio' && field(tr('Obrót obrazków'), select([['', tr('Dobierz automatycznie')], [0, tr('Bez obrotu')], [90, '90°'], [180, '180°'], [270, '270°']], p.rotate ?? '', v => saveImage({ rotate: v === '' ? null : +v }))))];

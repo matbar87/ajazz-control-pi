@@ -70,6 +70,9 @@ images until it is unplugged, because `STP` would leave a black logo. The method
 the ajazz-sdk library, and has not been tested on an AKP03E yet. The ready pictures are in `internal/panel/logo/`; the Ajazz logo
 is redrawn from a photo of the factory one. A larger picture is cropped, and the file has at most 20 kB.
 
+A screen on GPIO has no logo of its own, so for 3 seconds after the start the system draws it (`internal/screens`): `logo.png` from the program or
+your `logo.png` from the data. The latter is also included in the settings backup.
+
 The AKP153 and AKP153E (`0300:1010`, `0300:3010`) use the same protocol, but count keys in columns from the right, and the images are larger:
 85 × 85 in the older revision, 95 × 95 in the newer one (82 × 82 on the small screens at the side). The data comes from the projects mirajazz
 and [opendeck-akp153](https://github.com/4ndv/opendeck-akp153) and has not been tested on a real panel.

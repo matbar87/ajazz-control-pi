@@ -116,3 +116,6 @@ func find(id string) (Model, bool) {
 
 // Supports mówi, czy ekran z ustawień jest na liście.
 func Supports(s *config.Screen) bool { _, ok := find(s.Model); return ok && s.Kind == config.GPIO }
+
+// Size zwraca wielkość obrazu modelu, gdy ekran leży; zero dla nieznanego.
+func Size(model string) image.Point { m, _ := find(model); return m.Size }

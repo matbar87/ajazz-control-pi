@@ -149,7 +149,7 @@ Panel o nazwie „Kuchnia” otwiera się pod `http://klikaros-kuchnia.local`, a
 - **Sceny** wykonują kilka poleceń naraz.
 - **Aplikacja na telefonie:** konfigurator można zainstalować z własną ikoną i otwierać na całym ekranie. *System → Aplikacja na telefonie* pokazuje kroki
   dla danej przeglądarki. Chrome wymaga jednorazowego dodania adresu panelu do wyjątków, bo panel nie używa HTTPS.
-- **Logo po włączeniu** w AKP03E rewizji 2 zmienisz w *System → Panel*: na KlikarOS albo własny obrazek. Potem możesz przywrócić logo Ajazz.
+- **Logo po włączeniu** w AKP03E rewizji 2 zmienisz w *System → Panel*: na KlikarOS albo własny obrazek. Potem możesz przywrócić logo Ajazz. Ekran na GPIO pokazuje przy starcie KlikarOS albo Twój obrazek.
 - **Kopia ustawień** zapisuje się do pliku. Są w niej też klucze urządzeń, hasła i dostęp do kont z modułów, więc przechowuj ją jak hasło.
 
 | Moduł | Co obsługuje | Czego wymaga |

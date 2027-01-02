@@ -4,9 +4,6 @@ import (
 	"bytes"
 	"embed"
 	"errors"
-	"image"
-	"image/draw"
-	"image/png"
 	"log"
 	"os"
 	"path/filepath"
@@ -14,9 +11,8 @@ import (
 	"sync"
 	"time"
 
-	xdraw "golang.org/x/image/draw"
-
 	"github.com/matbar87/klikaros/internal/lang"
+	"github.com/matbar87/klikaros/internal/render"
 )
 
 // Gotowe loga startowe, rozłożone na sześć klawiszy. Ajazz jest narysowany od nowa według zdjęcia fabrycznego,
@@ -39,29 +35,11 @@ const maxLogo = 20 << 10
 
 // logoImage przygotowuje obrazek PNG do zapisu: wypełnia nim ekran, a to, co wystaje, przycina.
 func (s *Screen) logoImage(b []byte) ([]byte, error) {
-	c, err := png.DecodeConfig(bytes.NewReader(b))
+	dst, err := render.Picture(b, s.Size, false)
 	if err != nil {
-		return nil, errors.New(lang.T("to nie jest obrazek PNG"))
+		return nil, err
 	}
-	if c.Width < 8 || c.Height < 8 || c.Width > 1024 || c.Height > 1024 {
-		return nil, errors.New(lang.T("obrazek musi mieć od 8 do 1024 pikseli"))
-	}
-	src, err := png.Decode(bytes.NewReader(b))
-	if err != nil {
-		return nil, errors.New(lang.T("obrazek PNG jest uszkodzony"))
-	}
-	all := image.Rectangle{Max: s.Size}
-	dst := image.NewRGBA(all)
-	draw.Draw(dst, all, image.Black, image.Point{}, draw.Src)
-	from := src.Bounds()
-	if from.Size() == s.Size {
-		draw.Draw(dst, all, src, from.Min, draw.Over)
-	} else {
-		w, h := min(c.Width, c.Height*s.Size.X/s.Size.Y), min(c.Height, c.Width*s.Size.Y/s.Size.X)
-		o := from.Min.Add(image.Pt((c.Width-w)/2, (c.Height-h)/2))
-		xdraw.CatmullRom.Scale(dst, all, src, image.Rectangle{Min: o, Max: o.Add(image.Pt(max(w, 1), max(h, 1)))}, draw.Over, nil)
-	}
-	jpg, _, err := s.encode(dst, all, maxLogo)
+	jpg, _, err := s.encode(dst, dst.Rect, maxLogo)
 	return jpg, err
 }
 

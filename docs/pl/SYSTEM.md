@@ -70,6 +70,9 @@ obrazków, aż do wyjęcia wtyczki, bo `STP` zostawiłoby czarne logo. Sposób p
 a na AKP03E nie był jeszcze sprawdzony. Gotowe obrazy są w `internal/panel/logo/`; logo Ajazz
 jest narysowane według zdjęcia fabrycznego. Większy obrazek jest przycinany, a plik ma najwyżej 20 kB.
 
+Ekran na GPIO nie ma własnego logo, więc przez 3 sekundy po starcie obraz rysuje system (`internal/screens`): `logo.png` z programu albo własny plik
+`logo.png` z danych. Ten drugi trafia też do kopii ustawień.
+
 AKP153 i AKP153E (`0300:1010`, `0300:3010`) mówią tym samym protokołem, ale liczą klawisze kolumnami od prawej, a obrazki są większe:
 85 × 85 w starszej rewizji, 95 × 95 w nowszej (82 × 82 na małych ekranikach z boku). Dane pochodzą z projektów mirajazz
 i [opendeck-akp153](https://github.com/4ndv/opendeck-akp153) i nie były sprawdzane na prawdziwym panelu.
