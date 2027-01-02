@@ -1,3 +1,7 @@
+2.4.2
+- Gdy karta pamięci przestanie działać, konfigurator od razu to pokaże i powie, co zrobić. Wcześniej system działał dalej, ale po cichu nie zapisywał zmian.
+- Dziennik pokazuje też błędy karty pamięci, więc łatwiej znaleźć przyczynę zawieszenia.
+
 2.4.1
 - System → Ikona na telefonie mówi po prostu, jak dodać ikonę panelu do ekranu głównego. Dodawanie adresu do wyjątków Chrome zniknęło, bo na Androidzie i tak nie dawało pełnego ekranu. Jeśli masz już taki wyjątek, możesz go wyłączyć.
 - Pytanie przed przywróceniem logo Ajazz jest krótsze.

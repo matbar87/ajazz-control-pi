@@ -1,3 +1,7 @@
+2.4.2
+- When the memory card stops working, the configurator shows it at once and says what to do. Before, the system kept running but silently did not save changes.
+- The log also shows memory card errors, so the cause of a freeze is easier to find.
+
 2.4.1
 - System → Icon on your phone simply says how to add the panel’s icon to the home screen. The step with Chrome exceptions is gone, because on Android it did not give a full screen anyway. If you already have such an exception, you can turn it off.
 - The question before restoring the Ajazz logo is shorter.

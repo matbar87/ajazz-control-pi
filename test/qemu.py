@@ -235,6 +235,10 @@ def podstawy(zero2=False):
     p.dev("/press?code=91&ms=0"); p.dev("/press?code=1&ms=60")
     print(p.sh("uname -r; uptime; free; ps -o pid,rss,args 2>/dev/null | grep -E 'ajazz|wpa' || ps | grep ajazz; date; mount | grep mmc; dmesg | grep -iE 'oops|panic|call trace|error' | head"))
     print("\n".join(l for l in p.sh("wget -qO- http://127.0.0.1/api/session; echo; cat /dev/vcs1").splitlines() if l.strip())[:900])
+    log = lambda: p.api("GET", "/api/log", raw=True).decode()
+    p.sh("echo '<3>mmc0: card 0001 removed' > /dev/kmsg"); p.wait("błąd karty w dzienniku", lambda: "card 0001 removed" in log(), 20); assert not p.api("GET", "/api/state")["cardFailed"]
+    p.sh("mount -o remount,ro /data; echo '<3>I/O error, dev mmcblk0, sector 1' > /dev/kmsg"); p.wait("konfigurator wie o awarii karty", lambda: p.api("GET", "/api/state")["cardFailed"], 20)
+    p.sh("mount -o remount,rw /data"); p.wait("karta znów działa", lambda: not p.api("GET", "/api/state")["cardFailed"], 20)
     p.off(); return p
 
 

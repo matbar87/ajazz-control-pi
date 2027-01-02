@@ -76,7 +76,7 @@ const modName = id => MODULE(id) === 'core' ? 'Panel' : (mods.find(m => m.id ===
 async function loadState() {
   const s = await api('GET', 'state'), rev = view && view.layout;
   if (layout && rev !== undefined && rev !== s.view.layout) await panelEdited();
-  view = s.view; ents = s.entities; byId = Object.fromEntries(ents.map(e => [e.id, e]));
+  view = s.view; view.cardFailed = s.cardFailed; ents = s.entities; byId = Object.fromEntries(ents.map(e => [e.id, e]));
   const now = s.modules || {};
   if (mods.length !== Object.keys(now).length || mods.some(m => !now[m.id])) mods = await api('GET', 'modules'); // coś doszło albo ubyło
   else for (const m of mods) Object.assign(m, { busy: false }, now[m.id]);
@@ -261,10 +261,12 @@ function draw() {
   const old = document.querySelector('.pane'), top = old ? old.scrollTop : 0;
   const dot = h('span.dot', { 'aria-hidden': 'true' }), st = h('span');
   live.push(() => { dot.className = 'dot' + (view.panel && !lost ? ' on' : ''); st.textContent = lost ? tr('Brak połączenia z panelem') : view.replug ? tr('Wyjmij i włóż wtyczkę panelu') : view.panel ? tr('Panel podłączony') : view.stuck ? tr('Panel zawieszony') : tr('Panel odłączony'); });
+  const cardBar = h('div.locked.cardbar', { role: 'alert' }, h('span', null, tr('Karta pamięci przestała działać, więc nic się teraz nie zapisuje. Odłącz zasilacz Raspberry Pi na 10 sekund i podłącz go ponownie.')), h('p.hint', null, tr('Jeśli to się powtarza, użyj mocniejszego zasilacza i innego kabla. Gdy to nie pomoże, wymień kartę.')));
+  live.push(() => { cardBar.hidden = !view.cardFailed; });
   const main = { uklad: drawLayout, urzadzenia: drawDevices, sklep: drawShop, system: drawSystem }[tab]();
   put(app, h('header', null, h('b', null, h('img', { src: 'icon.svg', alt: '', width: 32, height: 32 }), 'KlikarOS' + (cfg.home.name ? ' · ' + cfg.home.name : '')),
     h('nav', { 'aria-label': tr('Główna') }, TABS.map(t => h('a', { href: '#' + t[0], 'aria-current': t[0] === tab ? 'page' : undefined }, t[1]))),
-    h('span.st', null, dot, st)), tab !== 'system' && screenBar(), main);
+    h('span.st', null, dot, st)), cardBar, tab !== 'system' && screenBar(), main);
   for (const f of live) f();
   const pane = document.querySelector('.pane'); if (pane) pane.scrollTop = top;
 }

@@ -455,5 +455,7 @@
  "nie ma takiego logo": "there is no such logo",
  "system zaraz uruchomi się ponownie": "the system is about to restart",
  "ten panel ma nadal swoje logo": "this panel still has its own logo",
- "ekran: obraz startowy: %v": "screen: start picture: %v"
+ "ekran: obraz startowy: %v": "screen: start picture: %v",
+ "karta pamięci nie działa: %v": "the memory card does not work: %v",
+ "karta pamięci znów działa": "the memory card works again"
 }

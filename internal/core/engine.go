@@ -1032,6 +1032,13 @@ func (e *Engine) Stuck(on bool) {
 	}
 }
 
+// Notify każe otwartym konfiguratorom odczytać stan od nowa.
+func (e *Engine) Notify() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.touch()
+}
+
 // Attach przejmuje panel i obsługuje jego zdarzenia, dopóki jest podłączony.
 func (e *Engine) Attach(p panel.Device) {
 	e.mu.Lock()

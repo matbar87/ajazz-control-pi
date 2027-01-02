@@ -60,6 +60,7 @@ type Server struct {
 	Secured   func()                      // po ustawieniu hasła do konfiguratora
 	CardPass  string                      // hasło z pliku na karcie, gdy panel nie może pokazać kodu
 	Stats     *stats.Log                  // zużycie Raspberry Pi; nil, gdy nikt nie mierzy
+	Card      *stats.Card                 // stan karty pamięci; nil, gdy nikt nie pilnuje
 	Diagnosis func() (why, report string) // opis problemu z panelem
 	Console   func(string)                // wypis na podłączony monitor
 	Failed    string                      // wersja, która się nie sprawdziła i została wycofana
@@ -417,7 +418,7 @@ func (s *Server) private(m *http.ServeMux) {
 		if err != nil {
 			return nil, err
 		}
-		return map[string]any{"view": e.View(), "entities": e.Entities(), "modules": s.Modules.States()}, nil
+		return map[string]any{"view": e.View(), "entities": e.Entities(), "modules": s.Modules.States(), "cardFailed": s.Card != nil && s.Card.Broken()}, nil
 	})
 	get("/api/config", func(r *http.Request) (any, error) {
 		c := s.Cfg.Get()

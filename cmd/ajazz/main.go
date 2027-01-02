@@ -117,7 +117,12 @@ func run(data, bootDir string, port int, pi bool, logs *ring) error {
 	h := &health{data: data, boot: boot, engine: engine, port: port}
 	use := stats.New(data)
 	go use.Run(ctx)
-	srv := &web.Server{Version: version, Stats: use, Home: hm, Screens: scr, Cfg: cfg, Engine: engine, Modules: mgr, Boards: boards, Client: upd, Boot: boot,
+	sd := stats.NewCard(data)
+	sd.OnChange = engine.Notify
+	if pi {
+		go sd.Run(ctx)
+	}
+	srv := &web.Server{Version: version, Stats: use, Card: sd, Home: hm, Screens: scr, Cfg: cfg, Engine: engine, Modules: mgr, Boards: boards, Client: upd, Boot: boot,
 		Backup: &web.Backup{Cfg: cfg, Modules: mgr, Logo: scr.File}, Log: logs.String, Takeover: take.set, Console: console, Prepare: h.remember, Failed: h.failed(),
 		Restart: func() {
 			mgr.StopAll()

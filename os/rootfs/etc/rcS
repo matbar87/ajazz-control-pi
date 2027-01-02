@@ -26,5 +26,6 @@ mount -t vfat -o ro,noatime,errors=continue /dev/mmcblk0p1 /boot || echo "Nie wi
 if ! mount -t ext4 -o noatime,errors=remount-ro /dev/mmcblk0p2 /data; then
   echo "Nie widzę partycji z ustawieniami. Zmiany znikną po wyłączeniu zasilania."
   mount -t tmpfs -o mode=700,size=16m tmpfs /data
+  : >/run/bez-karty # konfigurator o tym powie
 fi
 exit 0
