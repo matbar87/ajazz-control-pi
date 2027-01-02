@@ -125,6 +125,7 @@ uprawnień administratora (porty 443 i 123), QEMU oraz wydań 1.0.0 i 1.0.1 zbud
 | `panika`, `petla`, `slepa` | wycofanie wersji, która nie startuje, ciągle pada albo nie widzi panelu |
 | `bluetooth` | sterowniki ładowane na żądanie i odbiór ogłoszenia czujnika |
 | `zasilanie` | odcięcie prądu podczas zapisu ustawień i pobierania aktualizacji |
+| `bezdanych` | nieczytelna partycja z ustawieniami: system wstaje, a konfigurator o tym mówi |
 
 Emulator nie ma układu Wi-Fi i Bluetooth z Raspberry Pi ani jego programu startowego. Nie mierzy też prawdziwej szybkości.
 

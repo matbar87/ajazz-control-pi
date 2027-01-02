@@ -242,6 +242,14 @@ def podstawy(zero2=False):
     p.off(); return p
 
 
+def bezdanych():
+    """Partycja z ustawieniami jest nieczytelna: system i tak wstaje, a konfigurator o tym mówi."""
+    p = Pi("bezdanych")
+    with open(p.card, "r+b") as f: f.seek(446 + 16 + 8); start = int.from_bytes(f.read(4), "little"); f.seek(start * 512); f.write(b"\0" * 65536)
+    p.boot(); p.up(); p.wait("panel podłączony", lambda: p.api("GET", "/api/session") and p.screen()["shows"] > 0 and all(p.screen()["keys"]), 40); p.login()
+    assert p.api("GET", "/api/state")["cardFailed"]; p.off()
+
+
 def zero2():
     """To samo na Raspberry Pi Zero 2 W (jądro v7) i starszym panelu bez zdarzeń puszczenia."""
     podstawy(True)
@@ -383,7 +391,7 @@ def bluetooth():
     p.api("POST", "/api/modules/proba/enable", {"on": False}); time.sleep(2); p.off()
 
 
-ALL = {f.__name__: f for f in (podstawy, zero2, aktualizacja, panika, petla, slepa, zasilanie, wifi, bezpanelu, slepawifi, wifitxt, gpio, bluetooth)}
+ALL = {f.__name__: f for f in (podstawy, zero2, bezdanych, aktualizacja, panika, petla, slepa, zasilanie, wifi, bezpanelu, slepawifi, wifitxt, gpio, bluetooth)}
 if __name__ == "__main__":
     if len(sys.argv) < 2: raise SystemExit("\n".join(f"{n:12} {(f.__doc__ or '').strip()}" for n, f in ALL.items()))
     hub()

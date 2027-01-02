@@ -125,6 +125,7 @@ administrator rights (ports 443 and 123), QEMU, and releases 1.0.0 and 1.0.1 bui
 | `panika`, `petla`, `slepa` | rolling back a version that doesn't boot, keeps crashing or can't see the panel |
 | `bluetooth` | drivers loaded on demand and receiving a sensor's advertisement |
 | `zasilanie` | a power cut while saving settings and downloading an update |
+| `bezdanych` | an unreadable settings partition: the system still starts and the configurator says so |
 
 The emulator has no Raspberry Pi Wi-Fi or Bluetooth chip and no Raspberry Pi bootloader. It does not measure real speed either.
 
