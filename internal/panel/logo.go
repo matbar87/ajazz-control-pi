@@ -20,7 +20,7 @@ import (
 )
 
 // Gotowe loga startowe, rozłożone na sześć klawiszy. Ajazz jest narysowany od nowa według zdjęcia fabrycznego,
-// bo panel nie pozwala go odczytać.
+// bo panel nie pozwala go odczytać. To znak towarowy tej firmy: służy tylko do cofnięcia zmiany i nie obejmuje go licencja projektu.
 //
 //go:embed logo/*.png
 var logos embed.FS

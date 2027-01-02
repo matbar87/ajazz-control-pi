@@ -382,6 +382,7 @@ func (m *Manager) Add(s *config.Screen, from string) error {
 	s.ID = config.NewID()
 	return m.Cfg.Update(func(c *config.Config) error {
 		s.Panel = c.Panel
+		s.Panel.OwnLogo = false // to inne urządzenie, ma swoje logo
 		s.Panel.Fill, s.Panel.IconSize, s.Panel.ImageSize, s.Panel.Rotate = "", 0, 0, nil
 		s.Panel.ShiftX, s.Panel.ShiftY, s.Panel.KeyFit = 0, 0, [config.Keys]config.Fit{}
 		s.Layout = config.NewLayout(s.Shape())

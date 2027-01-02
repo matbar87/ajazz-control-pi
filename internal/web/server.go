@@ -242,12 +242,8 @@ func (s *Server) Handler() http.Handler {
 		static.ServeHTTP(w, r)
 	})
 	pub.HandleFunc("GET /manifest.json", s.manifest)
-	pub.HandleFunc("GET /logo/{name}", func(w http.ResponseWriter, r *http.Request) {
-		b, err := panel.LogoPNG(strings.TrimSuffix(r.PathValue("name"), ".png"))
-		if err != nil {
-			http.NotFound(w, r)
-			return
-		}
+	pub.HandleFunc("GET /logo.png", func(w http.ResponseWriter, _ *http.Request) {
+		b, _ := panel.LogoPNG("klikaros")
 		w.Header().Set("Content-Type", "image/png")
 		w.Header().Set("Cache-Control", "no-cache")
 		_, _ = w.Write(b)
@@ -513,6 +509,7 @@ func (s *Server) private(m *http.ServeMux) {
 			if sent.Brightness == nil {
 				p.Brightness = at.Panel.Brightness
 			}
+			p.OwnLogo = at.Panel.OwnLogo
 			*at.Panel = p
 			return nil
 		}); err != nil {
@@ -603,14 +600,30 @@ func (s *Server) private(m *http.ServeMux) {
 			return nil, err
 		}
 		defer end()
+		name := r.URL.Query().Get("name")
+		cfg := s.Cfg.Get()
+		if at, ok := cfg.Of(e.ID); name == "ajazz" && (!ok || !at.Panel.OwnLogo) {
+			return nil, errors.New(lang.T("ten panel ma nadal swoje logo"))
+		}
 		picture, err := io.ReadAll(io.LimitReader(r.Body, 2<<20))
-		if name := r.URL.Query().Get("name"); name != "" && err == nil {
+		if name != "" && err == nil {
 			picture, err = panel.LogoPNG(name)
 		}
 		if err != nil {
 			return nil, err
 		}
-		return nil, e.SetLogo(picture)
+		err = e.SetLogo(picture)
+		if err == nil || e.View().Replug { // po niepotwierdzonym zapisie w panelu może być już nowe logo
+			if err := s.Cfg.Update(func(c *config.Config) error {
+				if at, ok := c.Of(e.ID); ok {
+					at.Panel.OwnLogo = name != "ajazz" || err != nil
+				}
+				return nil
+			}); err != nil {
+				log.Print(err)
+			}
+		}
+		return nil, err
 	})
 	post("/api/input", func(r *http.Request) (any, error) {
 		var q struct {

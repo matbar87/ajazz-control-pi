@@ -11,4 +11,8 @@ KlikarOS is an independent project. It is not made, endorsed or supported by Aja
 or by any manufacturer whose devices it works with. Product names and trademarks
 belong to their owners and are used only to describe compatibility.
 
+The file internal/panel/logo/ajazz.png shows the logo of Ajazz. It is a trademark of its
+owner, is not covered by the license of KlikarOS, and is used only to restore the logo of
+a panel whose owner has changed it.
+
 Licenses of third-party components are listed in docs/LICENSES.md.

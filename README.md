@@ -147,7 +147,7 @@ A panel named "Kitchen" opens at `http://klikaros-kitchen.local`, and `http://kl
 - **Scenes** run several commands at once.
 - **App on your phone:** the configurator can be installed with its own icon and opened full screen. *System → App on your phone* shows the steps
   for your browser. Chrome needs the address of the panel added to its exceptions once, because the panel does not use HTTPS.
-- **The logo at power-on** of an AKP03E revision 2 can be changed in *System → Panel*: to KlikarOS, your own picture, or back to Ajazz.
+- **The logo at power-on** of an AKP03E revision 2 can be changed in *System → Panel*: to KlikarOS or your own picture. Later you can restore the Ajazz logo.
 - **Settings backup** is saved to a file. It also contains device keys, passwords and access to accounts from modules, so treat it like a password.
 
 | Module | What it supports | What it requires |
@@ -231,3 +231,4 @@ Created by **Mateusz Barniak** · [barniak.net](https://barniak.net/) · [mateus
 Available under the [Apache License 2.0](LICENSE). You may use, change and share it, also commercially, as long as you keep the information about the author
 from the [`NOTICE`](NOTICE) file. The image also contains [components by other authors](docs/LICENSES.md).
 Product names belong to their owners and are used only to describe compatibility.
+The Ajazz logo is a trademark of Ajazz and is not covered by this licence. The system uses it only to restore the logo of a panel whose owner has changed it.

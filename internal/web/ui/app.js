@@ -758,12 +758,12 @@ function logoCard() {
     g.globalAlpha = 1; g.fillStyle = '#1b2024'; g.fillRect(0, 0, W, H); g.globalAlpha = .18; g.drawImage(c, 0, 0); g.globalAlpha = 1;
     for (const [a, b] of KEYS03) g.drawImage(c, a, b, 76, 76, a, b, 76, 76);
     view2.classList.toggle('own', kind === 'own'); tools.hidden = kind !== 'own';
-    view2.setAttribute('aria-label', kind === 'own' ? tr('Podgląd własnego logo. Strzałki je przesuwają.') : tr`Podgląd logo ${kind === 'ajazz' ? 'Ajazz' : 'KlikarOS'}`);
-    note.textContent = kind === 'own' ? tr('Przesuń obrazek palcem. Jasne pola to klawisze, a tego, co między nimi, nie będzie widać.') : kind === 'ajazz' ? tr('Narysowane od nowa według fabrycznego, bo panel nie pozwala odczytać oryginału.') : '';
+    view2.setAttribute('aria-label', kind === 'own' ? tr('Podgląd własnego logo. Strzałki je przesuwają.') : tr('Podgląd logo KlikarOS'));
+    note.textContent = kind === 'own' ? tr('Przesuń obrazek palcem. Jasne pola to klawisze, a tego, co między nimi, nie będzie widać.') : '';
     for (const b of choice.children) b.setAttribute('aria-pressed', String(b.value === kind));
   };
-  const pick = k => { kind = k; if (k === 'own' || ready[k]) return show(); const im = new Image(); im.onload = () => { ready[k] = im; show(); }; im.src = 'logo/' + k + '.png'; show(); };
-  const choice = h('div.pair', { role: 'group', 'aria-label': tr('Które logo') }, [['klikaros', 'KlikarOS'], ['ajazz', 'Ajazz'], ['own', tr('Własny obrazek')]].map(([k, name]) => h('button.btn.small', { type: 'button', value: k, onclick: () => k === 'own' && (!own || kind === 'own') ? file.click() : pick(k) }, name)));
+  const pick = k => { kind = k; if (k === 'own' || ready[k]) return show(); const im = new Image(); im.onload = () => { ready[k] = im; show(); }; im.src = 'logo.png'; show(); };
+  const choice = h('div.pair', { role: 'group', 'aria-label': tr('Które logo') }, [['klikaros', 'KlikarOS'], ['own', tr('Własny obrazek')]].map(([k, name]) => h('button.btn.small', { type: 'button', value: k, onclick: () => k === 'own' && (!own || kind === 'own') ? file.click() : pick(k) }, name)));
   file.onchange = async () => {
     const f = file.files[0]; file.value = ''; if (!f) return;
     const im = new Image(), url = URL.createObjectURL(f);
@@ -785,17 +785,23 @@ function logoCard() {
   view2.onpointermove = e => { if (!from) return; const k = W / view2.getBoundingClientRect().width; x = from[2] + (e.clientX - from[0]) * k; y = from[3] + (e.clientY - from[1]) * k; show(); };
   view2.onpointerup = view2.onpointercancel = () => { from = null; };
   view2.onkeydown = e => { const d = { ArrowLeft: [-4, 0], ArrowRight: [4, 0], ArrowUp: [0, -4], ArrowDown: [0, 4] }[e.key]; if (d && kind === 'own') { e.preventDefault(); x += d[0]; y += d[1]; show(); } };
+  const send = async (query, data, done) => {
+    try { await api('POST', 'logo' + query, data); cfg.panel.ownLogo = query !== '?name=ajazz'; if (document.querySelector('.bootcard')) draw(); toast(done); } catch (e) {
+      await loadState().catch(() => {});
+      if (!view.replug || !document.querySelector('.bootcard')) throw e; // ktoś mógł przejść do innego działu
+      cfg.panel.ownLogo = true; draw(); // to samo mówi teraz karta
+    }
+  };
   const save = act(tr('Zapisz w panelu'), 'main', async () => {
     if (!confirm(tr('Zapisać to logo w panelu? Zastąpi obecne. Nie wyjmuj wtyczki, dopóki zapis się nie skończy.'))) return;
     let data = ''; const c = canvas('');
     if (kind === 'own') { paint(c.getContext('2d')); data = await new Promise(ok => c.toBlob(ok, 'image/png')); }
-    try { await api('POST', 'logo' + (kind === 'own' ? '' : '?name=' + kind), data); toast(tr('Zapisano. Nowe logo zobaczysz, gdy wyjmiesz i włożysz wtyczkę panelu.')); } catch (e) {
-      await loadState().catch(() => {});
-      if (!view.replug || !document.querySelector('.bootcard')) throw e; // ktoś mógł przejść do innego działu
-      draw(); // to samo mówi teraz karta
-    }
+    await send(kind === 'own' ? '' : '?name=' + kind, data, tr('Zapisano. Nowe logo zobaczysz, gdy wyjmiesz i włożysz wtyczkę panelu.'));
   });
-  put(box, h('h2', null, tr('Logo po włączeniu')), h('p.dim', null, tr('Ten obraz panel pokazuje, zanim system się uruchomi. Jest zapisany w pamięci panelu.')), choice, view2, tools, note, file, h('div', null, save));
+  const back = cfg.panel.ownLogo && act(tr('Przywróć logo Ajazz'), 'small', async () => {
+    if (confirm(tr('Przywrócić w panelu logo Ajazz? Jest odtworzone według fabrycznego. Nie wyjmuj wtyczki, dopóki zapis się nie skończy.'))) await send('?name=ajazz', '', tr('Przywrócono. Logo Ajazz zobaczysz, gdy wyjmiesz i włożysz wtyczkę panelu.'));
+  });
+  put(box, h('h2', null, tr('Logo po włączeniu')), h('p.dim', null, tr('Ten obraz panel pokazuje, zanim system się uruchomi. Jest zapisany w pamięci panelu.')), choice, view2, tools, note, file, h('div', null, save), back && h('div', null, back));
   pick('klikaros');
   return box;
 }

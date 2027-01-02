@@ -633,12 +633,14 @@ export default {
  "Powiększenie": "Zoom",
  "Plik z logo": "Logo file",
  "Podgląd własnego logo. Strzałki je przesuwają.": "Preview of your logo. Arrow keys move it.",
- "Podgląd logo {1}": "Preview of the {1} logo",
  "Przesuń obrazek palcem. Jasne pola to klawisze, a tego, co między nimi, nie będzie widać.": "Drag the picture to move it. The bright fields are the keys; what lies between them will not be visible.",
- "Narysowane od nowa według fabrycznego, bo panel nie pozwala odczytać oryginału.": "Redrawn after the factory one, because the panel does not let anyone read the original.",
  "Które logo": "Which logo",
  "Własny obrazek": "Your picture",
  "Zapisz w panelu": "Save in the panel",
  "Zapisać to logo w panelu? Zastąpi obecne. Nie wyjmuj wtyczki, dopóki zapis się nie skończy.": "Save this logo in the panel? It replaces the current one. Do not unplug the panel until it is saved.",
- "Ten obraz panel pokazuje, zanim system się uruchomi. Jest zapisany w pamięci panelu.": "The panel shows this picture until the system starts. It is stored in the memory of the panel."
+ "Ten obraz panel pokazuje, zanim system się uruchomi. Jest zapisany w pamięci panelu.": "The panel shows this picture until the system starts. It is stored in the memory of the panel.",
+ "Podgląd logo KlikarOS": "Preview of the KlikarOS logo",
+ "Przywróć logo Ajazz": "Restore the Ajazz logo",
+ "Przywrócić w panelu logo Ajazz? Jest odtworzone według fabrycznego. Nie wyjmuj wtyczki, dopóki zapis się nie skończy.": "Restore the Ajazz logo in the panel? It is recreated after the factory one. Do not unplug the panel until it is saved.",
+ "Przywrócono. Logo Ajazz zobaczysz, gdy wyjmiesz i włożysz wtyczkę panelu.": "Restored. You will see the Ajazz logo when you unplug the panel and plug it in again."
 };

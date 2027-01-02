@@ -149,7 +149,7 @@ Panel o nazwie „Kuchnia” otwiera się pod `http://klikaros-kuchnia.local`, a
 - **Sceny** wykonują kilka poleceń naraz.
 - **Aplikacja na telefonie:** konfigurator można zainstalować z własną ikoną i otwierać na całym ekranie. *System → Aplikacja na telefonie* pokazuje kroki
   dla danej przeglądarki. Chrome wymaga jednorazowego dodania adresu panelu do wyjątków, bo panel nie używa HTTPS.
-- **Logo po włączeniu** w AKP03E rewizji 2 zmienisz w *System → Panel*: na KlikarOS, własny obrazek albo z powrotem na Ajazz.
+- **Logo po włączeniu** w AKP03E rewizji 2 zmienisz w *System → Panel*: na KlikarOS albo własny obrazek. Potem możesz przywrócić logo Ajazz.
 - **Kopia ustawień** zapisuje się do pliku. Są w niej też klucze urządzeń, hasła i dostęp do kont z modułów, więc przechowuj ją jak hasło.
 
 | Moduł | Co obsługuje | Czego wymaga |
@@ -234,3 +234,4 @@ Autor: **Mateusz Barniak** · [barniak.net](https://barniak.net/) · [mateusz@ba
 Całość jest na licencji [Apache 2.0](LICENSE). Możesz jej używać, zmieniać ją i rozpowszechniać, także komercyjnie, pod warunkiem że zachowasz
 informację o autorze z pliku [`NOTICE`](NOTICE). Obraz zawiera też [składniki innych autorów](docs/pl/LICENCJE.md).
 Nazwy produktów należą do ich właścicieli i służą tylko do opisania zgodności.
+Logo Ajazz jest znakiem towarowym firmy Ajazz i nie obejmuje go ta licencja. System używa go tylko do przywrócenia logo w panelu, w którym właściciel je zmienił.

@@ -867,19 +867,37 @@ func TestApp(t *testing.T) {
 			t.Errorf("%s: %s %v", i.Src, got, err)
 		}
 	}
-	for _, n := range []string{"klikaros", "ajazz"} {
-		if c, err := png.DecodeConfig(get("/logo/" + n + ".png").Body); err != nil || c.Width != 320 || c.Height != 240 {
-			t.Errorf("logo %s %+v %v", n, c, err)
-		}
-	}
-	if x := get("/logo/inne.png"); x.StatusCode != 404 {
-		t.Errorf("nieznane logo: %d", x.StatusCode)
+	if c, err := png.DecodeConfig(get("/logo.png").Body); err != nil || c.Width != 320 || c.Height != 240 {
+		t.Errorf("logo %+v %v", c, err)
 	}
 	c := browser()
 	r.call(c, "POST", "/api/logo", nil, 401)
 	r.call(c, "POST", "/api/code", nil, 200)
 	r.call(c, "POST", "/api/password", map[string]string{"code": r.shown(), "password": "długiehasło"}, 200)
 	r.call(c, "POST", "/api/logo", nil, 400) // nie ma panelu
+
+	// Logo Ajazz można tylko przywrócić, a o tym, czy jest co przywracać, decyduje zapis, nie przeglądarka.
+	own := func(v bool) {
+		if err := r.s.Cfg.Update(func(c *config.Config) error { c.Panel.OwnLogo = v; return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if m := r.call(c, "POST", "/api/logo?name=ajazz", nil, 400); !strings.Contains(fmt.Sprint(m), "nadal swoje") {
+		t.Error(m)
+	}
+	r.call(c, "PUT", "/api/panel", map[string]any{"ownLogo": true}, 200)
+	if r.s.Cfg.Get().Panel.OwnLogo {
+		t.Error("przeglądarka zmieniła znacznik logo")
+	}
+	own(true)
+	if m := r.call(c, "POST", "/api/logo?name=ajazz", nil, 400); strings.Contains(fmt.Sprint(m), "nadal swoje") {
+		t.Error(m)
+	}
+	r.call(c, "PUT", "/api/panel", map[string]any{"sleepMin": 5}, 200)
+	if !r.s.Cfg.Get().Panel.OwnLogo { // zapis się nie zaczął, więc nic się nie zmieniło
+		t.Error("zniknął znacznik logo")
+	}
+	own(false)
 
 	// Zapis logo i ponowne uruchomienie wykluczają się nawzajem.
 	end, err := r.s.beginLogo()

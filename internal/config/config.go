@@ -108,7 +108,8 @@ type Panel struct {
 	KeyFit     [Keys]Fit `json:"window,omitzero"`     // z kalibracji, dla każdego klawisza osobno; keyFit i fit z 1.4.3 i 1.4.4 liczyły się od innych okienek
 	ImageSize  int       `json:"imageSize,omitempty"` // wielkość obrazka przy FillOld i na innych rewizjach; 0 = dobierz
 	Rotate     *int      `json:"rotate,omitempty"`
-	Theme      string    `json:"theme,omitempty"` // motyw ikon
+	Theme      string    `json:"theme,omitempty"`   // motyw ikon
+	OwnLogo    bool      `json:"ownLogo,omitempty"` // logo startowe panelu zostało zmienione i można przywrócić logo Ajazz
 }
 
 // CodeLen to liczba klawiszy, które odblokowują panel.

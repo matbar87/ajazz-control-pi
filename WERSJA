@@ -1,6 +1,6 @@
 2.4.0
 - Konfigurator można zainstalować jako aplikację z własną ikoną, otwieraną na całym ekranie. Kroki dla swojego telefonu znajdziesz w System → Aplikacja na telefonie.
-- Logo, które panel pokazuje po włączeniu, można zmienić: System → Panel → Logo po włączeniu. Do wyboru jest KlikarOS, dowolny własny obrazek i powrót do logo Ajazz. Działa w AKP03E rewizji 2.
+- Logo, które panel pokazuje po włączeniu, można zmienić: System → Panel → Logo po włączeniu. Do wyboru jest KlikarOS i dowolny własny obrazek, a po zmianie można przywrócić logo Ajazz. Działa w AKP03E rewizji 2.
 - Ikona zmniejsza się tylko wtedy, gdy nazwa naprawdę potrzebuje dwóch wierszy. Nazwa, która mieści się w jednym, stoi jak dawniej pod dużą ikoną.
 - Długie słowa przenoszą się w lepszym miejscu, na przykład „Pralko-suszarka”.
 
