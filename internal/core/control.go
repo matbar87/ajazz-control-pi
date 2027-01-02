@@ -66,6 +66,8 @@ type control struct {
 	entity string
 	page   int
 	up     *control // ekran urządzenia, z którego otwarto jedno z jego ustawień
+	hint   int      // klawisz, który mówi teraz, czym kręcić; liczony od 1
+	hintTo time.Time
 }
 
 // Napisy w tych listach tłumaczą się dopiero przy rysowaniu, bo listy powstają, zanim wiadomo, jaki jest język.
@@ -525,9 +527,27 @@ func (e *Engine) controlGrid() (out []tile, pages int) {
 		if own[i] && c.page == 0 {
 			y, _ := e.entity(knobs[i].entity)
 			out[i] = e.knobTile(&y, knobs[i].what)
+			if c.hint == i+1 && time.Now().Before(c.hintTo) {
+				out[i].look = render.Look{State: "on", Text: lang.T(knobHints[i])}
+			}
+			out[i].do = func() { e.hint(c, i) }
 		}
 	}
 	return
+}
+
+// Nad pokrętłami nie ma ekraników, więc naciśnięty klawisz mówi, które z nich zmienia to, co pokazuje.
+var knobHints = [config.Knobs]string{"Kręć lewym pokrętłem", "Kręć dużym pokrętłem", "Kręć prawym pokrętłem"}
+
+const hintTime = 3 * time.Second
+
+func (e *Engine) hint(c *control, i int) {
+	c.hint, c.hintTo = i+1, time.Now().Add(hintTime)
+	time.AfterFunc(hintTime, func() {
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		e.touch()
+	})
 }
 
 // controlInput obsługuje panel na ekranie sterowania; wymaga trzymania mu.
@@ -557,6 +577,7 @@ func (e *Engine) controlInput(ev panel.Event) {
 	}
 	switch {
 	case ev.Kind == panel.Turn:
+		c.hint = 0
 		if x, ok := e.entity(c.entity); ok && !e.dead(&x) {
 			if knobs, own := e.knobs(&x); knobs[ev.Index].what != "" {
 				seen := c.page == 0 && (own[ev.Index] || knobs[ev.Index] == knobs[big])

@@ -1,0 +1,14 @@
+{
+  "id": "tasks",
+  "name": "Codzienne zadania",
+  "version": "1.0.0",
+  "api": 13,
+  "icon": "check",
+  "description": "Leki, zęby, pies: naciskasz po zrobieniu, a rano lista zaczyna się od nowa.",
+  "about": "Każde zadanie to klawisz, który po naciśnięciu robi się zielony. O północy wszystko wraca do zrobienia. Panel liczy, ile zostało i ile dni z rzędu zadanie było zrobione.",
+  "needs": "Niczego poza listą zadań.",
+  "permissions": {},
+  "settings": [
+    { "id": "tasks", "type": "list", "label": "Zadania", "help": "Puste dni znaczą codziennie. O podanej godzinie panel przypomni, jeśli zadanie nie jest jeszcze zrobione.", "columns": [{ "label": "Zadanie", "hint": "Leki", "suggest": true }, { "label": "Dni", "hint": "codziennie", "suggest": true }, { "label": "Przypomnij o", "hint": "20:00" }] }
+  ]
+}

@@ -29,6 +29,7 @@ type message struct {
 	Gone    []string    `json:"gone,omitempty"` // moduły, których już nie ma
 	Alert   *core.Alert `json:"alert,omitempty"`
 	Hush    bool        `json:"hush,omitempty"`
+	Seen    string      `json:"seen,omitempty"`    // ktoś nacisnął migający klawisz tego urządzenia
 	Modules []string    `json:"modules,omitempty"` // zawsze z „core”, żeby pusta lista też doszła; wszystkie włączone, także te, które jeszcze nie ruszyły; idzie na początku połączenia
 	Do      string      `json:"do,omitempty"`      // update, copy, unlink
 	To      string      `json:"to,omitempty"`      // ekran dla copy
@@ -55,6 +56,7 @@ type command struct {
 	Level  string   `json:"level,omitempty"`
 	To     *float64 `json:"to,omitempty"`
 	Hush   bool     `json:"hush,omitempty"`
+	Seen   string   `json:"seen,omitempty"`
 	Error  *string  `json:"error,omitempty"` // nie udała się aktualizacja
 	Leave  bool     `json:"leave,omitempty"`
 }
@@ -217,6 +219,10 @@ func (h *Home) obey(ctx context.Context, from string, c command) error {
 		h.Engine.Hush()
 		h.tell(message{Hush: true}, from)
 		return nil
+	case c.Seen != "":
+		h.Engine.Calm(c.Seen)
+		h.tell(message{Seen: c.Seen}, from)
+		return nil
 	case c.Leave:
 		return h.Remove(from)
 	case c.Error != nil:
@@ -370,6 +376,15 @@ func (h *Home) relay(a *core.Alert) {
 		return
 	}
 	h.tell(message{Alert: a, Hush: a == nil}, "")
+}
+
+// seen mówi pozostałym panelom, że klawisz tego urządzenia nie musi już migać.
+func (h *Home) seen(entity string) {
+	if h.Joined() {
+		go func() { _ = h.post(command{Seen: entity}) }()
+		return
+	}
+	h.tell(message{Seen: entity}, "")
 }
 
 func (h *Home) tell(x message, except string) {

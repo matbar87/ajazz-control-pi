@@ -221,6 +221,7 @@ func (s *Server) Handler() http.Handler {
 	pub, priv := http.NewServeMux(), http.NewServeMux()
 
 	pub.Handle("GET /tv/{key}/{id}", s.Boards)
+	pub.Handle("GET /tv/{key}/sygnal.wav", http.HandlerFunc(s.Boards.Chime))
 	files, err := fs.Sub(ui, "ui")
 	if err != nil {
 		panic(err)
@@ -468,6 +469,35 @@ func (s *Server) private(m *http.ServeMux) {
 		p.Layout.Scenes = c.Scenes
 		return map[string]any{"layout": p.Layout}, nil
 	}))
+	get("/api/rules", func(*http.Request) (any, error) {
+		rules := s.Cfg.Get().Rules
+		if rules == nil {
+			rules = []config.Rule{}
+		}
+		return map[string]any{"rules": rules, "info": s.Engine.Rules()}, nil
+	})
+	m.HandleFunc("PUT /api/rules", s.json(func(r *http.Request) (any, error) {
+		var v []config.Rule
+		if err := body(r, &v); err != nil {
+			return nil, err
+		}
+		if s.Home.Joined() {
+			return nil, errors.New(lang.T("reguły działają na panelu głównym"))
+		}
+		if err := s.Cfg.Update(func(c *config.Config) error { c.Rules = v; return nil }); err != nil {
+			return nil, err
+		}
+		s.Engine.Reload()
+		return map[string]any{"rules": s.Cfg.Get().Rules, "info": s.Engine.Rules()}, nil
+	}))
+	post("/api/rules/try", func(r *http.Request) (any, error) {
+		var v config.Rule
+		if err := body(r, &v); err != nil {
+			return nil, err
+		}
+		v.Night = true
+		return nil, s.Engine.RunRule(v)
+	})
 	m.HandleFunc("PUT /api/panel", s.json(func(r *http.Request) (any, error) {
 		// Przychodzą tylko zmienione pola, bo jasność mogło w międzyczasie zmienić pokrętło.
 		var raw json.RawMessage
@@ -739,6 +769,11 @@ func (s *Server) private(m *http.ServeMux) {
 		var v map[string]any
 		if err := body(r, &v); err != nil {
 			return nil, err
+		}
+		if v != nil { // moduł może zapamiętać telefon, z którego ktoś go ustawia
+			if a, err := netip.ParseAddrPort(r.RemoteAddr); err == nil {
+				v["@ip"] = a.Addr().Unmap().String()
+			}
 		}
 		return s.Modules.Setup(r.PathValue("id"), r.PathValue("step"), v)
 	})

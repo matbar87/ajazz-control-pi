@@ -42,6 +42,7 @@ type Engine struct {
 	Picture func(module, url string) string
 	Title   func(module string) string // nazwa modułu dla użytkownika
 	Relay   func(*Alert)               // przekazuje przypomnienie pozostałym panelom w domu; nil je zdejmuje
+	Seen    func(entity string)        // mówi im, że ktoś zauważył migający klawisz
 
 	mu          sync.Mutex
 	layout      config.Layout
@@ -65,6 +66,7 @@ type Engine struct {
 	calib       *Calib
 	alert       *Looks // przypomnienie z modułu; znika po naciśnięciu czegokolwiek
 	alertEnd    time.Time
+	alertOf     string // urządzenie, którego klawisz też miga
 	asleep      bool
 	canvas      *image.RGBA         // ekran panelu; tylko dla draw
 	control     *control            // ekran sterowania jednym urządzeniem
@@ -107,6 +109,10 @@ type Engine struct {
 	peers  []*Engine // pozostałe ekrany
 	stop   func()
 	raw    map[string]*rawList
+
+	rules  []*rule              // tylko w głównym ekranie
+	blinks map[string]bool      // urządzenia, których klawisz miga
+	born   map[string]time.Time // kiedy moduł zaczął pracę
 }
 
 // hold to wciśnięty klawisz, który ma też działanie po przytrzymaniu.
@@ -130,7 +136,7 @@ func open(cfg *config.Store, id string) *Engine {
 	e := &Engine{
 		ID: id, Cfg: cfg, failed: map[int]time.Time{}, raw: map[string]*rawList{}, entities: map[string]Entity{}, providers: map[string]Provider{},
 		jobs: map[string]*levelJob{}, swallow: map[string]bool{}, holds: map[string]*hold{},
-		subs: &listeners{m: map[chan struct{}]bool{}}, dirty: make(chan struct{}, 1), offs: &offs{at: map[string]time.Time{}}, swapped: map[string]bool{}, parts: map[string][]string{}, offLast: 1800, lastInput: time.Now(),
+		subs: &listeners{m: map[chan struct{}]bool{}}, dirty: make(chan struct{}, 1), offs: &offs{at: map[string]time.Time{}}, swapped: map[string]bool{}, blinks: map[string]bool{}, born: map[string]time.Time{}, parts: map[string][]string{}, offLast: 1800, lastInput: time.Now(),
 	}
 	c := cfg.Get()
 	if p, ok := c.Of(id); ok {
@@ -182,6 +188,9 @@ func (e *Engine) reload() {
 		}
 	}
 	e.relayout(id)
+	if e.ID == "" {
+		e.setRules(c.Rules, c.Home.Main != nil)
+	}
 	if format {
 		e.shown, e.wipe = nil, true
 	}
@@ -293,6 +302,7 @@ func (e *Engine) replace(module string, list []Entity) {
 	}
 	changed := len(old) != len(list)
 	defer e.followed(module)
+	defer e.watch(module)
 	for id := range e.parts {
 		if strings.HasPrefix(id, module+":") {
 			delete(e.parts, id)
@@ -336,6 +346,7 @@ func (e *Engine) replace(module string, list []Entity) {
 func same(a, b Entity) bool {
 	return a.ID == b.ID && a.Name == b.Name && a.Kind == b.Kind && a.Detail == b.Detail && a.Link == b.Link &&
 		a.State == b.State && a.Status == b.Status && a.Icon == b.Icon && a.Big == b.Big && a.Label == b.Label && a.Color == b.Color && a.Plays == b.Plays && a.Swap == b.Swap && a.Of == b.Of && a.Part == b.Part && a.Skip == b.Skip && a.Wrap == b.Wrap && a.Media == b.Media &&
+		slices.Equal(a.When, b.When) && slices.Equal(a.Checks, b.Checks) &&
 		(a.Card == b.Card || a.Card != nil && b.Card != nil && *a.Card == *b.Card) &&
 		slices.EqualFunc(a.Lists, b.Lists, func(x, y List) bool {
 			return x.ID == y.ID && x.Label == y.Label && x.At == y.At && slices.Equal(x.Items, y.Items)
@@ -528,6 +539,7 @@ func (e *Engine) current(now time.Time) []render.Look {
 		if c, ok := e.poster(); ok {
 			l = e.cardLooks(c)
 		}
+		e.blink(l, now, e.saverBlinks())
 		l[e.shape.Cols-1].Lock = e.locked
 		return l
 	}
@@ -538,6 +550,7 @@ func (e *Engine) current(now time.Time) []render.Look {
 			out[i] = render.Look{State: "offline", Icon: "alert", Label: lang.T("Błąd"), Theme: e.pcfg.Theme}
 		}
 	}
+	e.blink(out, now, e.pageBlinks())
 	return out
 }
 
@@ -684,12 +697,20 @@ type Alert struct {
 	Icon string `json:"icon"`
 	Big  string `json:"big"`
 	Text string `json:"text"`
+
+	Blink string `json:"blink,omitempty"` // klawisz tego urządzenia ma potem migać, aż ktoś go naciśnie
 }
 
 // Alert budzi panel i miga komunikatem przez minutę albo do naciśnięcia czegokolwiek.
 func (e *Engine) Alert(a Alert) {
 	if e.Relay != nil {
 		e.Relay(&a)
+	}
+	if a.Blink != "" {
+		e.startBlink(a.Blink)
+	}
+	if a.Big == "" && a.Text == "" {
+		return
 	}
 	l := Looks{{Icon: a.Icon}, {Big: a.Big}}
 	row := 3
@@ -717,7 +738,7 @@ func (e *Engine) Alert(a Alert) {
 		for i := range o {
 			o[i].Theme = x.pcfg.Theme
 		}
-		x.alert, x.alertEnd = &o, time.Now().Add(time.Minute)
+		x.alert, x.alertEnd, x.alertOf = &o, time.Now().Add(time.Minute), a.Blink
 		x.touch()
 		x.mu.Unlock()
 		x.Wake()
@@ -745,7 +766,7 @@ func (e *Engine) sleep() {
 func (e *Engine) Run(ctx context.Context) {
 	tick := time.NewTicker(250 * time.Millisecond)
 	defer tick.Stop()
-	minute, second := -1, -1
+	minute, second, beat := -1, -1, -1
 	overlay := false
 	for {
 		select {
@@ -811,6 +832,16 @@ func (e *Engine) Run(ctx context.Context) {
 				}
 			}
 			e.posterTick(now)
+			if now.Second() != beat {
+				beat = now.Second()
+				e.watch("")
+				if len(e.blinks) > 0 { // bez wołania przeglądarek, bo nic się nie zmieniło
+					select {
+					case e.dirty <- struct{}{}:
+					default:
+					}
+				}
+			}
 			idle := e.pcfg.SleepMin > 0 && now.Sub(e.lastInput) > time.Duration(e.pcfg.SleepMin)*time.Minute
 			if !idle && !e.saver && !e.asleep && e.edit == nil && e.calib == nil && e.dial == nil && e.control == nil && e.pcfg.SaverMin > 0 && now.Sub(e.lastInput) > time.Duration(e.pcfg.SaverMin)*time.Minute {
 				e.saver = true
@@ -1104,7 +1135,13 @@ func (e *Engine) Input(ev panel.Event) {
 		e.alert = nil
 		go e.hush()
 		e.swallow[id] = !moves
+		e.alertSeen()
 		e.touch()
+		e.mu.Unlock()
+		return
+	}
+	if ev.Kind == panel.Key && down && e.noticed(ev.Index) { // naciśnięcie migającego klawisza tylko go uspokaja
+		e.swallow[id] = true
 		e.mu.Unlock()
 		return
 	}

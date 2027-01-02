@@ -145,7 +145,7 @@ function publish() {
       card: s.card, lists: browse(z, s),
       status: !s.ok ? tr('Brak odpowiedzi') : `${what}, ${s.volume}%` + (s.playing && s.title ? `: ${s.title}` : ''),
       actions: [{ id: 'toggle', label: tr('Odtwórz lub wstrzymaj') }, { id: 'mute', label: tr('Wycisz lub przywróć'), on: !!s.muted }, { id: 'next', label: tr('Następny utwór') },
-        { id: 'prev', label: tr('Poprzedni utwór') }, { id: 'play', label: tr('Odtwórz') }, { id: 'pause', label: tr('Wstrzymaj') }],
+        { id: 'prev', label: tr('Poprzedni utwór') }, { id: 'play', label: tr('Odtwórz') }, { id: 'pause', label: tr('Wstrzymaj') }, { id: 'chime', label: tr('Zagraj sygnał') }],
       levels: [{ id: 'volume', label: tr('Głośność'), value: s.volume || 0 }, { id: 'position', label: tr('Przewijanie'), unit: 'time', value: s.pos || 0, max: s.len || 0, at: s.playing ? s.at : 0 }]
     };
   });
@@ -199,6 +199,7 @@ module.exports = {
       await playFav(f, room(what.slice(5)));
       return void setTimeout(poll, 500);
     }
+    if (what === 'chime') return this.chime(id);
     const z = room(id), c = coordOf(z), s = live[z.uuid] || {};
     if (/^pick:(favs|albums|playlists)$/.test(what)) {
       const f = favs.find(x => x.id === value);
@@ -235,6 +236,26 @@ module.exports = {
     await av(c.ip, 'Play', { Speed: 1 });
     s.sent = { url: m.url, uri, until: Date.now() + 5000 }; s.playing = true;
     publish(); setTimeout(poll, 700);
+  },
+  async chime(id) {
+    const z = room(id), c = coordOf(z), s = live[z.uuid] || {};
+    try { // nowsze głośniki mają własny dzwonek, który gra na tle muzyki
+      const w = await ws({ host: z.ip, port: 1443, tls: true, path: '/websocket/api', timeout: 4000, headers: { 'X-Sonos-Api-Key': '123e4567-e89b-12d3-a456-426655440000', 'Sec-WebSocket-Protocol': 'v1.api.smartspeaker.audio' } });
+      try {
+        const answer = new Promise((ok, no) => { w.onMessage = ok; w.onClose = () => no(new Error('ws')); setTimeout(() => no(new Error('ws')), 4000); });
+        w.send(JSON.stringify([{ namespace: 'audioClip:1', command: 'loadAudioClip', playerId: z.uuid }, { name: 'KlikarOS', appId: 'net.barniak.klikaros', clipType: 'CHIME' }]));
+        if (!(JSON.parse(await answer)[0] || {}).success) throw new Error('ws');
+        return;
+      } finally { w.onClose = null; w.close(); }
+    } catch (e) { /* starszy głośnik dostaje nagranie z panelu */ }
+    if (s.playing) throw new Error(tr('Ten głośnik nie umie zagrać sygnału w trakcie muzyki'));
+    const was = await av(c.ip, 'GetMediaInfo'), at = await av(c.ip, 'GetPositionInfo'), uri = xml.tag(was, 'CurrentURI');
+    await av(c.ip, 'SetAVTransportURI', { CurrentURI: boards.chime(c.ip), CurrentURIMetaData: '' });
+    await av(c.ip, 'Play', { Speed: 1 });
+    await sleep(3500);
+    if (!uri) return;
+    await av(c.ip, 'SetAVTransportURI', { CurrentURI: uri, CurrentURIMetaData: xml.tag(was, 'CurrentURIMetaData') }); // potem głośnik ma grać to, co przedtem
+    if (/^x-rincon-queue:/.test(uri)) try { await av(c.ip, 'Seek', { Unit: 'TRACK_NR', Target: xml.tag(at, 'Track') }); await av(c.ip, 'Seek', { Unit: 'REL_TIME', Target: xml.tag(at, 'RelTime') }); } catch (e) { /* pusta kolejka */ }
   },
   async level(id, what, v) {
     const z = room(id), s = live[z.uuid] = live[z.uuid] || {};

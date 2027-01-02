@@ -1,0 +1,14 @@
+{
+  "id": "internet",
+  "name": "Stan internetu",
+  "version": "1.0.0",
+  "api": 13,
+  "icon": "globe",
+  "description": "Czy internet działa, jak szybko odpowiada i ile było przerw.",
+  "about": "Klawisz pokazuje czas odpowiedzi, a w razie awarii robi się czerwony i mówi, czy winny jest router, czy dostawca. Panel co minutę pyta serwery Google i Cloudflare.",
+  "needs": "Niczego.",
+  "permissions": { "lan": true, "http": ["www.gstatic.com", "one.one.one.one"] },
+  "settings": [
+    { "id": "alert", "type": "checkbox", "label": "Pokaż awarię na całym panelu", "default": false }
+  ]
+}

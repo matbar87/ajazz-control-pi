@@ -3,13 +3,16 @@ package modules
 import (
 	"bytes"
 	"crypto/rand"
+	"encoding/binary"
 	"fmt"
 	"image/png"
+	"math"
 	"net"
 	"net/http"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/matbar87/klikaros/internal/render"
 )
@@ -74,6 +77,46 @@ func (b *Boards) URL(id, peer string) string {
 		c.Close()
 	}
 	return fmt.Sprintf("http://%s:%d/tv/%s/%s.png", ip, b.Port, b.key, id)
+}
+
+// ChimeURL to adres sygnału dla głośnika, który nie ma własnego.
+func (b *Boards) ChimeURL(peer string) string {
+	return strings.TrimSuffix(b.URL("", peer), ".png") + "sygnal.wav"
+}
+
+// chime to dwa uderzenia dzwonka: 16 bitów, mono, 22 050 próbek na sekundę.
+var chime = sync.OnceValue(func() []byte {
+	const rate = 22050
+	n := rate * 9 / 5
+	w := make([]int16, n)
+	for _, tone := range []struct{ at, hz float64 }{{0, 1046.5}, {0.28, 784}} {
+		for i := int(tone.at * rate); i < n; i++ {
+			t := float64(i)/rate - tone.at
+			v := 0.0
+			for _, h := range []struct{ k, loud, fade float64 }{{1, 1, 3.2}, {2, 0.35, 5}, {3.01, 0.15, 8}} {
+				v += h.loud * math.Exp(-h.fade*t) * math.Sin(2*math.Pi*tone.hz*h.k*t)
+			}
+			fade := min(t/0.004, 1) * min(float64(n-i)/(rate/20), 1) // bez trzasku na początku i końcu
+			w[i] += int16(v * fade * 11000)
+		}
+	}
+	var b bytes.Buffer
+	size := uint32(2 * n)
+	for _, x := range []any{[]byte("RIFF"), 36 + size, []byte("WAVEfmt "), uint32(16), uint16(1), uint16(1), uint32(rate), uint32(2 * rate), uint16(2), uint16(16), []byte("data"), size, w} {
+		_ = binary.Write(&b, binary.LittleEndian, x)
+	}
+	return b.Bytes()
+})
+
+// Chime oddaje sygnał głośnikowi.
+func (b *Boards) Chime(w http.ResponseWriter, r *http.Request) {
+	if r.PathValue("key") != b.key {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "audio/wav")
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	http.ServeContent(w, r, "sygnal.wav", time.Time{}, bytes.NewReader(chime()))
 }
 
 func (b *Boards) ServeHTTP(w http.ResponseWriter, r *http.Request) {

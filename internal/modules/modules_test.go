@@ -65,6 +65,7 @@ func newRig(t *testing.T) *rig {
 	boards := NewBoards(18080)
 	mux := http.NewServeMux()
 	mux.Handle("GET /tv/{key}/{id}", boards)
+	mux.HandleFunc("GET /tv/{key}/sygnal.wav", boards.Chime)
 	srv := &http.Server{Addr: ":18080", Handler: mux}
 	go srv.ListenAndServe()
 	client := &http.Client{Transport: &http.Transport{
@@ -378,6 +379,35 @@ func (r *rig) knob(entity, list string) {
 		r.t.Fatal(err)
 	}
 	r.e.Reload()
+}
+
+// Nowsze głośniki mają własny dzwonek, a starsze dostają nagranie z panelu, po którym wraca to, co było.
+func TestChime(t *testing.T) {
+	r := newRig(t)
+	fake(t, obj{"calls": nil, "cast": obj{"app": nil, "media": nil}, "RINCON_A": obj{"state": "PLAYING", "uri": "x-rincon-queue:RINCON_A#0", "n": 3, "pos": 65}, "RINCON_C": obj{"state": "STOPPED", "uri": ""}})
+	if err := r.m.Configure("sonos", obj{"ip": "127.0.0.21"}); err != nil {
+		t.Fatal(err)
+	}
+	r.until("głośniki", func() bool { return r.ent("sonos:RINCON_A").State == "on" && r.ent("sonos:RINCON_C").State == "off" })
+	r.do("sonos:RINCON_C", "chime", "")
+	if !called(t, "sonos dzwonek RINCON_C CHIME") || called(t, "RINCON_C SetAVTransportURI") {
+		t.Error("nowy głośnik powinien użyć własnego dzwonka")
+	}
+	r.fails("sonos:RINCON_A", "chime", "w trakcie muzyki")
+	fake(t, obj{"RINCON_A": obj{"state": "PAUSED_PLAYBACK"}})
+	r.until("pauza", func() bool { return r.ent("sonos:RINCON_A").State != "on" })
+	r.do("sonos:RINCON_A", "chime", "")
+	if s := fake(t, nil)["RINCON_A"]; s["uri"] != "x-rincon-queue:RINCON_A#0" || s["n"] != 3.0 || s["pos"] != 65.0 || !called(t, "sygnal.wav") {
+		t.Errorf("po sygnale: %+v", s)
+	}
+	const tv = "cast:aabbccdd00112233aabbccdd00112233"
+	r.until("ekran", func() bool { return r.ent(tv).State == "off" })
+	if slices.ContainsFunc(r.ent(tv).Actions, func(c core.Choice) bool { return c.ID == "chime" }) {
+		t.Error("sygnał włączyłby telewizor")
+	}
+	r.do(tv, "chime", "")
+	r.until("sygnał na głośniku", func() bool { n, _ := fake(t, nil)["cast"]["fetched"].(float64); return n > 10000 })
+	r.until("koniec sygnału", func() bool { return fake(t, nil)["cast"]["app"] == nil })
 }
 
 func TestSonosCovers(t *testing.T) {

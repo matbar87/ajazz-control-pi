@@ -2,8 +2,10 @@ package core
 
 import (
 	"context"
+	"maps"
 	"reflect"
 	"slices"
+	"time"
 
 	"github.com/matbar87/klikaros/internal/config"
 )
@@ -48,6 +50,7 @@ func (e *Engine) Open(id string) *Engine {
 		}
 	}
 	x.takeover = e.takeover
+	x.blinks = maps.Clone(e.blinks)
 	ctx, stop := context.WithCancel(context.Background())
 	x.stop = stop
 	e.peers = append(e.peers, x)
@@ -135,7 +138,7 @@ func (e *Engine) SetProvider(module string, p Provider) {
 			delete(x.providers, module)
 			x.replace(module, nil)
 		} else {
-			x.providers[module] = p
+			x.providers[module], x.born[module] = p, time.Now()
 		}
 	}
 	e.mu.Lock()

@@ -1,0 +1,14 @@
+{
+  "id": "currency",
+  "name": "Kursy walut",
+  "version": "1.0.0",
+  "api": 13,
+  "icon": "coins",
+  "description": "Średnie kursy NBP i zmiana od poprzedniego dnia.",
+  "about": "Każda waluta to osobny klawisz z kursem w złotych. NBP podaje nowe kursy w dni robocze około południa.",
+  "needs": "Tylko internetu.",
+  "permissions": { "http": ["api.nbp.pl"] },
+  "settings": [
+    { "id": "codes", "type": "list", "label": "Waluty", "default": "EUR\nUSD\nGBP\nCHF", "columns": [{ "label": "Kod waluty", "hint": "EUR", "suggest": true }] }
+  ]
+}

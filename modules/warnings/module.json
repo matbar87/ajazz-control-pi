@@ -1,0 +1,15 @@
+{
+  "id": "warnings",
+  "name": "Ostrzeżenia pogodowe",
+  "version": "1.0.0",
+  "api": 12,
+  "icon": "alert",
+  "description": "Burze, wichury i gołoledź w Twoim powiecie.",
+  "about": "Klawisz zmienia kolor i pokazuje, co i do której godziny grozi. Nowe ostrzeżenie może też pojawić się na całym panelu. Źródłem danych jest Instytut Meteorologii i Gospodarki Wodnej – Państwowy Instytut Badawczy, dane zostały przetworzone.",
+  "needs": "Tylko nazwy powiatu. Ostrzeżenia dotyczą Polski.",
+  "permissions": { "http": ["danepubliczne.imgw.pl", "geocoding-api.open-meteo.com"] },
+  "settings": [
+    { "id": "county", "type": "text", "label": "Powiat", "help": "Wpisz miejscowość albo powiat i wybierz z listy.", "suggest": true },
+    { "id": "alert", "type": "select", "label": "Pokaż nowe ostrzeżenie na całym panelu", "default": "2", "options": [{ "value": "", "label": "nie" }, { "value": "1", "label": "każde" }, { "value": "2", "label": "od 2. stopnia" }, { "value": "3", "label": "tylko 3. stopnia" }] }
+  ]
+}

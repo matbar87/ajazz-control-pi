@@ -1094,6 +1094,11 @@ func TestControlParts(t *testing.T) {
 
 	open("gniazdko") // ustawienie z liczbą zajmuje wolne pokrętło
 	see("[Wyłącz] | 5 min [wyłącz za] | [Wyłącz za] | [Wstecz] | 1240 W [Pobór mocy] | []")
+	e.press(panel.Key, 1, 0) // liczbę zmienia pokrętło, a naciśnięty klawisz mówi które
+	if l := e.View().Looks[1]; l.Text != "Kręć dużym pokrętłem" || l.State != "on" {
+		t.Errorf("podpowiedź: %+v", l)
+	}
+	quiet(t, m)
 	e.Input(panel.Event{Kind: panel.Turn, Index: big, Delta: 1})
 	expect(t, m, "gniazdko.za set=10")
 	open("czujnik.h")

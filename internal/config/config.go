@@ -195,6 +195,7 @@ type Config struct {
 	Locked   bool               `json:"locked,omitempty"` // panel jest zablokowany, także po ponownym uruchomieniu
 	Screens  []Screen           `json:"screens,omitempty"`
 	Home     Home               `json:"home,omitzero"` // ten panel wśród innych w domu
+	Rules    []Rule             `json:"rules,omitempty"`
 }
 
 // Night mówi, czy o tej godzinie wygaszacz ma świecić słabiej.

@@ -70,15 +70,16 @@ async function load() {
 
 const word = (d, t) => d === t ? tr('dziś') : d === t + 1 ? tr('jutro') : d < t + 7 ? tr(WEEK[wday(d)]) : (x => `${SHORT[wday(d)]} ${dayMonth(x.getUTCDate(), x.getUTCMonth() + 1)}`)(new Date(d * DAY));
 const cap = s => s[0].toUpperCase() + s.slice(1);
+const soon = (at, t) => [{ id: 'eve', label: tr('Wywóz będzie jutro'), on: at === t + 1 }, { id: 'day', label: tr('Wywóz będzie dziś'), on: at === t }];
 let shown = '';
 function tick() {
   const { today: t, hour } = now(), list = plan.concat(cal.items.filter(c => !plan.some(p => p.name === c.name))).map(p => ({ name: p.name, at: p.next(t) })).filter(p => p.at !== undefined).sort((a, b) => a.at - b.at);
   const rows = [], big = d => d - t < 2 ? '' : d - t < 100 ? d - t + tr(' dni') : '';
   if (list.length) {
     const at = list[0].at, same = list.filter(x => x.at === at).map(x => x.name);
-    rows.push({ id: 'next', skip: true, name: tr('Najbliższy wywóz'), label: same.join(', '), wrap: true, kind: 'value', icon: 'trash', state: at - t < 2 ? 'on' : 'info', color: color(same[0]), big: big(at) || cap(word(at, t)), status: `${cap(word(at, t))}: ${same.join(', ')}` });
+    rows.push({ id: 'next', skip: true, name: tr('Najbliższy wywóz'), label: same.join(', '), wrap: true, kind: 'value', icon: 'trash', state: at - t < 2 ? 'on' : 'info', when: soon(at, t), color: color(same[0]), big: big(at) || cap(word(at, t)), status: `${cap(word(at, t))}: ${same.join(', ')}` });
   }
-  for (const x of list) rows.push({ id: 'k.' + x.name, of: 'next', name: x.name, kind: 'value', icon: 'trash', detail: tr('wywóz'), state: x.at - t < 2 ? 'on' : 'info', color: color(x.name), big: big(x.at) || cap(word(x.at, t)), status: cap(word(x.at, t)) });
+  for (const x of list) rows.push({ id: 'k.' + x.name, of: 'next', name: x.name, kind: 'value', icon: 'trash', detail: tr('wywóz'), state: x.at - t < 2 ? 'on' : 'info', when: soon(x.at, t), color: color(x.name), big: big(x.at) || cap(word(x.at, t)), status: cap(word(x.at, t)) });
   const s = JSON.stringify(rows);
   if (s !== shown) { shown = s; entities.set(rows); }
   status(bad.length ? tr('Nie rozumiem terminów: ') + bad.join(', ') : cal.error || (list.length ? tr`Najbliższy wywóz: ${word(list[0].at, t)}` : tr('Wpisz terminy wywozu')), !bad.length && !cal.error && list.length > 0);

@@ -1,0 +1,16 @@
+{
+  "id": "countdown",
+  "name": "Odliczanie dni",
+  "version": "1.0.0",
+  "api": 13,
+  "icon": "calendar",
+  "description": "Ile dni do wakacji, urodzin albo przeglądu auta.",
+  "about": "Każda data to osobny klawisz z liczbą dni. Data bez roku wraca co roku. Przy urodzinach i rocznicach wpisz rok, a zobaczysz, które to będą.",
+  "needs": "Niczego poza datami.",
+  "permissions": {},
+  "settings": [
+    { "id": "dates", "type": "list", "label": "Daty", "columns": [{ "label": "Nazwa", "hint": "Urodziny Kasi", "suggest": true }, { "label": "Data", "hint": "14.03.2015 albo 14.03" }] },
+    { "id": "before", "type": "select", "label": "Przypomnij na całym panelu", "default": "0", "options": [{ "value": "", "label": "nie" }, { "value": "0", "label": "tego dnia" }, { "value": "1", "label": "dzień wcześniej" }, { "value": "7", "label": "tydzień wcześniej" }] },
+    { "id": "hour", "type": "select", "label": "Godzina przypomnienia", "default": "9", "more": true, "options": [{ "value": "7", "label": "7:00" }, { "value": "8", "label": "8:00" }, { "value": "9", "label": "9:00" }, { "value": "12", "label": "12:00" }, { "value": "17", "label": "17:00" }, { "value": "19", "label": "19:00" }] }
+  ]
+}

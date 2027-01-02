@@ -243,5 +243,8 @@
  "brak odczytu": "no reading",
  "Bez nazwy": "No name",
  "Co jest na koncie Xiaomi": "What is on the Xiaomi account",
- "Wszystko, co konto podaje panelowi. Jeśli czegoś tu nie ma, odśwież listę urządzeń i sprawdź, czy panel jest zalogowany na to samo konto co aplikacja Xiaomi Home.": "Everything the account reports to the panel. If something is missing, refresh the device list and check that the panel is signed in to the same account as the Xiaomi Home app."
+ "Wszystko, co konto podaje panelowi. Jeśli czegoś tu nie ma, odśwież listę urządzeń i sprawdź, czy panel jest zalogowany na to samo konto co aplikacja Xiaomi Home.": "Everything the account reports to the panel. If something is missing, refresh the device list and check that the panel is signed in to the same account as the Xiaomi Home app.",
+ "Skończy sprzątać": "Finishes cleaning",
+ "Zacznie sprzątać": "Starts cleaning",
+ "Zgłosi błąd": "Reports an error"
 }

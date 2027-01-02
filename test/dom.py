@@ -515,6 +515,13 @@ async def aio(tls):
                 if k == "KEY_MUTE": sam["muted"] = not sam["muted"]
                 if k == "KEY_POWER": sam["power"] = "standby" if sam["power"] == "on" else "on"
         except websockets.ConnectionClosed: pass
+    async def sonos(c): # własny dzwonek głośnika
+        h = c.request.headers; assert h["X-Sonos-Api-Key"] and h["Sec-WebSocket-Protocol"] == "v1.api.smartspeaker.audio"
+        try:
+            async for raw in c:
+                m, o = json.loads(raw); assert m["command"] == "loadAudioClip" and m["namespace"] == "audioClip:1"
+                note("sonos dzwonek", m["playerId"], o["clipType"]); await c.send(json.dumps([{"namespace": "audioClip:1", "success": True, "type": "audioClip"}, {"id": "1", "status": "ACTIVE"}]))
+        except websockets.ConnectionClosed: pass
     class Rest(Web):
         def do_GET(self):
             if not sam["up"]: self.close_connection = True; self.connection.close(); return
@@ -567,6 +574,6 @@ async def aio(tls):
                 if t.endswith("/set"): z[names[n]].update(json.loads(d))
                 await pub(n, z[names[n]])
     asyncio.create_task(z2m())
-    await wss.serve(lgtv, "127.0.0.71", 3001, ssl=tls); await wss.serve(samsung, "127.0.0.70", 8002, ssl=tls)
+    await wss.serve(lgtv, "127.0.0.71", 3001, ssl=tls); await wss.serve(samsung, "127.0.0.70", 8002, ssl=tls); await wss.serve(sonos, "127.0.0.23", 1443, ssl=tls)
     STATE["aio"] = True
     await asyncio.Event().wait()

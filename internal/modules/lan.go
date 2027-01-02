@@ -72,11 +72,9 @@ func ownHosts(settings map[string]any) map[string]bool {
 
 // arp czyta adres MAC urządzenia, z którym przed chwilą była próba połączenia.
 func arp(ip string) string {
-	b, _ := os.ReadFile("/proc/net/arp")
-	for _, l := range strings.Split(string(b), "\n") {
-		f := strings.Fields(l)
-		if len(f) >= 4 && f[0] == ip && f[2] != "0x0" && f[3] != "00:00:00:00:00:00" {
-			return f[3]
+	for _, d := range neighbours() {
+		if d.IP == ip {
+			return d.MAC
 		}
 	}
 	return ""
@@ -112,6 +110,82 @@ func (r *Runtime) alive(host string) goja.Value {
 		}
 		return func() any { return map[string]any{"state": state, "mac": mac} }, nil
 	})
+}
+
+// Device to ktoś w domowej sieci.
+type Device struct {
+	IP   string `json:"ip"`
+	MAC  string `json:"mac"`
+	Name string `json:"name"` // nazwa, pod którą zna go router; zwykle jej nie ma
+}
+
+// devices zwraca wszystko, co odpowiada w domowej sieci, także telefony, które nie przyjmują żadnych połączeń.
+func (r *Runtime) devices() goja.Value {
+	r.throw(r.needLAN())
+	return r.async(func() (func() any, error) {
+		own := homeNets()
+		c, err := net.ListenPacket("udp4", ":0")
+		if err != nil {
+			return nil, simplify(err)
+		}
+		defer c.Close()
+		for range 2 { // uśpiony telefon słucha co chwilę, a wpis po kimś, kto wyszedł, musi zdążyć zniknąć
+			for _, a := range own {
+				for i := 1; i < 255; i++ {
+					b := a.As4()
+					if b[3] = byte(i); netip.AddrFrom4(b) != a {
+						_, _ = c.WriteTo([]byte{0}, net.UDPAddrFromAddrPort(netip.AddrPortFrom(netip.AddrFrom4(b), 9)))
+					}
+				}
+			}
+			select {
+			case <-time.After(sweepWait):
+			case <-r.ctx.Done():
+				return nil, context.Cause(r.ctx)
+			}
+		}
+		list := neighbours()
+		ctx, cancel := context.WithTimeout(r.ctx, 2*time.Second)
+		defer cancel()
+		var wg sync.WaitGroup
+		for i := range list {
+			wg.Go(func() {
+				if n, err := net.DefaultResolver.LookupAddr(ctx, list[i].IP); err == nil && len(n) > 0 {
+					list[i].Name, _, _ = strings.Cut(n[0], ".")
+				}
+			})
+		}
+		wg.Wait()
+		return func() any { return list }, nil
+	})
+}
+
+var sweepWait = 5 * time.Second
+
+// neighbours czyta, kto ostatnio odpowiedział. Testy to podmieniają.
+var neighbours = func() []Device {
+	out := []Device{}
+	b, _ := os.ReadFile("/proc/net/arp")
+	for _, l := range strings.Split(string(b), "\n") {
+		if f := strings.Fields(l); len(f) >= 4 && f[2] != "0x0" && f[3] != "00:00:00:00:00:00" && strings.Contains(f[3], ":") {
+			out = append(out, Device{IP: f[0], MAC: f[3]})
+		}
+	}
+	return out
+}
+
+// gateway to adres routera albo pusty tekst, gdy panel nie jest w sieci.
+func (r *Runtime) gateway() string {
+	r.throw(r.needLAN())
+	b, _ := os.ReadFile("/proc/net/route")
+	for _, l := range strings.Split(string(b), "\n") {
+		if f := strings.Fields(l); len(f) > 3 && f[1] == "00000000" {
+			if v, err := strconv.ParseUint(f[2], 16, 32); err == nil && v != 0 {
+				return netip.AddrFrom4([4]byte{byte(v), byte(v >> 8), byte(v >> 16), byte(v >> 24)}).String()
+			}
+		}
+	}
+	return ""
 }
 
 // addresses podaje adresy panelu w domowej sieci.

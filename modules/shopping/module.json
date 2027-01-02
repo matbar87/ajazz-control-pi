@@ -1,0 +1,16 @@
+{
+  "id": "shopping",
+  "name": "Lista zakupów",
+  "version": "1.0.0",
+  "api": 13,
+  "icon": "cart",
+  "description": "Kończy się mleko? Naciśnij klawisz, a trafi na listę w telefonie.",
+  "about": "Każdy produkt to klawisz: naciśnięcie dopisuje go do listy, a kolejne wykreśla. Listę otworzysz w zakładce Urządzenia, skąd wyślesz ją też wiadomością. Po połączeniu z Todoist lista jest w telefonie także poza domem.",
+  "needs": "Niczego. Konto Todoist przydaje się, żeby mieć listę w sklepie.",
+  "permissions": { "http": ["api.todoist.com"] },
+  "settings": [
+    { "id": "items", "type": "list", "label": "Produkty na klawiszach", "default": "Mleko\nChleb\nJajka\nMasło", "columns": [{ "label": "Produkt", "hint": "Mleko", "suggest": true }] },
+    { "id": "token", "type": "password", "label": "Klucz Todoist", "help": "W Todoist otwórz Ustawienia, Integracje, Deweloper i skopiuj klucz API.", "more": true },
+    { "id": "project", "type": "text", "label": "Projekt w Todoist", "help": "Jeśli go nie ma, panel go utworzy.", "default": "Zakupy", "more": true }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+ "NBP nie podaje kursu tej waluty": "NBP has no rate for this currency",
+ "Czekam na odpowiedź": "Waiting for an answer",
+ "kurs średni NBP": "NBP average rate",
+ "Przez internet": "Over the internet",
+ "bez zmian": "no change",
+ "wzrost o ": "up ",
+ "spadek o ": "down ",
+ "Dodaj walutę": "Add a currency",
+ "NBP nie podaje kursu: ": "NBP has no rate for: ",
+ "Kursy z dnia ": "Rates from ",
+ "NBP odpowiada błędem ": "NBP answers with error ",
+ "Kursy walut": "Exchange rates",
+ "Średnie kursy NBP i zmiana od poprzedniego dnia.": "Average rates of the National Bank of Poland and the change since the day before.",
+ "Każda waluta to osobny klawisz z kursem w złotych. NBP podaje nowe kursy w dni robocze około południa.": "Each currency is a key with its rate in Polish zloty. The bank (NBP) publishes new rates on weekdays around noon.",
+ "Tylko internetu.": "Only the internet.",
+ "Waluty": "Currencies",
+ "Kod waluty": "Currency code",
+ "{1} {2} = {3} zł": "{1} {2} = {3} PLN"
+}

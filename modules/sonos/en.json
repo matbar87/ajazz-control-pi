@@ -39,5 +39,7 @@
  "Głośniki: {1}": "Speakers: {1}",
  "Nie widzę głośników w sieci": "I can't see any speakers on the network",
  "Głośnik jest niedostępny": "The speaker is unavailable",
- "Nie ma już tej pozycji w ulubionych": "That item is no longer in your favourites"
+ "Nie ma już tej pozycji w ulubionych": "That item is no longer in your favourites",
+ "Zagraj sygnał": "Play a chime",
+ "Ten głośnik nie umie zagrać sygnału w trakcie muzyki": "This speaker can't play a chime while music is playing"
 }

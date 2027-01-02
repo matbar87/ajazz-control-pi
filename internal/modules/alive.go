@@ -63,6 +63,9 @@ func ghost(x core.Entity) core.Entity {
 	for _, l := range x.Lists {
 		g.Lists = append(g.Lists, core.List{ID: l.ID, Label: l.Label, At: -1})
 	}
+	for _, w := range x.When {
+		g.When = append(g.When, core.When{ID: w.ID, Label: w.Label})
+	}
 	for i := range g.Actions {
 		g.Actions[i].On = false
 	}

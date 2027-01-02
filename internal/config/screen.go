@@ -155,6 +155,9 @@ func (c *Config) Validate() error {
 	if err := c.Layout.Check(Main); err != nil {
 		return err
 	}
+	if err := CheckRules(c.Rules); err != nil {
+		return err
+	}
 	if len(c.Screens) > 8 {
 		return errors.New(lang.T("za dużo ekranów"))
 	}

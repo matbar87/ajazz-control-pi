@@ -22,15 +22,31 @@ type Entity struct {
 	Media   string   `json:"media,omitempty"` // adres takiego nagrania, dopóki gra
 	Actions []Choice `json:"actions,omitempty"`
 	Levels  []Level  `json:"levels,omitempty"`
-	Card    *Item    `json:"card,omitempty"`  // co teraz gra; kind „cover” pokazuje okładkę na klawiszu
-	Lists   []List   `json:"lists,omitempty"` // listy do przeglądania pokrętłem, np. utwory i albumy
-	Dial    int      `json:"dial,omitempty"`  // ustawiony czas minutnika w sekundach; polecenie „step” otwiera jego zmianę na panelu
-	Swap    string   `json:"swap,omitempty"`  // drugi odczyt tego samego czujnika, np. wilgotność; naciśnięcie klawisza pokazuje je na zmianę
-	Of      string   `json:"of,omitempty"`    // urządzenie, do którego należy ten odczyt albo ustawienie; listy pokazują je razem
-	Part    string   `json:"part,omitempty"`  // krótka nazwa wewnątrz urządzenia, np. „Napięcie”
-	Skip    bool     `json:"skip,omitempty"`  // ekran sterowania urządzenia tego nie pokazuje, bo mówi to już inna pozycja
-	Wrap    bool     `json:"wrap,omitempty"`  // najważniejszy jest label, np. nazwa wydarzenia: stoi w kilku wierszach, a big pod nim
-	Cover   string   `json:"cover,omitempty"` // pobrana okładka, wpisuje ją silnik
+	Card    *Item    `json:"card,omitempty"`   // co teraz gra; kind „cover” pokazuje okładkę na klawiszu
+	Lists   []List   `json:"lists,omitempty"`  // listy do przeglądania pokrętłem, np. utwory i albumy
+	Dial    int      `json:"dial,omitempty"`   // ustawiony czas minutnika w sekundach; polecenie „step” otwiera jego zmianę na panelu
+	Swap    string   `json:"swap,omitempty"`   // drugi odczyt tego samego czujnika, np. wilgotność; naciśnięcie klawisza pokazuje je na zmianę
+	Of      string   `json:"of,omitempty"`     // urządzenie, do którego należy ten odczyt albo ustawienie; listy pokazują je razem
+	Part    string   `json:"part,omitempty"`   // krótka nazwa wewnątrz urządzenia, np. „Napięcie”
+	Skip    bool     `json:"skip,omitempty"`   // ekran sterowania urządzenia tego nie pokazuje, bo mówi to już inna pozycja
+	Wrap    bool     `json:"wrap,omitempty"`   // najważniejszy jest label, np. nazwa wydarzenia: stoi w kilku wierszach, a big pod nim
+	Cover   string   `json:"cover,omitempty"`  // pobrana okładka, wpisuje ją silnik
+	When    []When   `json:"when,omitempty"`   // zdarzenia, na które mogą reagować reguły, np. koniec prania
+	Checks  []Check  `json:"checks,omitempty"` // kind „checklist”: lista do odhaczania w telefonie
+}
+
+// When to zdarzenie nazwane przez moduł. On mówi, że właśnie trwa; reguła rusza, gdy się zaczyna.
+type When struct {
+	ID    string `json:"id"`
+	Label string `json:"label"` // np. „Skończy pranie”
+	On    bool   `json:"on,omitempty"`
+}
+
+// Check to pozycja listy do odhaczania. Moduł dostaje polecenia check, add i clear.
+type Check struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Done bool   `json:"done,omitempty"`
 }
 
 // Item to pozycja listy: utwór, album albo playlista.

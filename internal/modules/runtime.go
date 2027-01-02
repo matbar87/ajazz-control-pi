@@ -427,8 +427,9 @@ func (r *Runtime) bind(settings map[string]any) {
 			r.throw(json.Unmarshal(b, &x))
 			r.host.Boards.Set(id+"."+bid, name, x)
 		},
-		"list": func() any { return r.host.Boards.List() },
-		"url":  func(bid, peer string) string { return r.host.Boards.URL(bid, peer) },
+		"list":  func() any { return r.host.Boards.List() },
+		"url":   func(bid, peer string) string { return r.host.Boards.URL(bid, peer) },
+		"chime": func(peer string) string { return r.host.Boards.ChimeURL(peer) },
 	})
 	set("http", func(req struct {
 		Method  string            `json:"method"`
@@ -498,7 +499,7 @@ func (r *Runtime) bind(settings map[string]any) {
 			r.host.BLE.Eager(time.Duration(min(minutes, 30) * float64(time.Minute)))
 		}
 	}})
-	set("net", map[string]any{"tcp": r.tcp, "udp": r.udp, "alive": r.alive, "scan": r.scan, "addresses": r.addresses, "mdns": func(typ string, fn goja.Callable) func() {
+	set("net", map[string]any{"tcp": r.tcp, "udp": r.udp, "alive": r.alive, "scan": r.scan, "addresses": r.addresses, "devices": r.devices, "gateway": r.gateway, "mdns": func(typ string, fn goja.Callable) func() {
 		r.throw(r.needLAN())
 		stop := r.host.MDNS.Browse(typ, func(s mdns.Service) { r.post(func() { r.emit(fn, s) }) })
 		context.AfterFunc(r.ctx, stop)

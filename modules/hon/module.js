@@ -211,7 +211,7 @@ function details(a, out) {
     if (int(get('temp'))) piece('temp', tr('Temperatura prania'), 'thermometer', unit(real(get('temp')), '°'));
     if (has('spinSpeed')) piece('spin', tr('Wirowanie'), 'scene', rpm(get('spinSpeed')));
   }
-  const two = (k, key, part, icon, yes, no, on = '1') => { if (has(key)) { const t = get(key) === on ? yes : no; piece(k, part, icon, { label: t, status: t, state: get(key) === on ? 'info' : 'off' }); } };
+  const two = (k, key, part, icon, yes, no, on = '1') => { if (has(key)) { const t = get(key) === on ? yes : no; piece(k, part, icon, { label: t, status: t, state: get(key) === on ? 'info' : 'off', when: [{ id: 'yes', label: tr('Zmiana na: ') + yes, on: t === yes }, { id: 'no', label: tr('Zmiana na: ') + no, on: t === no }] }); } };
   two('door', 'doorStatus', tr('Drzwi'), 'gate', tr('Otwarte'), tr('Zamknięte'));
   two('lock', 'doorLockStatus', tr('Blokada drzwi'), 'lock', tr('Zablokowane'), tr('Odblokowane'));
   two('child', 'lockStatus', tr('Blokada rodzicielska'), 'lock', tr('Włączona'), tr('Wyłączona'));
@@ -230,8 +230,9 @@ function details(a, out) {
 function publish() {
   const out = [], act = [{ id: 'refresh', label: tr('Odśwież') }];
   for (const a of list || []) {
-    const base = { kind: 'value', link: tr('Przez internet'), detail: KINDS[a.type].name.toLowerCase(), icon: 'washer', actions: act };
-    out.push(Object.assign({}, base, { id: a.id, name: a.name }, look(a)));
+    const base = { kind: 'value', link: tr('Przez internet'), detail: KINDS[a.type].name.toLowerCase(), icon: 'washer', actions: act }, mode = ((seen[a.id] || {}).info || {}).mode;
+    const event = (id, label) => ({ id, label, on: mode === id });
+    out.push(Object.assign({}, base, { id: a.id, name: a.name, when: [event('done', tr('Skończy program')), event('run', tr('Zacznie program')), event('pause', tr('Stanie na pauzie')), event('error', tr('Zgłosi błąd'))] }, look(a)));
     details(a, out);
   }
   entities.set(out);

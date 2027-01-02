@@ -1,0 +1,19 @@
+{
+  "id": "presence",
+  "name": "Kto jest w domu",
+  "version": "1.0.0",
+  "api": 13,
+  "icon": "people",
+  "description": "Poznaje domowników po telefonach w domowym Wi‑Fi.",
+  "about": "Każda osoba to klawisz, a osobny klawisz mówi, czy ktokolwiek jest w domu. W zakładce Reguły ustawisz, co ma się stać, gdy wszyscy wyjdą albo ktoś wróci, na przykład zgaszenie świateł.",
+  "needs": "Telefonów połączonych z tą samą siecią Wi‑Fi co panel.",
+  "permissions": { "lan": true },
+  "setup": [
+    { "id": "me", "label": "Dodaj ten telefon", "help": "Otwórz tę stronę na telefonie osoby, którą dodajesz.", "fields": [{ "id": "name", "type": "text", "label": "Imię" }], "button": "Dodaj" },
+    { "id": "add", "label": "Dodaj inne urządzenie", "help": "Kliknij pole urządzenia i poczekaj około 10 sekund, aż panel przeszuka sieć.", "fields": [{ "id": "name", "type": "text", "label": "Imię" }, { "id": "device", "type": "text", "label": "Urządzenie", "suggest": true }], "button": "Dodaj", "more": true },
+    { "id": "drop", "label": "Domownicy", "fields": [{ "id": "name", "type": "text", "label": "Imię" }], "button": "Usuń", "list": true }
+  ],
+  "settings": [
+    { "id": "delay", "type": "select", "label": "Uznaj, że ktoś wyszedł, po", "help": "Uśpiony telefon czasem na chwilę znika z sieci. Jeśli panel myli się, że kogoś nie ma, ustaw dłuższy czas.", "default": "15", "more": true, "options": [{ "value": "5", "label": "5 minutach" }, { "value": "10", "label": "10 minutach" }, { "value": "15", "label": "15 minutach" }, { "value": "30", "label": "30 minutach" }, { "value": "60", "label": "godzinie" }] }
+  ]
+}

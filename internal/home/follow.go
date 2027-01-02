@@ -426,6 +426,8 @@ func (h *Home) receive(x message) error {
 		return h.receive(message{Gone: gone})
 	case x.Alert != nil:
 		h.Engine.Alert(*x.Alert)
+	case x.Seen != "":
+		h.Engine.Calm(x.Seen)
 	case x.Hush:
 		h.Engine.Hush()
 	case x.Do == "unlink":

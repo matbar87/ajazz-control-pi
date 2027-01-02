@@ -129,6 +129,13 @@ class Screen {
       media: { contentId: url, contentType: type, streamType: type.startsWith('image/') ? 'NONE' : live ? 'LIVE' : 'BUFFERED', metadata: { metadataType: type.startsWith('image/') ? 4 : 0, title } }
     });
   }
+  async chime() {
+    if (this.media && this.media.playerState !== 'PAUSED') throw new Error(tr('Na tym głośniku teraz coś gra'));
+    await this.load(boards.chime(this.ip), 'audio/wav', tr('Sygnał'));
+    for (let i = 0; i < 16; i++) { await sleep(500); if (!this.media && i > 3) break; }
+    const url = ((this.media || {}).media || {}).contentId || '';
+    if (this.app && this.app.appId === MEDIA && (!url || /sygnal\.wav$/.test(url))) await this.ask('receiver-0', 'receiver', { type: 'STOP', sessionId: this.app.sessionId });
+  }
   async show(id) {
     const b = boards.list().find(x => x.id === id);
     if (!b) throw new Error(tr('Ta plansza nie jest teraz dostępna'));
@@ -153,7 +160,7 @@ function publishNow() {
       status: !d.online ? d.why || tr('Łączę') : !app ? tr('Nic nie wyświetla') : (paused ? tr('Pauza: ') : '') + app + (title && title !== app ? `, ${title}` : ''),
       actions: [{ id: 'toggle', label: tr('Odtwórz lub wstrzymaj') }, { id: 'stop', label: tr('Zakończ wyświetlanie') }, { id: 'mute', label: tr('Wycisz lub przywróć') },
         { id: 'next', label: tr('Następny') }, { id: 'prev', label: tr('Poprzedni') }]
-        .concat(Object.keys(APPS).map(k => ({ id: 'app:' + k, label: tr('Uruchom ') + APPS[k][0] })), extra, links.map((l, i) => ({ id: 'link:' + linkId(l, i), label: tr('Pokaż: ') + l[0] }))),
+        .concat(d.video ? [] : [{ id: 'chime', label: tr('Zagraj sygnał') }], Object.keys(APPS).map(k => ({ id: 'app:' + k, label: tr('Uruchom ') + APPS[k][0] })), extra, links.map((l, i) => ({ id: 'link:' + linkId(l, i), label: tr('Pokaż: ') + l[0] }))),
       levels: [{ id: 'volume', label: tr('Głośność'), value: v }, { id: 'position', label: tr('Przewijanie'), unit: 'time', value: m.currentTime || 0, max: len, at: m.playerState === 'PLAYING' ? m.at : 0 }]
     };
   }));
@@ -170,7 +177,7 @@ module.exports = {
       let d = devs[id];
       if (!d) { d = devs[id] = new Screen(id); d.poke = true; }
       const moved = d.ip !== s.ip || d.port !== s.port;
-      d.ip = s.ip; d.port = s.port; d.name = s.txt.fn || 'Chromecast'; d.model = s.txt.md;
+      d.ip = s.ip; d.port = s.port; d.name = s.txt.fn || 'Chromecast'; d.model = s.txt.md; d.video = !s.txt.ca || !!(+s.txt.ca & 1); // sygnał włączyłby telewizor
       if (moved || !d.online) d.poke = true;
     });
   },
@@ -182,6 +189,7 @@ module.exports = {
     if (k === 'next' || k === 'prev') return void await d.mediaCmd('QUEUE_UPDATE', { jump: k === 'next' ? 1 : -1 });
     if (k === 'stop') { d.board = null; if (d.app) await d.ask('receiver-0', 'receiver', { type: 'STOP', sessionId: d.app.sessionId }); return; }
     if (k === 'mute') return void await d.ask('receiver-0', 'receiver', { type: 'SET_VOLUME', volume: { muted: !(d.volume || {}).muted } });
+    if (k === 'chime') return void d.chime().catch(e => log(e.message)); // gra dłużej, niż panel czeka na odpowiedź
     if (k === 'app') { d.board = null; return void await d.launch(APPS[arg][1]); }
     if (k === 'board') return d.show(arg);
     const l = links.find((x, i) => linkId(x, i) === arg);

@@ -80,7 +80,7 @@ var ws = async o => {
       if (fin) { const all = parts.length > 1 ? bytes.concat(...parts) : data; parts = []; if (hear) hear(bytes.text(all)); else early.push(bytes.text(all)); }
     }
   };
-  c.write(bytes.from(`GET ${o.path || '/'} HTTP/1.1\r\nHost: ${o.host}:${o.port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ${bytes.b64(crypto.random(16))}\r\n\r\n`));
+  c.write(bytes.from(`GET ${o.path || '/'} HTTP/1.1\r\nHost: ${o.host}:${o.port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ${bytes.b64(crypto.random(16))}\r\n${Object.keys(o.headers || {}).map(k => k + ': ' + o.headers[k] + '\r\n').join('')}\r\n`));
   setTimeout(() => { if (open) { failed(new Error('Brak odpowiedzi')); c.close(); } }, o.timeout || 5000);
   await ready;
   return it;

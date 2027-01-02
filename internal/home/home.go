@@ -91,7 +91,7 @@ func (h *Home) Init() {
 			log.Printf(lang.T("zapis ustawień: %v"), err)
 		}
 	}
-	h.Engine.Relay = h.relay
+	h.Engine.Relay, h.Engine.Seen = h.relay, h.seen
 	if h.Joined() {
 		h.link.lists, h.link.titles = map[string][]core.Entity{}, map[string]string{}
 		h.Engine.Title = func(module string) string { h.mu.Lock(); defer h.mu.Unlock(); return h.link.titles[module] }

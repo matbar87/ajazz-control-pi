@@ -457,5 +457,20 @@
  "ten panel ma nadal swoje logo": "this panel still has its own logo",
  "ekran: obraz startowy: %v": "screen: start picture: %v",
  "karta pamięci nie działa: %v": "the memory card does not work: %v",
- "karta pamięci znów działa": "the memory card works again"
+ "karta pamięci znów działa": "the memory card works again",
+ "za dużo reguł": "too many rules",
+ "wybierz urządzenie, na które reguła ma reagować": "choose the device the rule should react to",
+ "wpisz liczbę, z którą reguła ma porównywać": "enter the number the rule should compare with",
+ "wpisz napis, na który reguła ma czekać": "enter the text the rule should wait for",
+ "wybierz, na co reguła ma reagować": "choose what the rule should react to",
+ "warunek może czekać najwyżej dobę": "the condition can wait for one day at most",
+ "reguła jest za długa": "the rule is too long",
+ "uruchamiała się zbyt często, więc na chwilę została wstrzymana": "it started too often, so it is paused for a while",
+ "reguła %s: %s": "rule %s: %s",
+ "uruchomiona": "started",
+ "reguła %s: %v": "rule %s: %v",
+ "reguły działają na panelu głównym": "rules work on the main panel",
+ "Kręć lewym pokrętłem": "Turn the left knob",
+ "Kręć dużym pokrętłem": "Turn the big knob",
+ "Kręć prawym pokrętłem": "Turn the right knob"
 }

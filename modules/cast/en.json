@@ -34,5 +34,8 @@
  "Połączone ekrany: {1} z {2}": "Connected screens: {1} of {2}",
  "Nie widzę ekranów w sieci": "I can't see any screens on the network",
  "Szukam ekranów": "Looking for screens",
- "Nie ma już tego adresu w ustawieniach": "That address is no longer in the settings"
+ "Nie ma już tego adresu w ustawieniach": "That address is no longer in the settings",
+ "Na tym głośniku teraz coś gra": "Something is playing on this speaker",
+ "Sygnał": "Chime",
+ "Zagraj sygnał": "Play a chime"
 }

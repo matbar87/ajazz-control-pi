@@ -115,5 +115,10 @@
  "Waga prania": "Load weight",
  "Płyn do prania": "Detergent",
  "Zostało prań: ": "Washes left: ",
- "Czas wyczyścić": "Time to clean"
+ "Czas wyczyścić": "Time to clean",
+ "Zmiana na: ": "Changes to: ",
+ "Skończy program": "Finishes the programme",
+ "Zacznie program": "Starts a programme",
+ "Stanie na pauzie": "Gets paused",
+ "Zgłosi błąd": "Reports an error"
 }
