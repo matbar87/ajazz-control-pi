@@ -613,8 +613,8 @@ export default {
  "Dotknij Udostępnij, a potem „Do ekranu początkowego”.": "Tap Share, then “Add to Home Screen”.",
  "Dotknij Dodaj. W aplikacji zaloguj się jeszcze raz.": "Tap Add. Log in once more in the app.",
  "Zainstaluj aplikację": "Install the app",
- "Otwórz menu ⋮ przeglądarki i wybierz „Dodaj do ekranu głównego” albo „Zainstaluj”.": "Open the ⋮ menu of the browser and choose “Add to Home screen” or “Install”.",
- "Jeśli aplikacja jest już zainstalowana, znajdziesz ją wśród innych aplikacji.": "If the app is already installed, you will find it among your other apps.",
+ "Otwórz menu ⋮ przeglądarki, wybierz „Dodaj do ekranu głównego”, a potem „Zainstaluj”.": "Open the browser menu ⋮, choose “Add to Home screen” and then “Install”.",
+ "Nie wybieraj „Utwórz skrót”, bo skrót otwiera się w zwykłej karcie. Jeśli masz już taką ikonę, usuń ją. Zainstalowana aplikacja jest na liście wszystkich aplikacji telefonu.": "Do not choose “Create shortcut”: a shortcut opens in an ordinary tab. If you already have such an icon, remove it. The installed app is on the list of all apps of the phone.",
  "Chrome instaluje aplikacje tylko ze stron z HTTPS, a panel w domowej sieci go nie ma. Wystarczy raz dodać jego adres do wyjątków:": "Chrome installs apps only from pages with HTTPS, and a panel on a home network does not have it. Add its address to the exceptions once:",
  "Skopiuj ten adres i otwórz go w nowej karcie:": "Copy this address and open it in a new tab:",
  "W polu pod podświetloną pozycją wpisz adres panelu, a obok zmień Disabled na Enabled:": "In the field under the highlighted entry type the address of the panel, and change Disabled to Enabled next to it:",
@@ -646,5 +646,6 @@ export default {
  "Przesuń obrazek palcem. To, co wystaje poza ramkę, zostanie przycięte.": "Drag the picture to move it. Whatever sticks out of the frame will be cropped.",
  "Zapisano. Ekran pokaże teraz nowe logo.": "Saved. The screen will show the new logo now.",
  "Zapisano. Ekran pokaże je, gdy się włączy.": "Saved. The screen will show it when it turns on.",
- "Ten obraz widać na ekranie przez chwilę, gdy system się uruchamia.": "The screen shows this picture for a moment when the system starts."
+ "Ten obraz widać na ekranie przez chwilę, gdy system się uruchamia.": "The screen shows this picture for a moment when the system starts.",
+ "Ikona dodana wcześniej do ekranu głównego to zwykły skrót. Usuń ją i używaj tej nowej.": "An icon added to the home screen earlier is an ordinary shortcut. Remove it and use this new one."
 };

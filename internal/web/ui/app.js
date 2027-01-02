@@ -120,6 +120,10 @@ async function boot(forgot) {
   if (!s.auth) return loginGate();
   await loadConfig();
   listen();
+  if (window.isSecureContext && localStorage.getItem('instalacja')) { // Chrome uruchomił się z wyjątkiem, więc pora na ostatni krok
+    localStorage.removeItem('instalacja');
+    if (!asApp()) location.hash = '#system/aplikacja';
+  }
   route();
 }
 // keep zostawia niezapisane zmiany układu, jeśli ekran ma nadal te same klawisze.
@@ -1197,14 +1201,14 @@ const asApp = () => matchMedia('(display-mode: standalone)').matches || navigato
 function appCard() {
   const box = h('section.card'), ua = navigator.userAgent, apple = /iPhone|iPad/.test(ua) || /Macintosh/.test(ua) && navigator.maxTouchPoints > 1;
   const chrome = /Chrome\//.test(ua) && !/SamsungBrowser|OPR\/|; wv\)/.test(ua), flag = 'chrome://flags/#unsafely-treat-insecure-origin-as-secure';
-  const line = text => h('div.row', null, h('code.addr', null, text), h('button.btn.small', { type: 'button', onclick: () => copy(text) }, tr('Kopiuj')));
+  const line = text => h('div.row', null, h('code.addr', null, text), h('button.btn.small', { type: 'button', onclick: () => { copy(text); localStorage.setItem('instalacja', '1'); } }, tr('Kopiuj')));
   const draw = done => {
     const kids = [h('p', null, tr('Konfigurator może mieć własną ikonę na telefonie lub komputerze i otwierać się na całym ekranie, bez paska przeglądarki.'))];
     if (asApp()) kids.push(h('p', null, h('b', null, tr('Używasz go teraz jako aplikacji.'))));
     else if (done === true) kids.push(h('p', null, h('b', null, tr('Zainstalowano. Ikona KlikarOS jest wśród aplikacji.'))));
     else if (apple) kids.push(h('ol', null, h('li', null, tr('Otwórz tę stronę w Safari.')), h('li', null, tr('Dotknij Udostępnij, a potem „Do ekranu początkowego”.')), h('li', null, tr('Dotknij Dodaj. W aplikacji zaloguj się jeszcze raz.'))));
-    else if (installer) kids.push(h('div', null, act(tr('Zainstaluj aplikację'), 'main', async () => { const x = installer; await x.prompt(); if ((await x.userChoice).outcome !== 'accepted') { installer = null; draw(); } })));
-    else if (window.isSecureContext) kids.push(h('p', null, tr('Otwórz menu ⋮ przeglądarki i wybierz „Dodaj do ekranu głównego” albo „Zainstaluj”.')), h('p.hint', null, tr('Jeśli aplikacja jest już zainstalowana, znajdziesz ją wśród innych aplikacji.')));
+    else if (installer) kids.push(h('div', null, act(tr('Zainstaluj aplikację'), 'main', async () => { const x = installer; await x.prompt(); if ((await x.userChoice).outcome !== 'accepted') { installer = null; draw(); } })), h('p.hint', null, tr('Ikona dodana wcześniej do ekranu głównego to zwykły skrót. Usuń ją i używaj tej nowej.')));
+    else if (window.isSecureContext) kids.push(h('p', null, tr('Otwórz menu ⋮ przeglądarki, wybierz „Dodaj do ekranu głównego”, a potem „Zainstaluj”.')), h('p.hint', null, tr('Nie wybieraj „Utwórz skrót”, bo skrót otwiera się w zwykłej karcie. Jeśli masz już taką ikonę, usuń ją. Zainstalowana aplikacja jest na liście wszystkich aplikacji telefonu.')));
     else if (chrome) kids.push(h('p', null, tr('Chrome instaluje aplikacje tylko ze stron z HTTPS, a panel w domowej sieci go nie ma. Wystarczy raz dodać jego adres do wyjątków:')),
       h('ol.col', null, h('li', null, tr('Skopiuj ten adres i otwórz go w nowej karcie:'), line(flag)),
         h('li', null, tr('W polu pod podświetloną pozycją wpisz adres panelu, a obok zmień Disabled na Enabled:'), line(location.origin)),
