@@ -102,8 +102,8 @@ func (s *Server) Accept(from config.Shape, l config.Layout, screen string) error
 
 // UpdateNow sprawdza, czy jest nowa wersja, i ją instaluje. Wraca tylko z błędem albo tuż przed ponownym uruchomieniem.
 func (s *Server) UpdateNow() error {
-	if s.Boot.Trial() {
-		return errTrial
+	if err := s.hold(); err != nil {
+		return err
 	}
 	s.check(context.Background())
 	if st := s.updateState(); st.Error != "" {
@@ -261,8 +261,8 @@ func (s *Server) more(get, post func(string, api), m *http.ServeMux) {
 		if err := body(r, &q); err != nil {
 			return nil, err
 		}
-		if s.Boot.Trial() {
-			return nil, errTrial
+		if err := s.hold(); err != nil {
+			return nil, err
 		}
 		if s.Home.Joined() {
 			return nil, errors.New(lang.T("ten panel jest już dołączony"))
@@ -274,8 +274,8 @@ func (s *Server) more(get, post func(string, api), m *http.ServeMux) {
 		return nil, nil
 	})
 	post("/api/home/leave", func(*http.Request) (any, error) {
-		if s.Boot.Trial() {
-			return nil, errTrial
+		if err := s.hold(); err != nil {
+			return nil, err
 		}
 		if err := s.Home.Leave(); err != nil {
 			return nil, err

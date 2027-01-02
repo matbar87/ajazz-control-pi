@@ -133,7 +133,10 @@ func Open(f Found) (*Panel, error) {
 	if err != nil {
 		return nil, err
 	}
-	return New(file, f.Rev), nil
+	p := New(file, f.Rev)
+	p.plug = plug(f.USB)
+	p.muted.Store(Waiting(f.USB))
+	return p, nil
 }
 
 // Firmware odczytuje numer oprogramowania panelu; pusty, gdy się nie uda.

@@ -447,5 +447,9 @@
  "panel nie potwierdził zapisu logo. Wyjmij jego wtyczkę USB i włóż ponownie, a zobaczysz, czy logo się zmieniło": "the panel did not confirm saving the logo. Unplug its USB cable and plug it in again to see whether the logo has changed",
  "w tym panelu nie umiem zmienić logo": "changing the logo is not supported on this panel",
  "Układ": "Layout",
- "Urządzenia": "Devices"
+ "Urządzenia": "Devices",
+ "najpierw wyjmij wtyczkę USB panelu i włóż ją ponownie, bo nie potwierdził zapisu logo": "first unplug the USB cable of the panel and plug it in again, because it did not confirm saving the logo",
+ "trwa zapis logo w panelu, spróbuj za chwilę": "the logo is being saved in the panel, try again in a moment",
+ "panel nie zdążył narysować klawiszy, spróbuj jeszcze raz": "the panel has not drawn the keys yet, try again",
+ "panel: zapis logo nie powiódł się (%v)": "panel: saving the logo failed (%v)"
 }

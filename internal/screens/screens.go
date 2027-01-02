@@ -285,6 +285,10 @@ func (m *Manager) working(usb string) bool {
 // mend próbuje ożywić panel, który przestał odpowiadać albo zniknął z USB. Bez tego trzeba by wyjąć i włożyć wtyczkę.
 func (m *Manager) mend(found []panel.Found, now time.Time) {
 	for usb, l := range m.lost {
+		if panel.Waiting(usb) { // pomoże tylko wyjęcie wtyczki
+			l.next = time.Time{}
+			continue
+		}
 		if m.working(usb) {
 			if l.next = (time.Time{}); l.since.IsZero() {
 				l.since = now

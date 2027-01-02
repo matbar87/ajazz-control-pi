@@ -91,6 +91,8 @@ type Engine struct {
 	}
 	shape   config.Shape
 	dev     panel.Device
+	saving  bool          // trwa zapis logo startowego
+	drawing bool          // draw wysyła obrazki
 	stuck   bool          // panel nie wraca mimo prób, więc trzeba wyjąć wtyczkę
 	shown   []render.Look // co jest teraz na panelu; nil = trzeba wysłać wszystko
 	lit     int           // ostatnio wysłana jasność
@@ -576,7 +578,7 @@ func (e *Engine) View() View {
 	if e.dev != nil {
 		v.Panel, v.Hold = e.dev.Name(), e.dev.SendsRelease()
 		if usb, ok := e.dev.(*panel.Panel); ok {
-			v.Logo, v.Replug = usb.CanLogo(), usb.Muted()
+			v.Logo, v.Replug = e.canLogo(usb), usb.Muted()
 		}
 	}
 	return v
@@ -587,21 +589,72 @@ func (e *Engine) SetLogo() error {
 	e.mu.Lock()
 	usb, _ := e.dev.(*panel.Panel)
 	err := e.free()
-	if usb == nil {
+	switch {
+	case usb == nil:
 		err = errors.New(lang.T("panel nie jest podłączony"))
+	case err != nil:
+	case !e.canLogo(usb):
+		err = errors.New(lang.T("w tym panelu nie umiem zmienić logo"))
+	case e.saving:
+		err = errSaving
 	}
-	if err == nil {
-		e.wake()
-	}
-	e.mu.Unlock()
 	if err != nil {
+		e.mu.Unlock()
 		return err
 	}
-	err = usb.SetLogo()
-	e.mu.Lock()
-	e.redraw() // logo zajęło cały ekran
+	e.saving = true
+	e.wake()
+	e.redraw()
 	e.mu.Unlock()
-	return err
+	defer func() {
+		e.mu.Lock()
+		e.saving = false
+		e.redraw() // logo zajęło cały ekran
+		e.mu.Unlock()
+	}()
+	if usb.Muted() {
+		return errReplug
+	}
+	for end := time.Now().Add(5 * time.Second); !e.drawn(); time.Sleep(20 * time.Millisecond) { // zapis udaje się tylko wtedy, gdy klawisze coś pokazują
+		if time.Now().After(end) {
+			return errors.New(lang.T("panel nie zdążył narysować klawiszy, spróbuj jeszcze raz"))
+		}
+	}
+	return usb.SetLogo()
+}
+
+func (e *Engine) drawn() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.shown != nil && !e.drawing
+}
+
+// canLogo wymaga trzymania mu. Przy poprawionym obrocie obrazków logo byłoby zapisane obrócone.
+func (e *Engine) canLogo(usb *panel.Panel) bool {
+	return usb.CanLogo() && (e.pcfg.Rotate == nil || *e.pcfg.Rotate == usb.Rev.Format.Rotate)
+}
+
+var (
+	errSaving error = lang.Err("trwa zapis logo w panelu, spróbuj za chwilę")
+	errReplug error = lang.Err("najpierw wyjmij wtyczkę USB panelu i włóż ją ponownie, bo nie potwierdził zapisu logo")
+)
+
+// LogoBusy mówi, dlaczego nie wolno teraz uruchomić systemu ponownie: zapis logo trwa albo panel czeka na wyjęcie wtyczki.
+// Nowy start wysłałby mu obrazki, a po nich zostałoby czarne logo.
+func (e *Engine) LogoBusy() error {
+	for _, x := range append(e.others(), e) {
+		x.mu.Lock()
+		usb, _ := x.dev.(*panel.Panel)
+		saving := x.saving
+		x.mu.Unlock()
+		switch {
+		case saving:
+			return errSaving
+		case usb != nil && usb.Muted():
+			return errReplug
+		}
+	}
+	return nil
 }
 
 // Takeover zajmuje wszystkie ekrany, np. kodem dostępu. nil oddaje je stronom.
@@ -779,6 +832,12 @@ func (e *Engine) draw() {
 		e.mu.Unlock()
 		return
 	}
+	e.drawing = true
+	defer func() {
+		e.mu.Lock()
+		e.drawing = false
+		e.mu.Unlock()
+	}()
 	want, had := e.current(time.Now()), e.shown
 	bright := e.glow() // po e.current, które sprząta stare nakładki
 	light := had == nil || bright != e.lit

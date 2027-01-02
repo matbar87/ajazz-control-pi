@@ -148,38 +148,25 @@ func paragraph(dst *image.RGBA, s string, bold bool, size, minSize, cx, top, bot
 	for ; ; size -= 1 {
 		size = max(size, minSize)
 		f := face(bold, size)
-		tooWide := func(s string) bool { return font.MeasureString(f, s) > fixed.Int26_6(maxW*64) }
-		room, fits := max(int((bottom-top)/(size*1.12)), 1), true
-		lines = nil
-		words := strings.Fields(s)
-		if size == minSize { // słowo szersze niż klawisz dzieli się na wiersze
-			for i := 0; i < len(words); i++ {
-				if n := cut(words[i], func(s string) bool { return !tooWide(s) }); n > 0 {
-					r := []rune(words[i])
-					words[i] = string(r[:n]) + "-"
-					words = slices.Insert(words, i+1, string(r[n:]))
-				}
+		fits := func(s string) bool { return font.MeasureString(f, s) <= fixed.Int26_6(maxW*64) }
+		room := max(int((bottom-top)/(size*1.12)), 1)
+		if size > minSize {
+			words := strings.Fields(s)
+			if lines = wrap(words, fits); len(lines) <= room && !slices.ContainsFunc(words, func(w string) bool { return !fits(w) }) {
+				break
+			}
+			continue
+		}
+		lines = wrap(split(s, true, fits), fits) // słowo szersze niż klawisz dzieli się na wiersze
+		if len(lines) > room {
+			if tight := wrap(split(s, false, fits), fits); len(tight) < len(lines) { // pełniejsze wiersze mogą zmieścić całość
+				lines = tight
 			}
 		}
-		for _, w := range words {
-			last := len(lines) - 1
-			switch {
-			case last >= 0 && !tooWide(lines[last]+" "+w):
-				lines[last] += " " + w
-			default:
-				lines = append(lines, w)
-				fits = fits && !tooWide(w)
-			}
+		if len(lines) > room { // reszta trafia do ostatniego wiersza, który text utnie
+			lines = append(lines[:room-1], strings.Join(lines[room-1:], " "))
 		}
-		if fits && len(lines) <= room {
-			break
-		}
-		if size == minSize {
-			if len(lines) > room { // reszta trafia do ostatniego wiersza, który text utnie
-				lines = append(lines[:room-1], strings.Join(lines[room-1:], " "))
-			}
-			break
-		}
+		break
 	}
 	h := size * 1.12
 	y := top + (bottom-top-h*float64(len(lines)))/2 + size*0.9
@@ -188,9 +175,38 @@ func paragraph(dst *image.RGBA, s string, bold bool, size, minSize, cx, top, bot
 	}
 }
 
-// cut mówi, po której literze przenieść słowo, które się nie mieści: po samogłosce najbliżej środka, np. „Pralko-suszarka”.
-// Zero oznacza, że nie trzeba albo się nie da.
-func cut(word string, fits func(string) bool) int {
+// wrap układa słowa w wiersze.
+func wrap(words []string, fits func(string) bool) []string {
+	var lines []string
+	for _, w := range words {
+		if last := len(lines) - 1; last >= 0 && fits(lines[last]+" "+w) {
+			lines[last] += " " + w
+		} else {
+			lines = append(lines, w)
+		}
+	}
+	return lines
+}
+
+// split dzieli tekst na słowa, a te, które się nie mieszczą, na części z łącznikiem.
+func split(s string, nice bool, fits func(string) bool) []string {
+	words := strings.Fields(s)
+	for i := 0; i < len(words); i++ {
+		if n := cut(words[i], nice, fits); n > 0 {
+			r := []rune(words[i])
+			words[i] = hyphen(r[:n])
+			words = slices.Insert(words, i+1, string(r[n:]))
+		}
+	}
+	return words
+}
+
+func hyphen(r []rune) string { return strings.TrimSuffix(string(r), "-") + "-" }
+
+// cut mówi, po której literze przenieść słowo, które się nie mieści. Zero oznacza, że nie trzeba albo się nie da.
+// Ładny podział (nice) wypada po łączniku, który już jest w słowie, albo po samogłosce najbliżej środka, np. „Pralko-suszarka”,
+// a zwykły zapełnia wiersz.
+func cut(word string, nice bool, fits func(string) bool) int {
 	r := []rune(word)
 	if fits(word) {
 		return 0
@@ -202,15 +218,21 @@ func cut(word string, fits func(string) bool) int {
 		}
 		return false
 	}
-	best := 0
-	for n := 2; n <= len(r)-3; n++ {
-		if vowel(r[n-1]) && unicode.IsLetter(r[n]) && !vowel(r[n]) && fits(string(r[:n])+"-") && fits(string(r[n:])) &&
-			(best == 0 || max(2*n-len(r), len(r)-2*n) < max(2*best-len(r), len(r)-2*best)) {
-			best = n
+	best, rank := 0, 0
+	for n := 2; nice && n <= len(r)-2; n++ {
+		far := max(2*n-len(r), len(r)-2*n)
+		switch {
+		case r[n-1] == '-':
+			far -= len(r) // łącznik wygrywa z każdą samogłoską
+		case n > len(r)-3 || !vowel(r[n-1]) || !unicode.IsLetter(r[n]) || vowel(r[n]):
+			continue
+		}
+		if (best == 0 || far < rank) && fits(hyphen(r[:n])) && fits(string(r[n:])) {
+			best, rank = n, far
 		}
 	}
-	for n := len(r) - 1; best == 0 && n > 1; n-- { // dłuższe niż dwa wiersze: ile się zmieści
-		if fits(string(r[:n]) + "-") {
+	for n := len(r) - 1; best == 0 && n > 1; n-- { // ile się zmieści
+		if fits(hyphen(r[:n])) {
 			best = n
 		}
 	}

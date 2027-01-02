@@ -260,7 +260,7 @@ function draw() {
   live = [];
   const old = document.querySelector('.pane'), top = old ? old.scrollTop : 0;
   const dot = h('span.dot', { 'aria-hidden': 'true' }), st = h('span');
-  live.push(() => { dot.className = 'dot' + (view.panel && !lost ? ' on' : ''); st.textContent = lost ? tr('Brak połączenia z panelem') : view.panel ? tr('Panel podłączony') : view.stuck ? tr('Panel zawieszony') : tr('Panel odłączony'); });
+  live.push(() => { dot.className = 'dot' + (view.panel && !lost ? ' on' : ''); st.textContent = lost ? tr('Brak połączenia z panelem') : view.replug ? tr('Wyjmij i włóż wtyczkę panelu') : view.panel ? tr('Panel podłączony') : view.stuck ? tr('Panel zawieszony') : tr('Panel odłączony'); });
   const main = { uklad: drawLayout, urzadzenia: drawDevices, sklep: drawShop, system: drawSystem }[tab]();
   put(app, h('header', null, h('b', null, h('img', { src: 'icon.svg', alt: '', width: 32, height: 32 }), 'KlikarOS' + (cfg.home.name ? ' · ' + cfg.home.name : '')),
     h('nav', { 'aria-label': tr('Główna') }, TABS.map(t => h('a', { href: '#' + t[0], 'aria-current': t[0] === tab ? 'page' : undefined }, t[1]))),
@@ -1342,10 +1342,14 @@ function drawSystem() {
     h('div.f', null, h('button.btn.small', { type: 'button', onclick: () => { page = SAVER; sel = { t: 'k', i: 0 }; look = null; location.hash = '#uklad'; } }, tr('Ustaw wygaszacz')), h('small', null, tr('Zegar, pogoda i okładka po chwili bezczynności. Otworzy się w zakładce Układ.')))),
     h('section.card', null, h('h2', null, tr('Ustawianie bez telefonu')), h('div', null, act(tr('Ustaw klawisze na samym panelu'), 'small', () => api('POST', 'do', { entity: 'core:panel', do: 'setup' }), { disabled: !view.panel })),
     h('p.dim', null, cfg.shape.rounds ? tr('To samo otwiera przytrzymanie środkowego okrągłego przycisku przez 2 sekundy.') : tr('To samo otwiera przytrzymanie pustego klawisza przez 2 sekundy.'))),
-    view.logo && h('section.card', null, h('h2', null, tr('Logo po włączeniu')), h('p.dim', null, tr('Zanim system się uruchomi, panel pokazuje logo zapisane w swojej pamięci. Możesz je zamienić na KlikarOS.')), h('img.logo', { src: 'logo.png', alt: tr('Logo KlikarOS na sześciu klawiszach') }),
+    view.logo && h('section.card.bootcard', null, h('h2', null, tr('Logo po włączeniu')), h('p.dim', null, tr('Zanim system się uruchomi, panel pokazuje logo zapisane w swojej pamięci. Możesz je zamienić na KlikarOS.')), h('img.bootlogo', { src: 'logo.png', alt: tr('Logo KlikarOS na sześciu klawiszach') }),
       view.replug ? h('p.err', null, tr('Panel nie potwierdził zapisu. Wyjmij jego wtyczkę USB i włóż ponownie, a zobaczysz, czy logo się zmieniło. Do tego czasu klawisze pokazują stary obraz.')) : h('div', null, act(tr('Zapisz logo KlikarOS'), 'small', async () => {
         if (!confirm(tr('Zamienić logo panelu na KlikarOS? Fabrycznego nie da się potem przywrócić. Nie wyjmuj wtyczki, dopóki zapis się nie skończy.'))) return;
-        try { await api('POST', 'logo', {}); toast(tr('Zapisano. Nowe logo zobaczysz, gdy wyjmiesz i włożysz wtyczkę panelu.')); } catch (e) { await loadState().catch(() => {}); draw(); if (!view.replug) throw e; } // inaczej to samo mówi już karta
+        try { await api('POST', 'logo', {}); toast(tr('Zapisano. Nowe logo zobaczysz, gdy wyjmiesz i włożysz wtyczkę panelu.')); } catch (e) {
+          await loadState().catch(() => {});
+          if (!view.replug || !document.querySelector('.bootcard')) throw e; // ktoś mógł przejść do innego działu
+          draw(); // to samo mówi teraz karta
+        }
       }))),
     h('section.card', null, h('h2', null, tr('Obraz na klawiszach')), ajazz && field(tr('Ułożenie'), select([['', tr('Na całym klawiszu, wyśrodkowany')], ['osobno', tr('Wyśrodkowany, bez lewego i dolnego brzegu')], ['stary', tr('Jak w wersji 1.3')]], p.fill || '', async v => { await saveImage({ fill: v }); fillBox(); }), tr('Gdyby na całym klawiszu obraz się rozsypał, wybierz drugą możliwość.')), sizeBox,
     ajazz && old,

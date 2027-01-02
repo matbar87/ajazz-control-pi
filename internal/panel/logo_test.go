@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"image/jpeg"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -17,6 +19,7 @@ type deck struct {
 	logo  []byte
 	left  int
 	mute  bool
+	fail  bool // zapis obrazu kończy się błędem
 	in    chan []byte
 	once  sync.Once
 }
@@ -34,6 +37,9 @@ func (d *deck) Write(b []byte) (int, error) {
 	defer d.mu.Unlock()
 	p := b[1:]
 	if d.left > 0 {
+		if d.fail {
+			return 0, io.ErrClosedPipe
+		}
 		n := min(d.left, len(p))
 		d.logo = append(d.logo, p[:n]...)
 		if d.left -= n; d.left == 0 && !d.mute {
@@ -44,6 +50,9 @@ func (d *deck) Write(b []byte) (int, error) {
 	name := strings.TrimRight(string(p[5:8]), "\x00")
 	d.names = append(d.names, name)
 	if name == "LOG" {
+		if !d.mute {
+			d.in <- report(0, 0) // dodatkowa odpowiedź na samo polecenie niczego nie psuje
+		}
 		d.left = int(p[8])<<24 | int(p[9])<<16 | int(p[10])<<8 | int(p[11])
 		if p[12] != 1 {
 			d.names = append(d.names, "zły nagłówek")
@@ -54,7 +63,7 @@ func (d *deck) Write(b []byte) (int, error) {
 func (d *deck) sent() string { d.mu.Lock(); defer d.mu.Unlock(); return strings.Join(d.names, " ") }
 
 func TestLogo(t *testing.T) {
-	logoAfter, logoPause, logoReply = 0, time.Millisecond, 50*time.Millisecond
+	LogoTimes.After, LogoTimes.Pause, LogoTimes.Reply = 0, time.Millisecond, 50*time.Millisecond
 	rev, _ := RevisionFor(0x0300, 0x3002)
 	open := func(mute bool) (*deck, *Panel) {
 		d := &deck{in: make(chan []byte, 4), mute: mute}
@@ -91,6 +100,28 @@ func TestLogo(t *testing.T) {
 	_ = p.command("CONNECT")
 	if got := d.sent(); got != "LOG CON" { // odświeżenie zostawiłoby czarne logo
 		t.Errorf("po nieudanym zapisie %s", got)
+	}
+
+	// Po ponownym otwarciu ten sam panel nadal czeka, a po włożeniu wtyczki numer w USB jest już inny.
+	old := usbDevices
+	defer func() { usbDevices = old }()
+	usbDevices = t.TempDir()
+	num := func(n string) {
+		if err := os.MkdirAll(filepath.Join(usbDevices, "1-1"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(usbDevices, "1-1", "devnum"), []byte(n+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	num("5")
+	d, p = open(false)
+	d.fail, p.plug = true, plug("1-1")
+	if err := p.SetLogo(); err != errNoReply || !Waiting("1-1") {
+		t.Errorf("po błędzie zapisu: %v", err)
+	}
+	if num("6"); Waiting("1-1") || Waiting("") {
+		t.Error("po włożeniu wtyczki panel nadal czeka")
 	}
 
 	rev, _ = RevisionFor(0x0300, 0x3010)

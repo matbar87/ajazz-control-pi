@@ -9,6 +9,7 @@ import (
 	"os"
 	"regexp"
 	"sort"
+	"strings"
 	"testing"
 )
 
@@ -263,15 +264,15 @@ func TestLongLabel(t *testing.T) {
 	}
 }
 
-func TestCut(t *testing.T) {
-	fits := func(n int) func(string) bool { return func(s string) bool { return len([]rune(s)) <= n } }
-	for word, want := range map[string]string{"Pralkosuszarka": "Pralko-suszarka", "KLIMATYZACJA": "KLIMA-TYZACJA", "Oczyszczacz": "Oczyszczacz", "Bzzzzzzzzzzzzz": "Bzzzzzzzzz-zzzz"} {
-		got := word
-		if n := cut(word, fits(11)); n > 0 {
-			got = string([]rune(word)[:n]) + "-" + string([]rune(word)[n:])
+func TestSplit(t *testing.T) {
+	fits := func(s string) bool { return len([]rune(s)) <= 11 }
+	for s, want := range map[string]string{"Pralkosuszarka": "Pralko-|suszarka", "KLIMATYZACJA": "KLIMA-|TYZACJA", "Oczyszczacz": "Oczyszczacz", "Bzzzzzzzzzzzzz": "Bzzzzzzzzz-|zzzz",
+		"Pralko-suszarka": "Pralko-|suszarka", "Lodówko-zamrażarka": "Lodówko-|zamrażarka", "Salon Pralko-suszarka": "Salon|Pralko-|suszarka"} {
+		if got := strings.Join(wrap(split(s, true, fits), fits), "|"); got != want {
+			t.Errorf("%s: %s", s, got)
 		}
-		if got != want {
-			t.Errorf("%s: %s", word, got)
-		}
+	}
+	if got := strings.Join(wrap(split("Pralkosuszarka Haier", false, fits), fits), "|"); got != "Pralkosusz-|arka Haier" {
+		t.Errorf("zwykły podział: %s", got)
 	}
 }

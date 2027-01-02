@@ -12,9 +12,10 @@ import (
 // Zawieszony panel zwykle trzeba by wyjąć z gniazda i włożyć. Poniższe funkcje robią to samo programowo.
 
 const (
-	usbDevices = "/sys/bus/usb/devices"
-	usbDriver  = "/sys/bus/usb/drivers/usb"
+	usbDriver = "/sys/bus/usb/drivers/usb"
 )
+
+var usbDevices = "/sys/bus/usb/devices" // testy podstawiają własny katalog
 
 // ResetUSB każe urządzeniu, np. „1-1”, zacząć od nowa. Musi być widoczne w systemie.
 func ResetUSB(name string) error {

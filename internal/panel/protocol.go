@@ -155,6 +155,7 @@ type Panel struct {
 	light  int // ostatnio ustawiona jasność
 	born   time.Time
 	ack    chan struct{} // panel potwierdził zapis obrazu
+	plug   string        // patrz waiting
 	muted  atomic.Bool   // po nieudanym zapisie logo idzie już tylko podtrzymanie
 	trace  trace
 }

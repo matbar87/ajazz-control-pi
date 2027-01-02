@@ -130,6 +130,14 @@ func body(r *http.Request, v any) error {
 // Restart w czasie próby cofnąłby aktualizację.
 var errTrial error = lang.Err("nowa wersja jest jeszcze sprawdzana, spróbuj za minutę")
 
+// hold mówi, dlaczego nie można teraz uruchomić systemu ponownie.
+func (s *Server) hold() error {
+	if s.Boot.Trial() {
+		return errTrial
+	}
+	return s.Engine.LogoBusy()
+}
+
 // inSetup mówi, czy panel działa jako własna sieć Wi-Fi.
 func (s *Server) inSetup() bool { return s.Net != nil && s.Net.Status().Mode == "setup" }
 
@@ -526,6 +534,12 @@ func (s *Server) private(m *http.ServeMux) {
 		if err != nil {
 			return nil, err
 		}
+		if s.Boot.Trial() {
+			return nil, errTrial
+		}
+		if s.updateState().Stage != "" { // ponowne uruchomienie przerwałoby zapis
+			return nil, errors.New(lang.T("aktualizacja już trwa"))
+		}
 		return nil, e.SetLogo()
 	})
 	post("/api/input", func(r *http.Request) (any, error) {
@@ -684,8 +698,8 @@ func (s *Server) private(m *http.ServeMux) {
 		return nil, nil
 	})
 	post("/api/restart", func(*http.Request) (any, error) {
-		if s.Boot.Trial() {
-			return nil, errTrial
+		if err := s.hold(); err != nil {
+			return nil, err
 		}
 		time.AfterFunc(time.Second, s.Restart)
 		return nil, nil
@@ -708,8 +722,8 @@ func (s *Server) private(m *http.ServeMux) {
 		_, _ = w.Write(b)
 	})
 	post("/api/restore", func(r *http.Request) (any, error) {
-		if s.Boot.Trial() {
-			return nil, errTrial
+		if err := s.hold(); err != nil {
+			return nil, err
 		}
 		b, err := io.ReadAll(io.LimitReader(r.Body, 32<<20))
 		if err != nil {
@@ -951,7 +965,7 @@ func (s *Server) autoDue(now time.Time) bool {
 	if l, err := time.LoadLocation(c.TimeZone); err == nil {
 		now = now.In(l)
 	}
-	return u.Auto && now.Year() > 2024 && now.Hour() == u.Hour && !s.Boot.Trial() && s.Engine.Idle(autoIdle) // bez sieci zegar stoi w 1970 roku
+	return u.Auto && now.Year() > 2024 && now.Hour() == u.Hour && s.hold() == nil && s.Engine.Idle(autoIdle) // bez sieci zegar stoi w 1970 roku
 }
 
 func (s *Server) autoUpdate(ctx context.Context) {
@@ -1003,6 +1017,9 @@ func (s *Server) startUpdate(auto bool) error {
 		err := s.Boot.Install(ctx, s.Client, rel, func(done, total int64) { show(int(done * 100 / total)) })
 		if err == nil && auto && !s.Engine.Idle(autoIdle) {
 			err = errors.New(lang.T("ktoś używa panelu, więc nowa wersja poczeka"))
+		}
+		if err == nil {
+			err = s.Engine.LogoBusy()
 		}
 		if err == nil {
 			s.mu.Lock()

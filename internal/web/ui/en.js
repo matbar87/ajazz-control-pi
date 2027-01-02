@@ -632,5 +632,6 @@ export default {
  "Zapisano. Nowe logo zobaczysz, gdy wyjmiesz i włożysz wtyczkę panelu.": "Saved. You will see the new logo when you unplug the panel and plug it in again.",
  "Aplikacja na telefonie": "App on your phone",
  "Zainstalowana": "Installed",
- "Ikona i pełny ekran": "Icon and full screen"
+ "Ikona i pełny ekran": "Icon and full screen",
+ "Wyjmij i włóż wtyczkę panelu": "Unplug the panel and plug it in again"
 };

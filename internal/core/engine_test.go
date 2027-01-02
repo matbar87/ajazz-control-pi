@@ -1877,3 +1877,57 @@ func TestCalib(t *testing.T) {
 		t.Error("ruch po zakończeniu")
 	}
 }
+
+// Logo zapisuje się dopiero, gdy na klawiszach coś jest, a po nieudanym zapisie nie wolno uruchamiać systemu ponownie.
+func TestLogo(t *testing.T) {
+	panel.LogoTimes.After, panel.LogoTimes.Pause, panel.LogoTimes.Reply = 0, time.Millisecond, 50*time.Millisecond
+	e, _, _ := setup(t, true)
+	if err := e.SetLogo(); err == nil {
+		t.Error("zapis bez sterownika logo")
+	}
+	rev, _ := panel.RevisionFor(0x0300, 0x3002)
+	u := &usb{stop: make(chan struct{})}
+	defer u.Close()
+	go e.Attach(panel.New(u, rev))
+	wait := func(what string, ok func() bool) {
+		t.Helper()
+		for end := time.Now().Add(3 * time.Second); !ok(); time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatal(what)
+			}
+		}
+	}
+	wait("brak obrazu", func() bool { return e.View().Logo && u.count("STP") > 0 && e.drawn() })
+	turn := 270
+	e.mu.Lock()
+	e.pcfg.Rotate = &turn
+	e.mu.Unlock()
+	if err := e.SetLogo(); err == nil || e.View().Logo {
+		t.Errorf("zapis przy zmienionym obrocie: %v", err)
+	}
+	e.mu.Lock()
+	e.pcfg.Rotate = nil
+	e.mu.Unlock()
+	e.sleep()
+	wait("nie zasnął", func() bool { return e.View().Asleep && e.drawn() })
+	u.mu.Lock()
+	u.out.Reset()
+	u.mu.Unlock()
+	if err := e.LogoBusy(); err != nil {
+		t.Error(err)
+	}
+	if err := e.SetLogo(); err == nil { // ten panel nie potwierdza zapisu
+		t.Error("zapis bez potwierdzenia")
+	}
+	u.mu.Lock()
+	out := u.out.Bytes()
+	bat, logo := bytes.Index(out, []byte("CRT\x00\x00BAT")), bytes.Index(out, []byte("CRT\x00\x00LOG"))
+	after := bytes.Contains(out[max(logo, 0):], []byte("CRT\x00\x00STP"))
+	u.mu.Unlock()
+	if bat < 0 || logo < bat || after {
+		t.Errorf("klawisze %d, logo %d, odświeżenie po logo: %v", bat, logo, after)
+	}
+	if v := e.View(); !v.Replug || e.LogoBusy() != errReplug || e.SetLogo() != errReplug {
+		t.Errorf("po nieudanym zapisie %+v, %v", v, e.LogoBusy())
+	}
+}
