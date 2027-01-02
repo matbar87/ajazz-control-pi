@@ -195,7 +195,13 @@ func cut(word string, fits func(string) bool) int {
 	if fits(word) {
 		return 0
 	}
-	vowel := func(c rune) bool { return strings.ContainsRune("aeiouyąęó", unicode.ToLower(c)) }
+	vowel := func(c rune) bool {
+		switch unicode.ToLower(c) {
+		case 'a', 'e', 'i', 'o', 'u', 'y', 'ą', 'ę', 'ó', 'ä', 'ö', 'ü':
+			return true
+		}
+		return false
+	}
 	best := 0
 	for n := 2; n <= len(r)-3; n++ {
 		if vowel(r[n-1]) && unicode.IsLetter(r[n]) && !vowel(r[n]) && fits(string(r[:n])+"-") && fits(string(r[n:])) &&
